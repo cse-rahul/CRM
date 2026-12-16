@@ -1,4 +1,4 @@
-# Local stack: docker compose -f infra/docker-compose.yml up -d
+# Local stack (Postgres, Redis, S3, Mailpit): docker compose -f infra/docker-compose.yml up -d
 # api, worker and web services are added in Phase 1 once their Dockerfiles exist.
 name: crm
 
@@ -20,14 +20,15 @@ services:
     image: redis:7-alpine
     ports: ["6379:6379"]
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: crm
-      MINIO_ROOT_PASSWORD: crm-secret-key
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
+  # S3-compatible object storage for local use (MinIO no longer publishes images).
+  # Production uses AWS S3; the app talks plain S3 API, so nothing else changes.
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["8333:8333"]
+    volumes:
+      - s3data:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 
   mailpit:
     image: axllent/mailpit:latest
@@ -35,4 +36,4 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  s3data:

@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "crm-local",
+      "credentials": [{ "accessKey": "crm", "secretKey": "crm-secret-key" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

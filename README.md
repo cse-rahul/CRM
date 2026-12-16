@@ -12,7 +12,7 @@ NestJS + React modular monolith on PostgreSQL, built in 6 phases from the CRM de
 | `packages/prorata` | Pure pro-rata engine (ADD, REDUCE, PLAN_CHANGE, CO_TERM; three day-count bases; reduction policies) |
 | `apps/api` | NestJS API and worker (Phase 1, in progress) |
 | `apps/web` | React + Vite (Phase 1, in progress) |
-| `infra/` | Docker Compose for local services; Terraform for AWS in Phase 6 |
+| `infra/` | Docker Compose for local services (Postgres, Redis, SeaweedFS S3, Mailpit); Terraform for AWS in Phase 6 |
 
 The three packages have no database, clock or framework code and are tested to 100% coverage.
 
@@ -25,7 +25,7 @@ pnpm build
 pnpm test
 ```
 
-Local services (Postgres, Redis, MinIO, Mailpit): `docker compose -f infra/docker-compose.yml up -d`, then copy `.env.example` to `.env`.
+Local services (Postgres, Redis, S3 via SeaweedFS, Mailpit): `docker compose -f infra/docker-compose.yml up -d`, then copy `.env.example` to `.env`.
 
 ## Notes for Windows machines with Application Control
 
