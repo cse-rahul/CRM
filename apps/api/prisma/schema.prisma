@@ -1,0 +1,527 @@
+// Phase 1 data model: tenancy, access, sessions, audit, customisation, issuing entities, numbering,
+// plus Account as the reference business module. Later phases add their models here.
+//
+// Rules Prisma cannot express (row-level security, append-only audit, partitions, triggers)
+// live in prisma/migrations/*_database_rules/migration.sql.
+
+generator client {
+  provider   = "prisma-client-js"
+  // The .exe engine instead of the .node library: Application Control blocks native addons on dev machines.
+  engineType = "binary"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // app role (crm_app): subject to row-level security
+  directUrl = env("MIGRATION_DATABASE_URL") // owner role: migrations only
+}
+
+// ───────────────────────────── Tenancy ─────────────────────────────
+
+model Tenant {
+  id        String   @id @default(uuid()) @db.Uuid
+  slug      String   @unique
+  name      String
+  createdAt DateTime @default(now())
+
+  settings OrgSettings?
+}
+
+model OrgSettings {
+  tenantId              String   @id @db.Uuid
+  tenant                Tenant   @relation(fields: [tenantId], references: [id])
+  timezone              String   @default("Asia/Kolkata")
+  lockoutThreshold      Int      @default(5)
+  lockoutMinutes        Int      @default(15)
+  passwordHistoryCount  Int      @default(5)
+  passwordMinLength     Int      @default(10)
+  require2fa            Boolean  @default(false)
+  ipAllowlistEnabled    Boolean  @default(false)
+  accessTokenMinutes    Int      @default(15)
+  refreshTokenDays      Int      @default(14)
+  discountApprovalLimit Decimal? @db.Decimal(5, 2) // empty = approvals off
+  updatedAt             DateTime @updatedAt
+}
+
+// ───────────────────────────── Access ─────────────────────────────
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  tenantId          String     @db.Uuid
+  email             String
+  name              String
+  status            UserStatus @default(ACTIVE)
+  passwordHash      String?
+  totpSecretEnc     String? // AES-256-GCM, see core/crypto
+  totpEnabled       Boolean    @default(false)
+  failedLoginCount  Int        @default(0)
+  lockedUntil       DateTime?
+  passwordChangedAt DateTime?
+  roleId            String     @db.Uuid
+  role              Role       @relation(fields: [roleId], references: [id])
+  profileId         String     @db.Uuid
+  profile           Profile    @relation(fields: [profileId], references: [id])
+  defaultEntityId   String?    @db.Uuid
+  lastLoginAt       DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  sessions        UserSession[]
+  passwordHistory PasswordHistory[]
+  teams           TeamMember[]
+  territories     UserTerritory[]
+  issuingEntities UserIssuingEntity[]
+  apiKeys         ApiKey[]
+  ownedAccounts   Account[]           @relation("AccountOwner")
+
+  @@unique([tenantId, email])
+  @@index([tenantId, roleId])
+}
+
+/// Role hierarchy. path is materialised: 'ceo', 'ceo/sales', 'ceo/sales/north'.
+model Role {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @db.Uuid
+  name     String
+  parentId String? @db.Uuid
+  parent   Role?   @relation("RoleTree", fields: [parentId], references: [id])
+  children Role[]  @relation("RoleTree")
+  path     String
+  users    User[]
+
+  @@unique([tenantId, path])
+  @@index([tenantId, path(ops: raw("text_pattern_ops"))])
+}
+
+model Profile {
+  id                String                    @id @default(uuid()) @db.Uuid
+  tenantId          String                    @db.Uuid
+  name              String
+  description       String?
+  /// Special actions: 'audit.view', 'settings.manage', 'recycle.restore', 'invoice.cancel_irn', 'gst.export', ...
+  systemPermissions String[]
+  isSystem          Boolean                   @default(false)
+  users             User[]
+  modules           ProfileModulePermission[]
+  fields            ProfileFieldPermission[]
+
+  @@unique([tenantId, name])
+}
+
+enum RecordScope {
+  NONE
+  OWN
+  SUBORDINATES
+  TEAM
+  TERRITORY
+  ALL
+}
+
+model ProfileModulePermission {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @db.Uuid
+  profileId String      @db.Uuid
+  profile   Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  module    String
+  canView   Boolean     @default(false)
+  canCreate Boolean     @default(false)
+  canEdit   Boolean     @default(false)
+  canDelete Boolean     @default(false)
+  canImport Boolean     @default(false)
+  canExport Boolean     @default(false)
+  viewScope RecordScope @default(OWN)
+  editScope RecordScope @default(OWN)
+
+  @@unique([profileId, module])
+}
+
+enum FieldAccess {
+  HIDDEN
+  READ
+  WRITE
+}
+
+model ProfileFieldPermission {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @db.Uuid
+  profileId String      @db.Uuid
+  profile   Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  module    String
+  field     String
+  access    FieldAccess
+
+  @@unique([profileId, module, field])
+}
+
+model Team {
+  id       String       @id @default(uuid()) @db.Uuid
+  tenantId String       @db.Uuid
+  name     String
+  members  TeamMember[]
+
+  @@unique([tenantId, name])
+}
+
+model TeamMember {
+  teamId   String  @db.Uuid
+  team     Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId   String  @db.Uuid
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId String  @db.Uuid
+  isLead   Boolean @default(false)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+model Territory {
+  id       String          @id @default(uuid()) @db.Uuid
+  tenantId String          @db.Uuid
+  name     String
+  users    UserTerritory[]
+  accounts Account[]
+
+  @@unique([tenantId, name])
+}
+
+model UserTerritory {
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  territoryId String    @db.Uuid
+  territory   Territory @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+  tenantId    String    @db.Uuid
+
+  @@id([userId, territoryId])
+}
+
+enum ShareAccess {
+  READ
+  EDIT
+}
+
+/// Records owned by users in sourceRolePath (and below) are shared with a target role subtree or team.
+model SharingRule {
+  id             String      @id @default(uuid()) @db.Uuid
+  tenantId       String      @db.Uuid
+  module         String
+  name           String
+  sourceRolePath String
+  targetRolePath String?
+  targetTeamId   String?     @db.Uuid
+  access         ShareAccess
+  createdAt      DateTime    @default(now())
+
+  @@index([tenantId, module])
+}
+
+/// A single record shared by hand with a user or a team.
+model RecordShare {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @db.Uuid
+  module    String
+  recordId  String      @db.Uuid
+  userId    String?     @db.Uuid
+  teamId    String?     @db.Uuid
+  access    ShareAccess
+  createdBy String      @db.Uuid
+  createdAt DateTime    @default(now())
+
+  @@index([tenantId, module, userId])
+  @@index([tenantId, module, teamId])
+  @@index([recordId])
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  userId           String    @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the current refresh token. Rotated on every refresh.
+  refreshTokenHash String    @unique
+  /// SHA-256 of the previous refresh token, kept to detect reuse of a stolen token.
+  previousHash     String?   @unique
+  ip               String?
+  userAgent        String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revokeReason     String?
+  createdAt        DateTime  @default(now())
+  lastUsedAt       DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model PasswordHistory {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  userId       String   @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model LoginAttempt {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  email     String
+  userId    String?  @db.Uuid
+  success   Boolean
+  reason    String?
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, email, createdAt])
+}
+
+model ApiKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  /// First 8 characters, shown in the UI to tell keys apart.
+  prefix     String
+  keyHash    String    @unique
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model IpAllowlistEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  cidr      String
+  label     String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
+// ───────────────────────── Audit and customisation ─────────────────────────
+
+enum ActorType {
+  USER
+  API_KEY
+  SYSTEM
+  IMPORT
+}
+
+/// Written only by the audit trigger (see migration). Append-only and partitioned by month;
+/// the primary key includes createdAt because Postgres requires the partition key in it.
+model AuditEvent {
+  id        String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt DateTime  @default(now())
+  tenantId  String    @db.Uuid
+  module    String
+  recordId  String    @db.Uuid
+  action    String // CREATE | UPDATE | DELETE | RESTORE | or a business event such as INVOICE_ISSUED
+  actorType ActorType @default(USER)
+  actorId   String?   @db.Uuid
+  requestId String?
+  ip        String?
+  /// { field: { old, new } } with secret fields masked.
+  changes   Json?
+  metadata  Json?
+
+  @@id([id, createdAt])
+  @@index([tenantId, module, recordId, createdAt(sort: Desc)])
+  @@index([tenantId, actorId, createdAt(sort: Desc)])
+}
+
+enum CustomFieldType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  DECIMAL
+  CURRENCY
+  DATE
+  DATETIME
+  BOOLEAN
+  PICKLIST
+  MULTI_PICKLIST
+  EMAIL
+  PHONE
+  URL
+  LOOKUP
+  FORMULA
+}
+
+model CustomFieldDefinition {
+  id         String          @id @default(uuid()) @db.Uuid
+  tenantId   String          @db.Uuid
+  module     String
+  apiName    String
+  label      String
+  type       CustomFieldType
+  required   Boolean         @default(false)
+  unique     Boolean         @default(false)
+  options    Json? // picklist values, lookup target, formula, precision
+  sortOrder  Int             @default(0)
+  archivedAt DateTime?
+  createdAt  DateTime        @default(now())
+
+  @@unique([tenantId, module, apiName])
+}
+
+model Tag {
+  id       String      @id @default(uuid()) @db.Uuid
+  tenantId String      @db.Uuid
+  name     String
+  color    String?
+  records  RecordTag[]
+
+  @@unique([tenantId, name])
+}
+
+model RecordTag {
+  tagId    String @db.Uuid
+  tag      Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tenantId String @db.Uuid
+  module   String
+  recordId String @db.Uuid
+
+  @@id([tagId, recordId])
+  @@index([tenantId, module, recordId])
+}
+
+model RecordFollower {
+  tenantId  String   @db.Uuid
+  module    String
+  recordId  String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@id([recordId, userId])
+  @@index([tenantId, userId])
+}
+
+// ───────────────────────── Entities and numbering ─────────────────────────
+
+model IssuingEntity {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @db.Uuid
+  code              String // short code used in document numbers: 'MH'
+  legalName         String
+  tradeName         String?
+  gstin             String
+  stateCode         String
+  pan               String
+  addressLine1      String
+  addressLine2      String?
+  city              String
+  pincode           String
+  email             String?
+  phone             String?
+  einvoiceEnabled   Boolean   @default(false)
+  ewayBillEnabled   Boolean   @default(false)
+  /// Turnover at or above ₹10 crore: 30-day IRP reporting limit applies.
+  turnoverAbove10Cr Boolean   @default(false)
+  lutNumber         String?
+  lutValidFrom      DateTime? @db.Date
+  lutValidTo        DateTime? @db.Date
+  isActive          Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  users  UserIssuingEntity[]
+  series DocumentSeries[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, gstin])
+}
+
+model UserIssuingEntity {
+  userId   String        @db.Uuid
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entityId String        @db.Uuid
+  entity   IssuingEntity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  tenantId String        @db.Uuid
+
+  @@id([userId, entityId])
+}
+
+enum DocumentType {
+  QUOTE
+  SALES_ORDER
+  INVOICE
+  CREDIT_NOTE
+  DEBIT_NOTE
+  RECEIPT
+}
+
+/// One row per entity × document type × financial year. nextSeq is taken under a row lock at issue.
+model DocumentSeries {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @db.Uuid
+  entityId    String           @db.Uuid
+  entity      IssuingEntity    @relation(fields: [entityId], references: [id])
+  docType     DocumentType
+  fyStartYear Int
+  format      String
+  nextSeq     Int              @default(1)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  allocations DocumentNumber[]
+
+  @@unique([entityId, docType, fyStartYear])
+}
+
+/// Every number ever allocated. The unique index on (entityId, docType, number) blocks reuse.
+model DocumentNumber {
+  id        String         @id @default(uuid()) @db.Uuid
+  tenantId  String         @db.Uuid
+  seriesId  String         @db.Uuid
+  series    DocumentSeries @relation(fields: [seriesId], references: [id])
+  entityId  String         @db.Uuid
+  docType   DocumentType
+  seq       Int
+  number    String
+  recordId  String         @db.Uuid
+  createdAt DateTime       @default(now())
+
+  @@unique([entityId, docType, number])
+  @@unique([seriesId, seq])
+}
+
+// ───────────────────────── Reference business module ─────────────────────────
+
+model Account {
+  id               String     @id @default(uuid()) @db.Uuid
+  tenantId         String     @db.Uuid
+  name             String
+  gstin            String?
+  pan              String?
+  industry         String?
+  website          String?
+  phone            String?
+  billingStateCode String?
+  billingAddress   Json?
+  shippingAddress  Json?
+  /// Commercial terms visible to managers and finance only (field-permission demo).
+  creditLimit      Decimal?   @db.Decimal(14, 2)
+  ownerId          String     @db.Uuid
+  owner            User       @relation("AccountOwner", fields: [ownerId], references: [id])
+  territoryId      String?    @db.Uuid
+  territory        Territory? @relation(fields: [territoryId], references: [id])
+  customFields     Json       @default("{}")
+  version          Int        @default(1)
+  deletedAt        DateTime?
+  deletedBy        String?    @db.Uuid
+  createdBy        String?    @db.Uuid
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, territoryId])
+  @@index([tenantId, deletedAt])
+}

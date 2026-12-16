@@ -1,0 +1,136 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma, type Account } from '@prisma/client';
+import { AccessService, type ScopeFields } from '../../core/access/access.service';
+import { RequestContext } from '../../core/context/request-context';
+import { orderBy, selectFields, toPage, type ListQuery, type Page } from '../../core/crud/list-query';
+import { DatabaseService } from '../../core/database/database.service';
+import { AppError } from '../../core/errors/app-error';
+import { AuditService, type TimelineFilter } from '../../core/audit/audit.service';
+import type { CreateAccount, UpdateAccount } from './accounts.dto';
+
+const MODULE = 'ACCOUNT' as const;
+const SCOPE: ScopeFields = { ownerField: 'ownerId', ownerRelation: 'owner', territoryField: 'territoryId' };
+const FIELDS = [
+  'name', 'gstin', 'pan', 'industry', 'website', 'phone', 'billingStateCode', 'billingAddress', 'shippingAddress',
+  'creditLimit', 'ownerId', 'territoryId', 'customFields', 'createdAt', 'updatedAt',
+] as const;
+const SORTABLE = ['name', 'createdAt', 'updatedAt'] as const;
+
+/** DTO → Prisma data: decimal strings to Decimal, JSON nulls to DbNull. */
+function toData(input: UpdateAccount) {
+  const { creditLimit, billingAddress, shippingAddress, customFields, ...rest } = input;
+  const json = (v: unknown) => (v === null ? Prisma.DbNull : (v as Prisma.InputJsonValue | undefined));
+  return {
+    ...rest,
+    ...(creditLimit !== undefined ? { creditLimit: creditLimit === null ? null : new Prisma.Decimal(creditLimit) } : {}),
+    ...(billingAddress !== undefined ? { billingAddress: json(billingAddress) } : {}),
+    ...(shippingAddress !== undefined ? { shippingAddress: json(shippingAddress) } : {}),
+    ...(customFields !== undefined ? { customFields: customFields as Prisma.InputJsonValue } : {}),
+  };
+}
+
+/** JSON shape: decimals as strings, never numbers. */
+function serialize<T extends Partial<Account>>(a: T) {
+  return { ...a, creditLimit: a.creditLimit == null ? a.creditLimit : a.creditLimit.toFixed(2) };
+}
+
+/**
+ * The reference module: every business module follows this shape. Scope and field rules come from
+ * AccessService; audit rows are written by the database trigger.
+ */
+@Injectable()
+export class AccountsService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly access: AccessService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(q: ListQuery): Promise<Page<Record<string, unknown>>> {
+    const scope = await this.access.scopeWhere(MODULE, 'view', SCOPE);
+    const where: Prisma.AccountWhereInput = {
+      AND: [scope, { deletedAt: null }, q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}],
+    };
+    const rows = await this.db.tx((tx) =>
+      tx.account.findMany({
+        where,
+        select: selectFields(q.fields, FIELDS),
+        orderBy: orderBy(q.sort, SORTABLE),
+        take: q.limit + 1,
+        ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+      }),
+    );
+    const page = toPage(rows as Account[], q.limit);
+    return { ...page, items: await this.access.mask(MODULE, page.items.map(serialize)) };
+  }
+
+  async get(id: string) {
+    return this.access.mask(MODULE, serialize(await this.findVisible(id, 'view')));
+  }
+
+  async create(input: CreateAccount) {
+    await this.access.assertWritable(MODULE, input);
+    const p = RequestContext.principal();
+    const row = await this.db.tx((tx) =>
+      tx.account.create({
+        data: {
+          ...toData(input),
+          name: input.name,
+          tenantId: p.tenantId,
+          ownerId: input.ownerId ?? p.userId,
+          createdBy: p.userId,
+        },
+      }),
+    );
+    return this.access.mask(MODULE, serialize(row));
+  }
+
+  /** Optimistic locking: pass the version you read (If-Match); a stale version returns 409. */
+  async update(id: string, input: UpdateAccount, expectedVersion?: number) {
+    await this.access.assertWritable(MODULE, input);
+    const current = await this.findVisible(id, 'edit');
+    if (expectedVersion !== undefined && expectedVersion !== current.version) {
+      throw AppError.conflict('STALE_VERSION', 'Someone else changed this record. Reload and try again', { currentVersion: current.version });
+    }
+    const row = await this.db.tx(async (tx) => {
+      const { count } = await tx.account.updateMany({
+        where: { id, version: current.version },
+        data: { ...toData(input), version: { increment: 1 } },
+      });
+      if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this record. Reload and try again');
+      return tx.account.findUniqueOrThrow({ where: { id } });
+    });
+    return this.access.mask(MODULE, serialize(row));
+  }
+
+  /** Soft delete; the recycle bin restores it. */
+  async remove(id: string): Promise<void> {
+    await this.access.assertCan(MODULE, 'delete');
+    await this.findVisible(id, 'edit');
+    const p = RequestContext.principal();
+    await this.db.tx((tx) => tx.account.update({ where: { id }, data: { deletedAt: new Date(), deletedBy: p.userId } }));
+  }
+
+  async timeline(id: string, f: TimelineFilter) {
+    await this.findVisible(id, 'view');
+    return this.audit.timeline(MODULE, id, f);
+  }
+
+  /** Out-of-scope and missing records both return 404, so existence is not revealed. */
+  private async findVisible(id: string, mode: 'view' | 'edit'): Promise<Account> {
+    const scope = await this.access.scopeWhere(MODULE, mode, SCOPE);
+    const row = await this.db.tx((tx) => tx.account.findFirst({ where: { AND: [{ id, deletedAt: null }, scope] } }));
+    if (!row) {
+      if (mode === 'edit' && (await this.isVisible(id))) {
+        throw AppError.forbidden('READ_ONLY_RECORD', 'You can view this record but not change it');
+      }
+      throw AppError.notFound();
+    }
+    return row;
+  }
+
+  private async isVisible(id: string): Promise<boolean> {
+    const scope = await this.access.scopeWhere(MODULE, 'view', SCOPE);
+    return !!(await this.db.tx((tx) => tx.account.findFirst({ where: { AND: [{ id, deletedAt: null }, scope] }, select: { id: true } })));
+  }
+}

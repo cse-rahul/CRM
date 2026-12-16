@@ -10,7 +10,7 @@ NestJS + React modular monolith on PostgreSQL, built in 6 phases from the CRM de
 | `packages/money` | Decimal helpers, rounding, INR formatting and amounts in words (lakh/crore) |
 | `packages/gst` | GSTIN checksum, state codes, tax determination, line tax, HSN/SAC, financial year, document number formats |
 | `packages/prorata` | Pure pro-rata engine (ADD, REDUCE, PLAN_CHANGE, CO_TERM; three day-count bases; reduction policies) |
-| `apps/api` | NestJS API and worker (Phase 1, in progress) |
+| `apps/api` | NestJS API: auth, permissions, audit, numbering, issuing entities, Accounts (Phase 1, in progress). See [apps/api/README.md](apps/api/README.md) |
 | `apps/web` | React + Vite (Phase 1, in progress) |
 | `infra/` | Docker Compose for local services (Postgres, Redis, SeaweedFS S3, Mailpit); Terraform for AWS in Phase 6 |
 
@@ -25,7 +25,7 @@ pnpm build
 pnpm test
 ```
 
-Local services (Postgres, Redis, S3 via SeaweedFS, Mailpit): `docker compose -f infra/docker-compose.yml up -d`, then copy `.env.example` to `.env`.
+Local services (Postgres, Redis, S3 via SeaweedFS, Mailpit): `docker compose -f infra/docker-compose.yml up -d`, then copy `.env.example` to `.env` and fill in the secrets. API tests need these services running.
 
 ## Notes for Windows machines with Application Control
 
