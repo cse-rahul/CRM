@@ -3,6 +3,9 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AccessService } from './core/access/access.service';
 import { AuditController } from './core/audit/audit.controller';
 import { AuditService } from './core/audit/audit.service';
+import { CustomFieldsAdminController, CustomFieldsAdminService, CustomFieldsController } from './core/custom-fields/custom-fields.admin';
+import { CustomFieldsService } from './core/custom-fields/custom-fields.service';
+import { SearchController, SearchService } from './core/search/search.service';
 import { ApiKeysController, AuthController } from './core/auth/auth.controller';
 import { AuthService } from './core/auth/auth.service';
 import { AuthGuard, PermissionGuard } from './core/auth/guards';
@@ -21,19 +24,21 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService],
 })
 export class CoreModule {}
 
 @Module({
   imports: [CoreModule],
   controllers: [
-    HealthController, AuthController, ApiKeysController, AuditController,
+    HealthController, AuthController, ApiKeysController, AuditController, SearchController,
+    CustomFieldsAdminController, CustomFieldsController,
     IssuingEntitiesController, DocumentSeriesController, AccountsController,
   ],
   providers: [
     AccountsService,
+    CustomFieldsAdminService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.
     { provide: APP_GUARD, useClass: AuthGuard },

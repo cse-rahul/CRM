@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, type Account } from '@prisma/client';
 import { AccessService, type ScopeFields } from '../../core/access/access.service';
 import { RequestContext } from '../../core/context/request-context';
+import { buildFilter, type FieldKind } from '../../core/crud/filter';
 import { orderBy, selectFields, toPage, type ListQuery, type Page } from '../../core/crud/list-query';
+import { CustomFieldsService, type StoredValues } from '../../core/custom-fields/custom-fields.service';
 import { DatabaseService } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
 import { AuditService, type TimelineFilter } from '../../core/audit/audit.service';
@@ -15,6 +17,10 @@ const FIELDS = [
   'creditLimit', 'ownerId', 'territoryId', 'customFields', 'createdAt', 'updatedAt',
 ] as const;
 const SORTABLE = ['name', 'createdAt', 'updatedAt'] as const;
+const FILTERABLE: Record<string, FieldKind> = {
+  name: 'string', gstin: 'string', pan: 'string', industry: 'string', phone: 'string', website: 'string',
+  billingStateCode: 'string', creditLimit: 'number', ownerId: 'uuid', territoryId: 'uuid', createdAt: 'date', updatedAt: 'date',
+};
 
 /** DTO → Prisma data: decimal strings to Decimal, JSON nulls to DbNull. */
 function toData(input: UpdateAccount) {
@@ -44,12 +50,23 @@ export class AccountsService {
     private readonly db: DatabaseService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly customFields: CustomFieldsService,
   ) {}
+
+  /** Response shape: decimals as strings, custom fields presented (formulas, archived keys dropped), hidden fields removed. */
+  private async out(row: Partial<Account>) {
+    const shaped = serialize(row) as Record<string, unknown>;
+    const withCf = 'customFields' in shaped ? await this.customFields.present(MODULE, shaped) : shaped;
+    return this.access.mask(MODULE, withCf);
+  }
 
   async list(q: ListQuery): Promise<Page<Record<string, unknown>>> {
     const scope = await this.access.scopeWhere(MODULE, 'view', SCOPE);
+    const filters = q.filter?.length
+      ? buildFilter(q.filter, FILTERABLE, await this.customFields.definitions(MODULE), await this.access.hiddenFields(MODULE))
+      : [];
     const where: Prisma.AccountWhereInput = {
-      AND: [scope, { deletedAt: null }, q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}],
+      AND: [scope, { deletedAt: null }, q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}, ...filters],
     };
     const rows = await this.db.tx((tx) =>
       tx.account.findMany({
@@ -61,20 +78,21 @@ export class AccountsService {
       }),
     );
     const page = toPage(rows as Account[], q.limit);
-    return { ...page, items: await this.access.mask(MODULE, page.items.map(serialize)) };
+    return { ...page, items: await Promise.all(page.items.map((r) => this.out(r))) };
   }
 
   async get(id: string) {
-    return this.access.mask(MODULE, serialize(await this.findVisible(id, 'view')));
+    return this.out(await this.findVisible(id, 'view'));
   }
 
   async create(input: CreateAccount) {
     await this.access.assertWritable(MODULE, input);
     const p = RequestContext.principal();
+    const customFields = await this.customFields.prepareForWrite(MODULE, input.customFields, null);
     const row = await this.db.tx((tx) =>
       tx.account.create({
         data: {
-          ...toData(input),
+          ...toData({ ...input, customFields }),
           name: input.name,
           tenantId: p.tenantId,
           ownerId: input.ownerId ?? p.userId,
@@ -82,7 +100,7 @@ export class AccountsService {
         },
       }),
     );
-    return this.access.mask(MODULE, serialize(row));
+    return this.out(row);
   }
 
   /** Optimistic locking: pass the version you read (If-Match); a stale version returns 409. */
@@ -92,15 +110,16 @@ export class AccountsService {
     if (expectedVersion !== undefined && expectedVersion !== current.version) {
       throw AppError.conflict('STALE_VERSION', 'Someone else changed this record. Reload and try again', { currentVersion: current.version });
     }
+    const customFields = await this.customFields.prepareForWrite(MODULE, input.customFields, current.customFields as StoredValues, id);
     const row = await this.db.tx(async (tx) => {
       const { count } = await tx.account.updateMany({
         where: { id, version: current.version },
-        data: { ...toData(input), version: { increment: 1 } },
+        data: { ...toData({ ...input, customFields }), version: { increment: 1 } },
       });
       if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this record. Reload and try again');
       return tx.account.findUniqueOrThrow({ where: { id } });
     });
-    return this.access.mask(MODULE, serialize(row));
+    return this.out(row);
   }
 
   /** Soft delete; the recycle bin restores it. */

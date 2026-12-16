@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { FieldAccess, ProfileModulePermission, RecordScope } from '@prisma/client';
+import { Prisma, type FieldAccess, type ProfileModulePermission, type RecordScope } from '@prisma/client';
 import { RequestContext, type Principal } from '../context/request-context';
 import { DatabaseService } from '../database/database.service';
 import { AppError } from '../errors/app-error';
@@ -14,14 +14,35 @@ const ACTION_FLAG: Record<ModuleAction, keyof ProfileModulePermission> = {
   export: 'canExport',
 };
 
-/** Prisma `where` fragments for record scope. Modules with an owner and territory use these field names. */
+/** Field names a module's records use for scope. */
 export interface ScopeFields {
   ownerField: string; // 'ownerId'
   ownerRelation: string; // 'owner'
   territoryField?: string; // 'territoryId'
+  idField?: string; // 'id' (default); 'recordId' for the search index
 }
 
+/**
+ * Which rows a caller may see or edit, independent of how the query is written. scopeWhere() turns it
+ * into Prisma, scopeSql() into SQL for the search index, so list views, search and reports cannot drift.
+ */
+export type ScopeSpec =
+  | { all: true }
+  | {
+      all: false;
+      ownerIds: string[];
+      /** Owner's role path strictly below one of these (SUBORDINATES). */
+      ownerRolesBelow: string[];
+      /** Owner's role path equal to or below one of these (sharing rules). */
+      ownerRoleSubtrees: string[];
+      territoryIds: string[];
+      recordIds: string[];
+    };
+
 type Where = Record<string, unknown>;
+
+/** Prefix for custom field names in field permissions: 'customFields.region'. */
+export const CF = 'customFields.';
 
 /**
  * Layers 2–5 of the permission model, plus the issuing-entity check.
@@ -57,41 +78,57 @@ export class AccessService {
 
   // ── Layer 4: record scope ──
 
-  /**
-   * A Prisma where clause limiting rows to those the caller may view or edit.
-   * OWN, SUBORDINATES (role path), TEAM, TERRITORY, ALL; OR-ed with sharing rules and manual record shares.
-   */
-  async scopeWhere(module: ModuleName, mode: 'view' | 'edit', f: ScopeFields): Promise<Where> {
+  /** OWN, SUBORDINATES (role path), TEAM, TERRITORY or ALL, widened by sharing rules and record shares. */
+  async scopeSpec(module: ModuleName, mode: 'view' | 'edit', hasTerritory: boolean): Promise<ScopeSpec> {
     const p = RequestContext.principal();
     const perm = await this.modulePermission(module);
     const scope: RecordScope = !perm ? 'NONE' : mode === 'view' ? perm.viewScope : perm.editScope;
-    if (scope === 'ALL') return {};
+    if (scope === 'ALL') return { all: true };
 
-    const own: Where = { [f.ownerField]: p.userId };
+    const spec = { all: false as const, ownerIds: [] as string[], ownerRolesBelow: [] as string[], ownerRoleSubtrees: [] as string[], territoryIds: [] as string[], recordIds: [] as string[] };
+    if (scope === 'NONE') return spec;
+    spec.ownerIds.push(p.userId);
+    if (scope === 'SUBORDINATES') spec.ownerRolesBelow.push(p.rolePath);
+    if (scope === 'TEAM') spec.ownerIds.push(...(await this.teammateIds(p)));
+    if (scope === 'TERRITORY' && hasTerritory) spec.territoryIds.push(...(await this.territoryIds(p)));
+
+    const sharing = await this.sharing(module, mode);
+    spec.ownerRoleSubtrees.push(...sharing.roleSubtrees);
+    spec.recordIds.push(...sharing.recordIds);
+    return spec;
+  }
+
+  /** Prisma where clause for a scope. */
+  async scopeWhere(module: ModuleName, mode: 'view' | 'edit', f: ScopeFields): Promise<Where> {
+    const spec = await this.scopeSpec(module, mode, !!f.territoryField);
+    if (spec.all) return {};
+    const idField = f.idField ?? 'id';
     const branches: Where[] = [];
-    switch (scope) {
-      case 'OWN':
-        branches.push(own);
-        break;
-      case 'SUBORDINATES':
-        branches.push(own, { [f.ownerRelation]: { role: { path: { startsWith: `${p.rolePath}/` } } } });
-        break;
-      case 'TEAM': {
-        const mates = await this.teammateIds(p);
-        branches.push({ [f.ownerField]: { in: [p.userId, ...mates] } });
-        break;
-      }
-      case 'TERRITORY': {
-        branches.push(own);
-        if (f.territoryField) branches.push({ [f.territoryField]: { in: await this.territoryIds(p) } });
-        break;
-      }
-      case 'NONE':
-        break;
+    if (spec.ownerIds.length) branches.push({ [f.ownerField]: { in: spec.ownerIds } });
+    for (const path of spec.ownerRolesBelow) branches.push({ [f.ownerRelation]: { role: { path: { startsWith: `${path}/` } } } });
+    for (const path of spec.ownerRoleSubtrees) {
+      branches.push({ [f.ownerRelation]: { role: { OR: [{ path }, { path: { startsWith: `${path}/` } }] } } });
     }
+    if (spec.territoryIds.length && f.territoryField) branches.push({ [f.territoryField]: { in: spec.territoryIds } });
+    if (spec.recordIds.length) branches.push({ [idField]: { in: spec.recordIds } });
+    return branches.length ? { OR: branches } : { [idField]: { in: [] } };
+  }
 
-    if (scope !== 'NONE') branches.push(...(await this.sharingBranches(module, mode, f)));
-    return branches.length ? { OR: branches } : { id: { in: [] } };
+  /**
+   * SQL condition for a scope. `row` is the table alias holding ownerId / territoryId / recordId,
+   * `role` the alias of the owner's Role row (LEFT JOINed by the caller).
+   */
+  scopeSql(spec: ScopeSpec, row: string, role: string): Prisma.Sql {
+    if (spec.all) return Prisma.sql`TRUE`;
+    const r = Prisma.raw(`"${row}"`);
+    const ro = Prisma.raw(`"${role}"`);
+    const parts: Prisma.Sql[] = [];
+    if (spec.ownerIds.length) parts.push(Prisma.sql`${r}."ownerId" = ANY(${spec.ownerIds}::uuid[])`);
+    for (const path of spec.ownerRolesBelow) parts.push(Prisma.sql`starts_with(${ro}.path, ${`${path}/`})`);
+    for (const path of spec.ownerRoleSubtrees) parts.push(Prisma.sql`(${ro}.path = ${path} OR starts_with(${ro}.path, ${`${path}/`}))`);
+    if (spec.territoryIds.length) parts.push(Prisma.sql`${r}."territoryId" = ANY(${spec.territoryIds}::uuid[])`);
+    if (spec.recordIds.length) parts.push(Prisma.sql`${r}."recordId" = ANY(${spec.recordIds}::uuid[])`);
+    return parts.length ? Prisma.sql`(${Prisma.join(parts, ' OR ')})` : Prisma.sql`FALSE`;
   }
 
   private teammateIds(p: Principal): Promise<string[]> {
@@ -118,7 +155,7 @@ export class AccessService {
     );
   }
 
-  private async sharingBranches(module: ModuleName, mode: 'view' | 'edit', f: ScopeFields): Promise<Where[]> {
+  private async sharing(module: ModuleName, mode: 'view' | 'edit'): Promise<{ roleSubtrees: string[]; recordIds: string[] }> {
     const p = RequestContext.principal();
     const teams = await this.teamIds(p);
     const access = mode === 'edit' ? { access: 'EDIT' as const } : {};
@@ -130,23 +167,18 @@ export class AccessService {
           select: { recordId: true },
         }),
       ]);
-      const out: Where[] = [];
-      for (const rule of rules) {
-        const toMe =
+      const roleSubtrees = rules
+        .filter((rule) =>
           (rule.targetRolePath && (p.rolePath === rule.targetRolePath || p.rolePath.startsWith(`${rule.targetRolePath}/`))) ||
-          (rule.targetTeamId && teams.includes(rule.targetTeamId));
-        if (!toMe) continue;
-        out.push({
-          [f.ownerRelation]: { role: { OR: [{ path: rule.sourceRolePath }, { path: { startsWith: `${rule.sourceRolePath}/` } }] } },
-        });
-      }
-      if (shares.length) out.push({ id: { in: shares.map((s) => s.recordId) } });
-      return out;
+          (rule.targetTeamId && teams.includes(rule.targetTeamId)))
+        .map((rule) => rule.sourceRolePath);
+      return { roleSubtrees, recordIds: shares.map((s) => s.recordId) };
     });
   }
 
   // ── Layer 5: field access ──
 
+  /** field name → access, for fields the profile restricts. Custom fields are named 'customFields.<apiName>'. */
   fieldAccess(module: ModuleName): Promise<Map<string, FieldAccess>> {
     const p = RequestContext.principal();
     return RequestContext.cached(`fields:${module}`, () =>
@@ -157,34 +189,44 @@ export class AccessService {
     );
   }
 
-  /** Remove HIDDEN fields from one record or a list (responses, exports, webhooks). */
+  async hiddenFields(module: ModuleName): Promise<Set<string>> {
+    const access = await this.fieldAccess(module);
+    return new Set([...access].filter(([, a]) => a === 'HIDDEN').map(([f]) => f));
+  }
+
+  /** Remove HIDDEN fields (standard and custom) from one record or a list (responses, exports, webhooks). */
   async mask<T extends Record<string, unknown>>(module: ModuleName, data: T): Promise<Partial<T>>;
   async mask<T extends Record<string, unknown>>(module: ModuleName, data: T[]): Promise<Partial<T>[]>;
   async mask<T extends Record<string, unknown>>(module: ModuleName, data: T | T[]): Promise<Partial<T> | Partial<T>[]> {
-    const access = await this.fieldAccess(module);
-    const hidden = [...access].filter(([, a]) => a === 'HIDDEN').map(([f]) => f);
-    const strip = (row: T): Partial<T> => {
-      if (!hidden.length) return row;
-      const copy: Record<string, unknown> = { ...row };
-      for (const f of hidden) delete copy[f];
-      return copy as Partial<T>;
-    };
+    const hidden = await this.hiddenFields(module);
+    const strip = (row: T): Partial<T> => (hidden.size ? (stripHidden(row, hidden) as Partial<T>) : row);
     return Array.isArray(data) ? data.map(strip) : strip(data);
   }
 
-  /** Hidden fields removed from audit diffs on the timeline. */
+  /** Hidden fields removed from audit diffs on the timeline, including keys inside customFields. */
   async maskChanges(module: ModuleName, changes: unknown): Promise<unknown> {
     if (!changes || typeof changes !== 'object') return changes;
-    const access = await this.fieldAccess(module);
+    const hidden = await this.hiddenFields(module);
+    if (!hidden.size) return changes;
     const copy: Record<string, unknown> = { ...(changes as Record<string, unknown>) };
-    for (const [f, a] of access) if (a === 'HIDDEN') delete copy[f];
+    for (const f of hidden) delete copy[f];
+    const cf = copy.customFields as { old?: unknown; new?: unknown } | undefined;
+    if (cf && typeof cf === 'object') {
+      const side = (v: unknown) => (v && typeof v === 'object' ? stripHidden({ customFields: v as Record<string, unknown> }, hidden).customFields : v);
+      const masked = { old: side(cf.old), new: side(cf.new) };
+      if (JSON.stringify(masked.old) === JSON.stringify(masked.new)) delete copy.customFields;
+      else copy.customFields = masked;
+    }
     return copy;
   }
 
-  /** A write that touches a READ or HIDDEN field is refused with 400. */
+  /** A write that touches a READ or HIDDEN field (standard or custom) is refused with 400. */
   async assertWritable(module: ModuleName, body: Record<string, unknown>): Promise<void> {
     const access = await this.fieldAccess(module);
-    const blocked = Object.keys(body).filter((k) => {
+    const names = Object.keys(body).filter((k) => k !== 'customFields');
+    const cf = body.customFields;
+    if (cf && typeof cf === 'object') names.push(...Object.keys(cf).map((k) => `${CF}${k}`));
+    const blocked = names.filter((k) => {
       const a = access.get(k);
       return a === 'READ' || a === 'HIDDEN';
     });
@@ -205,4 +247,21 @@ export class AccessService {
       throw AppError.forbidden('ENTITY_NOT_GRANTED', 'You cannot issue documents from this entity');
     }
   }
+}
+
+function stripHidden<T extends Record<string, unknown>>(row: T, hidden: Set<string>): T {
+  const copy: Record<string, unknown> = { ...row };
+  let cf: Record<string, unknown> | undefined;
+  for (const f of hidden) {
+    if (f.startsWith(CF)) {
+      if (copy.customFields && typeof copy.customFields === 'object') {
+        cf ??= { ...(copy.customFields as Record<string, unknown>) };
+        delete cf[f.slice(CF.length)];
+      }
+    } else {
+      delete copy[f];
+    }
+  }
+  if (cf) copy.customFields = cf;
+  return copy as T;
 }

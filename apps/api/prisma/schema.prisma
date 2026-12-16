@@ -79,6 +79,7 @@ model User {
   issuingEntities UserIssuingEntity[]
   apiKeys         ApiKey[]
   ownedAccounts   Account[]           @relation("AccountOwner")
+  searchDocuments SearchDocument[]    @relation("SearchDocumentOwner")
 
   @@unique([tenantId, email])
   @@index([tenantId, roleId])
@@ -524,4 +525,26 @@ model Account {
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
   @@index([tenantId, deletedAt])
+}
+
+// ───────────────────────── Global search ─────────────────────────
+
+/// One row per searchable record, maintained by per-module database triggers (see the search migration).
+/// fields holds each searchable field's text, keyed by field name ('gstin', 'customFields.region'), so
+/// search can skip fields a profile hides. tsv covers title + all fields.
+model SearchDocument {
+  tenantId    String                   @db.Uuid
+  module      String
+  recordId    String                   @db.Uuid
+  title       String
+  fields      Json                     @default("{}")
+  tsv         Unsupported("tsvector")?
+  ownerId     String?                  @db.Uuid
+  owner       User?                    @relation("SearchDocumentOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  territoryId String?                  @db.Uuid
+  updatedAt   DateTime                 @default(now())
+
+  @@id([module, recordId])
+  @@index([tenantId, module])
+  @@index([ownerId])
 }

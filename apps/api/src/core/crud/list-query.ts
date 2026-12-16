@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FilterParam } from './filter';
 
 /** Shared list parameters: cursor pagination, search, sort and column chooser. */
 export const ListQuery = z.object({
@@ -7,6 +8,7 @@ export const ListQuery = z.object({
   q: z.string().trim().max(200).optional(),
   sort: z.string().regex(/^-?[A-Za-z]+$/).optional(), // 'name' or '-createdAt'
   fields: z.string().regex(/^[A-Za-z,]+$/).optional(), // 'name,gstin,ownerId'
+  filter: FilterParam.optional(), // JSON array, see filter.ts
 });
 export type ListQuery = z.infer<typeof ListQuery>;
 
