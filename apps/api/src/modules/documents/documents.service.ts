@@ -15,10 +15,12 @@ import { NumberingService } from '../../core/numbering/numbering.service';
 import { serialize, type FieldDef } from '../../core/records/fields';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
-import { ZodPipe } from '../../core/validation/zod';
+import { zUuid, ZodPipe } from '../../core/validation/zod';
 import type { LineInput } from '../defs';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { billLine, frequencyMonths, termEndFor, type ProrataBreakdown } from '../subscriptions/schedule';
 
-type DocModule = 'QUOTE' | 'SALES_ORDER' | 'INVOICE';
+export type DocModule = 'QUOTE' | 'SALES_ORDER' | 'INVOICE' | 'PURCHASE_ORDER';
 type Row = Record<string, unknown>;
 
 interface LineDelegate {
@@ -32,15 +34,17 @@ const DOCS: Record<DocModule, { lines: string; parentKey: string; dateField: str
   QUOTE: { lines: 'quoteLine', parentKey: 'quoteId', dateField: 'quoteDate', docType: 'QUOTE', numberOnCreate: true },
   SALES_ORDER: { lines: 'salesOrderLine', parentKey: 'salesOrderId', dateField: 'orderDate', docType: 'SALES_ORDER', numberOnCreate: true },
   INVOICE: { lines: 'invoiceLine', parentKey: 'invoiceId', dateField: 'invoiceDate', docType: 'INVOICE', numberOnCreate: false },
+  PURCHASE_ORDER: { lines: 'purchaseOrderLine', parentKey: 'purchaseOrderId', dateField: 'poDate', docType: 'PURCHASE_ORDER', numberOnCreate: true },
 };
 
 /** Fields an issued invoice may still change: nothing that affects tax, amounts or the parties. */
 const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'customFields', 'ownerId', 'territoryId']);
 
 const LINE_FIELDS: FieldDef[] = [
-  { name: 'quantity', label: 'Quantity', type: 'quantity', section: '' },
+  ...['quantity', 'deliveredQty', 'receivedQty'].map((name): FieldDef => ({ name, label: name, type: 'quantity', section: '' })),
   ...['unitPrice', 'taxable', 'cgst', 'sgst', 'igst', 'total'].map((name): FieldDef => ({ name, label: name, type: 'currency', section: '' })),
   ...['discountPercent', 'taxRate'].map((name): FieldDef => ({ name, label: name, type: 'percent', section: '' })),
+  ...['serviceStart', 'serviceEnd', 'termEnd'].map((name): FieldDef => ({ name, label: name, type: 'date', section: '' })),
 ];
 
 const TAX_ERRORS: Record<string, string> = {
@@ -51,18 +55,25 @@ const TAX_ERRORS: Record<string, string> = {
 };
 
 interface ComputedLine extends LineInput {
+  gross: Decimal;
   tax: LineTax;
+  serviceEnd?: string | null;
+  prorata?: ProrataBreakdown | null;
 }
 
 /** Calendar date as YYYY-MM-DD, from a Date column or a string. */
-const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
-const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+export const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
+export const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const D = (v: Decimal) => new Prisma.Decimal(v.toFixed(2));
+const asDate = (v: string | null | undefined) => (v ? new Date(`${v}T00:00:00Z`) : null);
+const lineError = (i: number, field: string, message: string) =>
+  AppError.badRequest('VALIDATION_FAILED', message, [{ path: `lines.${i}.${field}`, message }]);
 
 /**
- * Quotes, sales orders and invoices: line items, GST (via @crm/gst), document numbers, conversion
- * between documents and issuing invoices. Plugs into the record engine as hooks, so every document
- * also gets scope, field access, custom fields, audit and search from the engine.
+ * Quotes, sales orders, invoices and purchase orders: line items, GST (via @crm/gst), document numbers,
+ * conversion between documents and issuing invoices. Recurring lines bill licences by period, pro rata
+ * for add-ons. Plugs into the record engine as hooks, so every document also gets scope, field access,
+ * custom fields, audit and search from the engine.
  */
 @Injectable()
 export class DocumentsService implements OnModuleInit {
@@ -73,17 +84,30 @@ export class DocumentsService implements OnModuleInit {
     private readonly access: AccessService,
     private readonly records: RecordsService,
     private readonly numbering: NumberingService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   onModuleInit(): void {
     for (const m of Object.keys(DOCS) as DocModule[]) {
       moduleDef(m)!.hooks = {
         beforeWrite: (ctx) => this.prepare(m, ctx),
-        afterWrite: (ctx) => this.writeLines(m, ctx.tx, ctx.id, this.computed.get(ctx.input)),
+        afterWrite: async (ctx) => {
+          await this.writeLines(m, ctx.tx, ctx.id, this.computed.get(ctx.input));
+          if (m === 'SALES_ORDER') {
+            const status = 'status' in ctx.data ? ctx.data.status : ctx.existing?.status;
+            if (status === 'Confirmed' && ctx.existing?.status !== 'Confirmed') await this.subscriptions.applyOrder(ctx.tx, ctx.id);
+          }
+        },
         detail: async (tx, row) => ({ lines: await this.lines(m, tx, row.id as string) }),
-        beforeDelete: async (_tx, row) => {
+        beforeDelete: async (tx, row) => {
           if (m === 'INVOICE' && row.status !== 'Draft') {
             throw AppError.conflict('INVOICE_ISSUED', 'An issued invoice cannot be deleted; raise a credit note instead');
+          }
+          if (m === 'PURCHASE_ORDER' && (await tx.goodsReceipt.count({ where: { purchaseOrderId: row.id as string } }))) {
+            throw AppError.conflict('GOODS_RECEIVED', 'Goods were received against this purchase order; cancel it instead');
+          }
+          if (m === 'SALES_ORDER' && (await tx.delivery.count({ where: { salesOrderId: row.id as string } }))) {
+            throw AppError.conflict('GOODS_DELIVERED', 'Goods were delivered against this order; cancel it instead');
           }
         },
       };
@@ -98,15 +122,20 @@ export class DocumentsService implements OnModuleInit {
     const rows = await this.lineDelegate(tx, m).findMany({
       where: { [DOCS[m].parentKey]: id },
       orderBy: { sortOrder: 'asc' },
-      include: { product: { select: { id: true, name: true } } },
+      include: {
+        product: { select: { id: true, name: true, trackInventory: true, trackSerial: true, billingType: true } },
+        ...(m === 'PURCHASE_ORDER' ? {} : { subscription: { select: { id: true, name: true, termEnd: true } } }),
+      },
     });
     return rows.map((r) => {
       const { tenantId: _t, [DOCS[m].parentKey]: _p, ...rest } = serialize(LINE_FIELDS, r);
+      const sub = rest.subscription as { termEnd?: unknown } | null | undefined;
+      if (sub?.termEnd) sub.termEnd = ymd(sub.termEnd);
       return rest;
     });
   }
 
-  /** Copy party details from the account, work out GST and the totals, and number new quotes and orders. */
+  /** Copy party details, work out GST and the totals, and number new quotes, orders and purchase orders. */
   private async prepare(m: DocModule, ctx: WriteContext): Promise<void> {
     const { tx, input, existing, data } = ctx;
     const cfg = DOCS[m];
@@ -122,19 +151,58 @@ export class DocumentsService implements OnModuleInit {
     if (existing?.number && 'entityId' in data && data.entityId !== existing.entityId) {
       throw AppError.conflict('NUMBERED_DOCUMENT', 'The issuing GSTIN cannot change after the document has a number');
     }
+    if (existing && input.lines) await this.assertLinesEditable(m, tx, existing);
+    if (m === 'PURCHASE_ORDER' && typeof input.status === 'string' && ['Partially received', 'Received'].includes(input.status)) {
+      throw AppError.badRequest('VALIDATION_FAILED', 'Receive goods to mark a purchase order received', [{ path: 'status', message: 'Set by goods receipts' }]);
+    }
 
-    const account = await tx.account.findUnique({ where: { id: merged('accountId') as string } });
-    if (!account) throw AppError.notFound('Account not found');
-    if (!existing || ('accountId' in data && data.accountId !== existing.accountId)) {
-      const shipping = account.shippingAddress as { stateCode?: string } | null;
-      const defaults: Row = {
-        customerGstin: account.gstin,
-        billingStateCode: account.billingStateCode,
-        shippingStateCode: shipping?.stateCode ?? account.billingStateCode,
-        billingAddress: account.billingAddress ?? Prisma.DbNull,
-        shippingAddress: account.shippingAddress ?? account.billingAddress ?? Prisma.DbNull,
+    // Parties: the customer (account) for sales documents, the vendor for purchase orders.
+    const entity = await tx.issuingEntity.findUnique({ where: { id: merged('entityId') as string } });
+    if (!entity) throw AppError.notFound('Issuing entity not found');
+    const date = ymd(merged(cfg.dateField)) ?? todayIst();
+    let taxInput: Parameters<typeof determineTax>[0];
+    if (m === 'PURCHASE_ORDER') {
+      const vendor = await tx.vendor.findUnique({ where: { id: merged('vendorId') as string } });
+      if (!vendor) throw AppError.notFound('Vendor not found');
+      if (!existing || ('vendorId' in data && data.vendorId !== existing.vendorId)) {
+        if (!('vendorGstin' in input)) data.vendorGstin = vendor.gstin;
+        if (!('vendorStateCode' in input)) data.vendorStateCode = vendor.billingStateCode ?? vendor.gstin?.slice(0, 2) ?? null;
+      }
+      if (!existing && !input.warehouseId) {
+        const wh = await tx.warehouse.findFirst({ where: { isDefault: true, isActive: true } });
+        if (wh) data.warehouseId = wh.id;
+      }
+      const vendorState = (merged('vendorStateCode') as string | null) ?? (merged('vendorGstin') as string | null)?.slice(0, 2) ?? null;
+      // Purchase: the supplier is in the vendor's state, the place of supply is ours.
+      taxInput = {
+        entityStateCode: vendorState ?? '', customerKind: 'REGULAR', customerGstin: entity.gstin,
+        billingStateCode: entity.stateCode, shippingStateCode: entity.stateCode, hasGoods: false, lutActive: false,
       };
-      for (const [k, v] of Object.entries(defaults)) if (!(k in input)) data[k] = v;
+    } else {
+      const account = await tx.account.findUnique({ where: { id: merged('accountId') as string } });
+      if (!account) throw AppError.notFound('Account not found');
+      if (!existing || ('accountId' in data && data.accountId !== existing.accountId)) {
+        const shipping = account.shippingAddress as { stateCode?: string } | null;
+        const defaults: Row = {
+          customerGstin: account.gstin,
+          billingStateCode: account.billingStateCode,
+          shippingStateCode: shipping?.stateCode ?? account.billingStateCode,
+          billingAddress: account.billingAddress ?? Prisma.DbNull,
+          shippingAddress: account.shippingAddress ?? account.billingAddress ?? Prisma.DbNull,
+        };
+        for (const [k, v] of Object.entries(defaults)) if (!(k in input)) data[k] = v;
+      }
+      const lutActive = !!(entity.lutNumber && entity.lutValidFrom && entity.lutValidTo
+        && ymd(entity.lutValidFrom)! <= date && date <= ymd(entity.lutValidTo)!);
+      taxInput = {
+        entityStateCode: entity.stateCode,
+        customerKind: account.customerKind as 'REGULAR' | 'SEZ' | 'OVERSEAS',
+        customerGstin: merged('customerGstin') as string | null,
+        billingStateCode: merged('billingStateCode') as string | null,
+        shippingStateCode: merged('shippingStateCode') as string | null,
+        hasGoods: false,
+        lutActive,
+      };
     }
 
     // Lines: the ones sent, or the stored ones (header changes can change the tax mode).
@@ -152,40 +220,34 @@ export class DocumentsService implements OnModuleInit {
         id: r.id as string, productId: r.productId as string | null, description: r.description as string, hsnSac: r.hsnSac as string | null,
         isService: r.isService as boolean, quantity: String(r.quantity), unit: r.unit as string | null, unitPrice: String(r.unitPrice),
         discountPercent: String(r.discountPercent), taxRate: String(r.taxRate),
+        ...(m === 'PURCHASE_ORDER' ? {} : {
+          subscriptionId: r.subscriptionId as string | null, serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
+        }),
       }));
     } else {
       lines = [];
     }
 
-    const entity = await tx.issuingEntity.findUnique({ where: { id: merged('entityId') as string } });
-    if (!entity) throw AppError.notFound('Issuing entity not found');
-    const date = ymd(merged(cfg.dateField)) ?? todayIst();
-    const lutActive = !!(entity.lutNumber && entity.lutValidFrom && entity.lutValidTo
-      && ymd(entity.lutValidFrom)! <= date && date <= ymd(entity.lutValidTo)!);
-
-    const tax = determineTax({
-      entityStateCode: entity.stateCode,
-      customerKind: account.customerKind as 'REGULAR' | 'SEZ' | 'OVERSEAS',
-      customerGstin: merged('customerGstin') as string | null,
-      billingStateCode: merged('billingStateCode') as string | null,
-      shippingStateCode: merged('shippingStateCode') as string | null,
-      hasGoods: lines.some((l) => !l.isService),
-      lutActive,
-    });
+    taxInput.hasGoods = lines.some((l) => !l.isService);
+    if (m === 'PURCHASE_ORDER' && !taxInput.entityStateCode && lines.length) {
+      throw AppError.unprocessable('TAX_UNDETERMINED', 'Set the vendor state or GSTIN so GST can be worked out');
+    }
+    const tax = determineTax(taxInput);
     if (!tax.ok && lines.length) throw AppError.unprocessable('TAX_UNDETERMINED', TAX_ERRORS[tax.error] ?? tax.error, { reason: tax.error });
+    const taxMode = tax.ok ? tax.taxMode : 'INTER';
 
-    const computed: ComputedLine[] = lines.map((l) => {
-      const gross = round(new Decimal(l.quantity).times(l.unitPrice), 2);
-      const taxable = gross.minus(round(percentOf(gross, l.discountPercent ?? '0'), 2));
-      return { ...l, tax: computeLineTax(taxable, l.taxRate, tax.ok ? tax.taxMode : 'INTER') };
+    const priced = await this.priceLines(m, tx, lines, date, m === 'PURCHASE_ORDER' ? null : (merged('accountId') as string));
+    const computed: ComputedLine[] = priced.map((l) => {
+      const taxable = l.gross.minus(round(percentOf(l.gross, l.discountPercent ?? '0'), 2));
+      return { ...l, tax: computeLineTax(taxable, l.taxRate, taxMode) };
     });
     const totals = totalDocument(computed.map((c) => c.tax));
-    const subTotal = sum(computed.map((l) => round(new Decimal(l.quantity).times(l.unitPrice), 2)));
+    const subTotal = sum(computed.map((l) => l.gross));
     Object.assign(data, {
       placeOfSupply: tax.ok ? tax.placeOfSupply : null,
       taxMode: tax.ok ? tax.taxMode : null,
       supplyType: tax.ok ? tax.supplyType : null,
-      ...(tax.ok && tax.customerGstin ? { customerGstin: tax.customerGstin } : {}),
+      ...(m !== 'PURCHASE_ORDER' && tax.ok && tax.customerGstin ? { customerGstin: tax.customerGstin } : {}),
       subTotal: D(subTotal),
       discountTotal: D(subTotal.minus(totals.taxable)),
       taxableTotal: D(totals.taxable),
@@ -208,6 +270,70 @@ export class DocumentsService implements OnModuleInit {
     }
   }
 
+  /** Lines that stock or licences already depend on stay as they are. */
+  private async assertLinesEditable(m: DocModule, tx: Tx, existing: Row): Promise<void> {
+    const id = existing.id as string;
+    if (m === 'PURCHASE_ORDER' && (await tx.goodsReceipt.count({ where: { purchaseOrderId: id } }))) {
+      throw AppError.conflict('LINES_LOCKED', 'Goods were received against this purchase order, so its lines cannot change');
+    }
+    if (m === 'SALES_ORDER') {
+      if (await tx.delivery.count({ where: { salesOrderId: id } })) {
+        throw AppError.conflict('LINES_LOCKED', 'Goods were delivered against this order, so its lines cannot change');
+      }
+      if (await tx.subscriptionChange.count({ where: { salesOrderId: id } })) {
+        throw AppError.conflict('LINES_LOCKED', 'This order has started or added licences, so its lines cannot change');
+      }
+    }
+  }
+
+  /**
+   * Pre-discount amount per line. One-time lines: quantity × price. New licences: one full billing period,
+   * term defaulted from the product. Lines on an existing licence (add-ons, period invoices): the licence's
+   * price, pro rata from the service start to the end of that billing period.
+   */
+  private async priceLines(m: DocModule, tx: Tx, lines: LineInput[], date: string, accountId: string | null) {
+    const productIds = [...new Set(lines.map((l) => l.productId).filter((p): p is string => !!p))];
+    const products = new Map((await tx.product.findMany({ where: { id: { in: productIds } } })).map((p) => [p.id, p]));
+    const out: (LineInput & { gross: Decimal; serviceEnd?: string | null; prorata?: ProrataBreakdown | null })[] = [];
+
+    for (const [i, l] of lines.entries()) {
+      const plain = () => round(new Decimal(l.quantity).times(l.unitPrice), 2);
+      if (m === 'PURCHASE_ORDER') {
+        if (l.subscriptionId || l.serviceStart || l.termEnd) throw lineError(i, 'subscriptionId', 'Purchase order lines cannot bill licences');
+        out.push({ ...l, gross: plain() });
+        continue;
+      }
+      if (l.subscriptionId) {
+        const sub = await tx.subscription.findFirst({ where: { id: l.subscriptionId, deletedAt: null } });
+        if (!sub || !(await this.records.isVisible('SUBSCRIPTION', sub.id))) throw lineError(i, 'subscriptionId', 'Unknown subscription');
+        if (sub.accountId !== accountId) throw lineError(i, 'subscriptionId', 'This subscription belongs to another account');
+        if (!l.id && sub.status !== 'Active') throw AppError.unprocessable('SUBSCRIPTION_NOT_ACTIVE', `${sub.name} is ${sub.status.toLowerCase()}`);
+        const schedule = { termStart: ymd(sub.termStart)!, termEnd: ymd(sub.termEnd)!, billingFrequency: sub.billingFrequency };
+        const start = l.serviceStart ?? date;
+        const unitPrice = sub.unitPrice.toFixed(2);
+        const b = billLine(schedule, start, unitPrice, l.quantity);
+        if (!b) throw lineError(i, 'serviceStart', `The service date must fall within the licence term (${schedule.termStart} to ${schedule.termEnd})`);
+        out.push({
+          ...l, productId: sub.productId, unitPrice, taxRate: sub.taxRate.toFixed(2), hsnSac: l.hsnSac ?? sub.hsnSac,
+          serviceStart: start, serviceEnd: b.periodEnd, termEnd: null, prorata: b, gross: new Decimal(b.amount),
+        });
+        continue;
+      }
+      const product = l.productId ? products.get(l.productId) : undefined;
+      if (product?.billingType === 'Recurring') {
+        const frequency = product.billingFrequency ?? 'Yearly';
+        const start = l.serviceStart ?? date;
+        const termEnd = l.termEnd ?? termEndFor(start, product.termMonths ?? frequencyMonths(frequency));
+        if (termEnd <= start) throw lineError(i, 'termEnd', 'The licence must end after it starts');
+        const b = billLine({ termStart: start, termEnd, billingFrequency: frequency }, start, l.unitPrice, l.quantity)!;
+        out.push({ ...l, serviceStart: start, serviceEnd: b.periodEnd, termEnd, prorata: null, gross: plain() });
+        continue;
+      }
+      out.push({ ...l, serviceStart: null, termEnd: null, gross: plain() });
+    }
+    return out;
+  }
+
   /** Keep line ids stable (update in place, add, remove) so the timeline shows real line changes. */
   private async writeLines(m: DocModule, tx: Tx, id: string, lines: ComputedLine[] | undefined): Promise<void> {
     if (!lines) return;
@@ -217,13 +343,19 @@ export class DocumentsService implements OnModuleInit {
     const kept = new Set<string>();
     const tenantId = RequestContext.principal().tenantId;
     for (const [i, l] of lines.entries()) {
-      const data = {
+      const data: Row = {
         sortOrder: i, productId: l.productId ?? null, description: l.description, hsnSac: l.hsnSac ?? null,
         isService: l.isService, quantity: new Prisma.Decimal(l.quantity), unit: l.unit ?? null,
         unitPrice: new Prisma.Decimal(l.unitPrice), discountPercent: new Prisma.Decimal(l.discountPercent ?? '0'),
         taxRate: new Prisma.Decimal(l.taxRate), taxable: D(l.tax.taxable), cgst: D(l.tax.cgst), sgst: D(l.tax.sgst),
         igst: D(l.tax.igst), total: D(l.tax.total),
       };
+      if (m !== 'PURCHASE_ORDER') {
+        Object.assign(data, {
+          subscriptionId: l.subscriptionId ?? null, serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
+          termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        });
+      }
       if (l.id && current.has(l.id) && !kept.has(l.id)) {
         await d.update({ where: { id: l.id }, data });
         kept.add(l.id);
@@ -237,7 +369,7 @@ export class DocumentsService implements OnModuleInit {
 
   /** Quote → sales order or invoice; sales order → invoice. Goes through create(), so every check applies. */
   async convert(from: DocModule, id: string, to: DocModule) {
-    if (from === to || from === 'INVOICE' || (from === 'SALES_ORDER' && to === 'QUOTE') || to === 'QUOTE') {
+    if (from === to || from === 'INVOICE' || from === 'PURCHASE_ORDER' || to === 'QUOTE' || to === 'PURCHASE_ORDER') {
       throw AppError.badRequest('INVALID_CONVERSION', `A ${from.toLowerCase()} cannot become a ${to.toLowerCase()}`);
     }
     await this.access.assertCan(to, 'create');
@@ -245,6 +377,7 @@ export class DocumentsService implements OnModuleInit {
     const lines = (src.lines as Row[]).map((l) => ({
       productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
       quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
+      subscriptionId: l.subscriptionId ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const body: Row = {
@@ -259,6 +392,36 @@ export class DocumentsService implements OnModuleInit {
       else Object.assign(body, { salesOrderId: id, ...pick(['quoteId']) });
     }
     return this.records.create(to as ModuleName, body);
+  }
+
+  /**
+   * Back-to-back purchase: a purchase order for the goods and licences on a sales order, at each
+   * product's purchase price. The vendor defaults to the first line's preferred vendor.
+   */
+  async purchaseOrderFor(salesOrderId: string, vendorId?: string, lineIds?: string[]) {
+    await this.access.assertCan('PURCHASE_ORDER', 'create');
+    const so = await this.records.get('SALES_ORDER', salesOrderId);
+    const all = (so.lines as Row[]).filter((l) => !lineIds?.length || lineIds.includes(l.id as string));
+    if (!all.length) throw AppError.unprocessable('NO_LINES', 'Choose at least one line to buy');
+    const products = new Map((await this.db.tx((tx) => tx.product.findMany({
+      where: { id: { in: all.map((l) => l.productId as string).filter(Boolean) } },
+    }))).map((p) => [p.id, p]));
+    const vendor = vendorId ?? all.map((l) => products.get(l.productId as string)?.preferredVendorId).find(Boolean);
+    if (!vendor) {
+      throw AppError.badRequest('VALIDATION_FAILED', 'Choose a vendor: no product on these lines has a preferred vendor', [{ path: 'vendorId', message: 'Required' }]);
+    }
+    return this.records.create('PURCHASE_ORDER', {
+      subject: `For ${String(so.number ?? so.subject)}`,
+      entityId: so.entityId, vendorId: vendor, salesOrderId, poDate: todayIst(),
+      lines: all.map((l) => {
+        const p = products.get(l.productId as string);
+        return {
+          productId: l.productId ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
+          quantity: l.quantity, unit: l.unit ?? null, unitPrice: p?.purchasePrice?.toFixed(2) ?? '0.00', discountPercent: '0',
+          taxRate: l.taxRate,
+        };
+      }),
+    });
   }
 
   /** Issue a draft invoice: fix its date, allocate the gapless number in the same transaction. */
@@ -290,6 +453,7 @@ export class DocumentsService implements OnModuleInit {
 
 const ConvertBody = z.object({ to: z.enum(['SALES_ORDER', 'INVOICE']) }).strict();
 const IssueBody = z.object({ invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
+const PurchaseBody = z.object({ vendorId: zUuid.optional(), lineIds: z.array(zUuid).max(200).optional() }).strict();
 
 @Controller()
 export class DocumentsController {
@@ -305,6 +469,12 @@ export class DocumentsController {
   @RequirePermission('SALES_ORDER', 'view')
   convertOrder(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ConvertBody)) body: z.infer<typeof ConvertBody>) {
     return this.docs.convert('SALES_ORDER', id, body.to);
+  }
+
+  @Post('sales-orders/:id/purchase-order')
+  @RequirePermission('SALES_ORDER', 'view')
+  purchaseFor(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(PurchaseBody)) body: z.infer<typeof PurchaseBody>) {
+    return this.docs.purchaseOrderFor(id, body.vendorId, body.lineIds);
   }
 
   @Post('invoices/:id/issue')

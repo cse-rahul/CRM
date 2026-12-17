@@ -2,6 +2,7 @@
 export const MODULES = [
   'ACCOUNT', 'CONTACT', 'LEAD', 'DEAL', 'TASK', 'CALL', 'MEETING', 'NOTE', 'CAMPAIGN',
   'PRODUCT', 'PRICE_BOOK', 'QUOTE', 'SALES_ORDER', 'SUBSCRIPTION', 'ASSET',
+  'VENDOR', 'PURCHASE_ORDER', 'INVENTORY',
   'INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'DOCUMENT', 'REPORT', 'DASHBOARD',
 ] as const;
 export type ModuleName = (typeof MODULES)[number];

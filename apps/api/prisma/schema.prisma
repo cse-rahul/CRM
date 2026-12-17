@@ -72,21 +72,25 @@ model User {
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
-  sessions        UserSession[]
-  passwordHistory PasswordHistory[]
-  teams           TeamMember[]
-  territories     UserTerritory[]
-  issuingEntities UserIssuingEntity[]
-  apiKeys         ApiKey[]
-  ownedAccounts   Account[]           @relation("AccountOwner")
-  ownedLeads      Lead[]              @relation("LeadOwner")
-  ownedContacts   Contact[]           @relation("ContactOwner")
-  ownedDeals      Deal[]              @relation("DealOwner")
-  ownedProducts   Product[]           @relation("ProductOwner")
-  ownedQuotes     Quote[]             @relation("QuoteOwner")
-  ownedOrders     SalesOrder[]        @relation("SalesOrderOwner")
-  ownedInvoices   Invoice[]           @relation("InvoiceOwner")
-  searchDocuments SearchDocument[]    @relation("SearchDocumentOwner")
+  sessions            UserSession[]
+  passwordHistory     PasswordHistory[]
+  teams               TeamMember[]
+  territories         UserTerritory[]
+  issuingEntities     UserIssuingEntity[]
+  apiKeys             ApiKey[]
+  ownedAccounts       Account[]           @relation("AccountOwner")
+  ownedLeads          Lead[]              @relation("LeadOwner")
+  ownedContacts       Contact[]           @relation("ContactOwner")
+  ownedDeals          Deal[]              @relation("DealOwner")
+  ownedProducts       Product[]           @relation("ProductOwner")
+  ownedQuotes         Quote[]             @relation("QuoteOwner")
+  ownedOrders         SalesOrder[]        @relation("SalesOrderOwner")
+  ownedInvoices       Invoice[]           @relation("InvoiceOwner")
+  ownedVendors        Vendor[]            @relation("VendorOwner")
+  ownedPurchaseOrders PurchaseOrder[]     @relation("PurchaseOrderOwner")
+  ownedSubscriptions  Subscription[]      @relation("SubscriptionOwner")
+  ownedAssets         Asset[]             @relation("AssetOwner")
+  searchDocuments     SearchDocument[]    @relation("SearchDocumentOwner")
 
   @@unique([tenantId, email])
   @@index([tenantId, roleId])
@@ -189,18 +193,19 @@ model TeamMember {
 }
 
 model Territory {
-  id          String          @id @default(uuid()) @db.Uuid
-  tenantId    String          @db.Uuid
-  name        String
-  users       UserTerritory[]
-  accounts    Account[]
-  leads       Lead[]
-  contacts    Contact[]
-  deals       Deal[]
-  quotes      Quote[]
-  salesOrders SalesOrder[]
-  invoices    Invoice[]
-  products    Product[]
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @db.Uuid
+  name          String
+  users         UserTerritory[]
+  accounts      Account[]
+  leads         Lead[]
+  contacts      Contact[]
+  deals         Deal[]
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  products      Product[]
+  subscriptions Subscription[]
 
   @@unique([tenantId, name])
 }
@@ -448,11 +453,15 @@ model IssuingEntity {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  users       UserIssuingEntity[]
-  series      DocumentSeries[]
-  quotes      Quote[]
-  salesOrders SalesOrder[]
-  invoices    Invoice[]
+  users          UserIssuingEntity[]
+  series         DocumentSeries[]
+  quotes         Quote[]
+  salesOrders    SalesOrder[]
+  invoices       Invoice[]
+  purchaseOrders PurchaseOrder[]
+  subscriptions  Subscription[]
+  goodsReceipts  GoodsReceipt[]
+  deliveries     Delivery[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, gstin])
@@ -475,6 +484,9 @@ enum DocumentType {
   CREDIT_NOTE
   DEBIT_NOTE
   RECEIPT
+  PURCHASE_ORDER
+  GOODS_RECEIPT
+  DELIVERY_CHALLAN
 }
 
 /// One row per entity × document type × financial year. nextSeq is taken under a row lock at issue.
@@ -546,11 +558,13 @@ model Account {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  contacts    Contact[]
-  deals       Deal[]
-  quotes      Quote[]
-  salesOrders SalesOrder[]
-  invoices    Invoice[]
+  contacts      Contact[]
+  deals         Deal[]
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  subscriptions Subscription[]
+  assets        Asset[]
 
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
@@ -653,10 +667,11 @@ model Contact {
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
-  deals       Deal[]
-  quotes      Quote[]
-  salesOrders SalesOrder[]
-  invoices    Invoice[]
+  deals         Deal[]
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  subscriptions Subscription[]
 
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
@@ -737,34 +752,57 @@ model Deal {
 }
 
 model Product {
-  id           String     @id @default(uuid()) @db.Uuid
-  tenantId     String     @db.Uuid
-  name         String
-  code         String?
+  id                String     @id @default(uuid()) @db.Uuid
+  tenantId          String     @db.Uuid
+  name              String
+  code              String?
   /// GOODS or SERVICE: goods follow the shipping state for place of supply.
-  productType  String     @default("SERVICE")
-  hsnSac       String?
-  unit         String?
-  unitPrice    Decimal    @db.Decimal(14, 2)
-  taxRate      Decimal    @default(18) @db.Decimal(5, 2)
-  vendorName   String?
-  isActive     Boolean    @default(true)
-  description  String?
-  ownerId      String     @db.Uuid
-  owner        User       @relation("ProductOwner", fields: [ownerId], references: [id])
-  territoryId  String?    @db.Uuid
-  territory    Territory? @relation(fields: [territoryId], references: [id])
-  customFields Json       @default("{}")
-  version      Int        @default(1)
-  deletedAt    DateTime?
-  deletedBy    String?    @db.Uuid
-  createdBy    String?    @db.Uuid
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  productType       String     @default("SERVICE")
+  hsnSac            String?
+  unit              String?
+  unitPrice         Decimal    @db.Decimal(14, 2)
+  taxRate           Decimal    @default(18) @db.Decimal(5, 2)
+  vendorName        String?
+  preferredVendorId String?    @db.Uuid
+  preferredVendor   Vendor?    @relation("PreferredVendor", fields: [preferredVendorId], references: [id])
+  purchasePrice     Decimal?   @db.Decimal(14, 2)
+  /// Goods only: on-hand quantity is kept per warehouse in StockLevel; this is the total across them.
+  trackInventory    Boolean    @default(false)
+  trackSerial       Boolean    @default(false)
+  stockOnHand       Decimal    @default(0) @db.Decimal(14, 3)
+  reorderLevel      Decimal?   @db.Decimal(14, 3)
+  /// "One-time" or "Recurring". Recurring products become subscriptions when their sales order is confirmed.
+  billingType       String     @default("One-time")
+  /// Monthly, Quarterly, Half-yearly, Yearly. unitPrice is the price per billing period.
+  billingFrequency  String?
+  /// Licence term, e.g. 12 or 36 months.
+  termMonths        Int?
+  /// ANYTIME_WITH_CREDIT, WINDOW_THEN_RENEWAL or RENEWAL_ONLY.
+  reductionPolicy   String?
+  isActive          Boolean    @default(true)
+  description       String?
+  ownerId           String     @db.Uuid
+  owner             User       @relation("ProductOwner", fields: [ownerId], references: [id])
+  territoryId       String?    @db.Uuid
+  territory         Territory? @relation(fields: [territoryId], references: [id])
+  customFields      Json       @default("{}")
+  version           Int        @default(1)
+  deletedAt         DateTime?
+  deletedBy         String?    @db.Uuid
+  createdBy         String?    @db.Uuid
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
-  quoteLines      QuoteLine[]
-  salesOrderLines SalesOrderLine[]
-  invoiceLines    InvoiceLine[]
+  quoteLines         QuoteLine[]
+  salesOrderLines    SalesOrderLine[]
+  invoiceLines       InvoiceLine[]
+  purchaseOrderLines PurchaseOrderLine[]
+  stockLevels        StockLevel[]
+  stockMovements     StockMovement[]
+  assets             Asset[]
+  subscriptions      Subscription[]
+  goodsReceiptLines  GoodsReceiptLine[]
+  deliveryLines      DeliveryLine[]
 
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
@@ -830,26 +868,35 @@ model Quote {
 }
 
 model QuoteLine {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @db.Uuid
-  quoteId         String   @db.Uuid
-  quote           Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  sortOrder       Int      @default(0)
-  productId       String?  @db.Uuid
-  product         Product? @relation(fields: [productId], references: [id])
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  quoteId         String        @db.Uuid
+  quote           Quote         @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  sortOrder       Int           @default(0)
+  productId       String?       @db.Uuid
+  product         Product?      @relation(fields: [productId], references: [id])
   description     String
   hsnSac          String?
-  isService       Boolean  @default(true)
-  quantity        Decimal  @db.Decimal(14, 3)
+  isService       Boolean       @default(true)
+  quantity        Decimal       @db.Decimal(14, 3)
   unit            String?
-  unitPrice       Decimal  @db.Decimal(14, 2)
-  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal  @db.Decimal(5, 2)
-  taxable         Decimal  @db.Decimal(16, 2)
-  cgst            Decimal  @db.Decimal(16, 2)
-  sgst            Decimal  @db.Decimal(16, 2)
-  igst            Decimal  @db.Decimal(16, 2)
-  total           Decimal  @db.Decimal(16, 2)
+  unitPrice       Decimal       @db.Decimal(14, 2)
+  discountPercent Decimal       @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal       @db.Decimal(5, 2)
+  taxable         Decimal       @db.Decimal(16, 2)
+  cgst            Decimal       @db.Decimal(16, 2)
+  sgst            Decimal       @db.Decimal(16, 2)
+  igst            Decimal       @db.Decimal(16, 2)
+  total           Decimal       @db.Decimal(16, 2)
+  /// Recurring lines: the licence this line bills or adds to, and the service period it covers.
+  subscriptionId  String?       @db.Uuid
+  subscription    Subscription? @relation(fields: [subscriptionId], references: [id])
+  serviceStart    DateTime?     @db.Date
+  serviceEnd      DateTime?     @db.Date
+  /// New licences: last day of the licence term.
+  termEnd         DateTime?     @db.Date
+  /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
+  prorata         Json?
 
   @@index([quoteId])
 }
@@ -873,6 +920,10 @@ model SalesOrder {
   orderDate         DateTime      @db.Date
   expectedDelivery  DateTime?     @db.Date
   customerPoNumber  String?
+  /// New, Add-on or Renewal. Add-on orders point at the order whose licences they add to.
+  orderType         String        @default("New")
+  parentOrderId     String?       @db.Uuid
+  parentOrder       SalesOrder?   @relation("AddOnOrders", fields: [parentOrderId], references: [id])
   customerGstin     String?
   billingAddress    Json?
   shippingAddress   Json?
@@ -904,8 +955,13 @@ model SalesOrder {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  lines    SalesOrderLine[]
-  invoices Invoice[]
+  lines          SalesOrderLine[]
+  invoices       Invoice[]
+  addOnOrders    SalesOrder[]     @relation("AddOnOrders")
+  purchaseOrders PurchaseOrder[]
+  deliveries     Delivery[]
+  subscriptions  Subscription[]
+  assets         Asset[]
 
   @@unique([entityId, number])
   @@index([tenantId, ownerId])
@@ -915,26 +971,38 @@ model SalesOrder {
 }
 
 model SalesOrderLine {
-  id              String     @id @default(uuid()) @db.Uuid
-  tenantId        String     @db.Uuid
-  salesOrderId    String     @db.Uuid
-  salesOrder      SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
-  sortOrder       Int        @default(0)
-  productId       String?    @db.Uuid
-  product         Product?   @relation(fields: [productId], references: [id])
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  salesOrderId    String         @db.Uuid
+  salesOrder      SalesOrder     @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  sortOrder       Int            @default(0)
+  productId       String?        @db.Uuid
+  product         Product?       @relation(fields: [productId], references: [id])
   description     String
   hsnSac          String?
-  isService       Boolean    @default(true)
-  quantity        Decimal    @db.Decimal(14, 3)
+  isService       Boolean        @default(true)
+  quantity        Decimal        @db.Decimal(14, 3)
   unit            String?
-  unitPrice       Decimal    @db.Decimal(14, 2)
-  discountPercent Decimal    @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal    @db.Decimal(5, 2)
-  taxable         Decimal    @db.Decimal(16, 2)
-  cgst            Decimal    @db.Decimal(16, 2)
-  sgst            Decimal    @db.Decimal(16, 2)
-  igst            Decimal    @db.Decimal(16, 2)
-  total           Decimal    @db.Decimal(16, 2)
+  unitPrice       Decimal        @db.Decimal(14, 2)
+  discountPercent Decimal        @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal        @db.Decimal(5, 2)
+  taxable         Decimal        @db.Decimal(16, 2)
+  cgst            Decimal        @db.Decimal(16, 2)
+  sgst            Decimal        @db.Decimal(16, 2)
+  igst            Decimal        @db.Decimal(16, 2)
+  total           Decimal        @db.Decimal(16, 2)
+  /// Recurring lines: the licence this line bills or adds to, and the service period it covers.
+  subscriptionId  String?        @db.Uuid
+  subscription    Subscription?  @relation(fields: [subscriptionId], references: [id])
+  serviceStart    DateTime?      @db.Date
+  serviceEnd      DateTime?      @db.Date
+  /// New licences: last day of the licence term.
+  termEnd         DateTime?      @db.Date
+  /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
+  prorata         Json?
+  /// Goods delivered against this line so far.
+  deliveredQty    Decimal        @default(0) @db.Decimal(14, 3)
+  deliveryLines   DeliveryLine[]
 
   @@index([salesOrderId])
 }
@@ -1001,26 +1069,435 @@ model Invoice {
 }
 
 model InvoiceLine {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @db.Uuid
-  invoiceId       String   @db.Uuid
-  invoice         Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  sortOrder       Int      @default(0)
-  productId       String?  @db.Uuid
-  product         Product? @relation(fields: [productId], references: [id])
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  invoiceId       String        @db.Uuid
+  invoice         Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sortOrder       Int           @default(0)
+  productId       String?       @db.Uuid
+  product         Product?      @relation(fields: [productId], references: [id])
   description     String
   hsnSac          String?
-  isService       Boolean  @default(true)
-  quantity        Decimal  @db.Decimal(14, 3)
+  isService       Boolean       @default(true)
+  quantity        Decimal       @db.Decimal(14, 3)
   unit            String?
-  unitPrice       Decimal  @db.Decimal(14, 2)
-  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal  @db.Decimal(5, 2)
-  taxable         Decimal  @db.Decimal(16, 2)
-  cgst            Decimal  @db.Decimal(16, 2)
-  sgst            Decimal  @db.Decimal(16, 2)
-  igst            Decimal  @db.Decimal(16, 2)
-  total           Decimal  @db.Decimal(16, 2)
+  unitPrice       Decimal       @db.Decimal(14, 2)
+  discountPercent Decimal       @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal       @db.Decimal(5, 2)
+  taxable         Decimal       @db.Decimal(16, 2)
+  cgst            Decimal       @db.Decimal(16, 2)
+  sgst            Decimal       @db.Decimal(16, 2)
+  igst            Decimal       @db.Decimal(16, 2)
+  total           Decimal       @db.Decimal(16, 2)
+  /// Recurring lines: the licence this line bills or adds to, and the service period it covers.
+  subscriptionId  String?       @db.Uuid
+  subscription    Subscription? @relation(fields: [subscriptionId], references: [id])
+  serviceStart    DateTime?     @db.Date
+  serviceEnd      DateTime?     @db.Date
+  /// New licences: last day of the licence term.
+  termEnd         DateTime?     @db.Date
+  /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
+  prorata         Json?
 
   @@index([invoiceId])
+}
+
+// ─────────────────────────── Purchasing and inventory ───────────────────────────
+
+model Vendor {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  name             String
+  code             String?
+  contactPerson    String?
+  email            String?
+  phone            String?
+  website          String?
+  gstin            String?
+  pan              String?
+  /// Supplier's state: decides CGST+SGST or IGST on purchase orders.
+  billingStateCode String?
+  billingAddress   Json?
+  paymentTermsDays Int?
+  isActive         Boolean   @default(true)
+  description      String?
+  ownerId          String    @db.Uuid
+  owner            User      @relation("VendorOwner", fields: [ownerId], references: [id])
+  customFields     Json      @default("{}")
+  version          Int       @default(1)
+  deletedAt        DateTime?
+  deletedBy        String?   @db.Uuid
+  createdBy        String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  products       Product[]       @relation("PreferredVendor")
+  purchaseOrders PurchaseOrder[]
+  assets         Asset[]
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+}
+
+model Warehouse {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  code      String?
+  address   Json?
+  stateCode String?
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  levels         StockLevel[]
+  movements      StockMovement[]
+  purchaseOrders PurchaseOrder[]
+  goodsReceipts  GoodsReceipt[]
+  deliveries     Delivery[]
+  assets         Asset[]
+
+  @@unique([tenantId, name])
+}
+
+/// On-hand quantity per product and warehouse. Changed only together with a StockMovement row.
+model StockLevel {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  productId   String    @db.Uuid
+  product     Product   @relation(fields: [productId], references: [id])
+  warehouseId String    @db.Uuid
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  onHand      Decimal   @default(0) @db.Decimal(14, 3)
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([productId, warehouseId])
+  @@index([tenantId])
+}
+
+/// Stock ledger: every receipt, delivery and adjustment, signed (+ in, − out). Never updated or deleted.
+model StockMovement {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  productId    String    @db.Uuid
+  product      Product   @relation(fields: [productId], references: [id])
+  warehouseId  String    @db.Uuid
+  warehouse    Warehouse @relation(fields: [warehouseId], references: [id])
+  /// RECEIPT, DELIVERY or ADJUSTMENT.
+  kind         String
+  quantity     Decimal   @db.Decimal(14, 3)
+  /// On hand in this warehouse after the movement.
+  balance      Decimal   @db.Decimal(14, 3)
+  movementDate DateTime  @db.Date
+  refModule    String?
+  refId        String?   @db.Uuid
+  refNumber    String?
+  reason       String?
+  serials      String[]  @default([])
+  createdBy    String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  @@index([tenantId, productId, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+model PurchaseOrder {
+  id               String        @id @default(uuid()) @db.Uuid
+  tenantId         String        @db.Uuid
+  number           String?
+  subject          String
+  /// Draft, Issued, Partially received, Received, Cancelled. Receiving sets the received ones.
+  status           String        @default("Draft")
+  /// Our GSTIN that buys.
+  entityId         String        @db.Uuid
+  entity           IssuingEntity @relation(fields: [entityId], references: [id])
+  vendorId         String        @db.Uuid
+  vendor           Vendor        @relation(fields: [vendorId], references: [id])
+  /// Back-to-back purchase for a customer order.
+  salesOrderId     String?       @db.Uuid
+  salesOrder       SalesOrder?   @relation(fields: [salesOrderId], references: [id])
+  warehouseId      String?       @db.Uuid
+  warehouse        Warehouse?    @relation(fields: [warehouseId], references: [id])
+  poDate           DateTime      @db.Date
+  expectedDelivery DateTime?     @db.Date
+  vendorReference  String?
+  vendorGstin      String?
+  vendorStateCode  String?
+  placeOfSupply    String?
+  taxMode          String?
+  supplyType       String?
+  subTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  discountTotal    Decimal       @default(0) @db.Decimal(16, 2)
+  taxableTotal     Decimal       @default(0) @db.Decimal(16, 2)
+  cgstTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  sgstTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  igstTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  taxTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  grandTotal       Decimal       @default(0) @db.Decimal(16, 2)
+  terms            String?
+  notes            String?
+  ownerId          String        @db.Uuid
+  owner            User          @relation("PurchaseOrderOwner", fields: [ownerId], references: [id])
+  customFields     Json          @default("{}")
+  version          Int           @default(1)
+  deletedAt        DateTime?
+  deletedBy        String?       @db.Uuid
+  createdBy        String?       @db.Uuid
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  lines    PurchaseOrderLine[]
+  receipts GoodsReceipt[]
+  assets   Asset[]
+
+  @@unique([entityId, number])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+}
+
+model PurchaseOrderLine {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  purchaseOrderId String        @db.Uuid
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  sortOrder       Int           @default(0)
+  productId       String?       @db.Uuid
+  product         Product?      @relation(fields: [productId], references: [id])
+  description     String
+  hsnSac          String?
+  isService       Boolean       @default(true)
+  quantity        Decimal       @db.Decimal(14, 3)
+  unit            String?
+  unitPrice       Decimal       @db.Decimal(14, 2)
+  discountPercent Decimal       @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal       @db.Decimal(5, 2)
+  taxable         Decimal       @db.Decimal(16, 2)
+  cgst            Decimal       @db.Decimal(16, 2)
+  sgst            Decimal       @db.Decimal(16, 2)
+  igst            Decimal       @db.Decimal(16, 2)
+  total           Decimal       @db.Decimal(16, 2)
+  receivedQty     Decimal       @default(0) @db.Decimal(14, 3)
+
+  receiptLines GoodsReceiptLine[]
+
+  @@index([purchaseOrderId])
+}
+
+/// Goods received note: stock in against a purchase order.
+model GoodsReceipt {
+  id              String        @id @default(uuid()) @db.Uuid
+  tenantId        String        @db.Uuid
+  number          String
+  entityId        String        @db.Uuid
+  entity          IssuingEntity @relation(fields: [entityId], references: [id])
+  purchaseOrderId String        @db.Uuid
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  warehouseId     String        @db.Uuid
+  warehouse       Warehouse     @relation(fields: [warehouseId], references: [id])
+  receivedDate    DateTime      @db.Date
+  notes           String?
+  createdBy       String?       @db.Uuid
+  createdAt       DateTime      @default(now())
+
+  lines  GoodsReceiptLine[]
+  assets Asset[]
+
+  @@unique([entityId, number])
+  @@index([purchaseOrderId])
+}
+
+model GoodsReceiptLine {
+  id                  String            @id @default(uuid()) @db.Uuid
+  tenantId            String            @db.Uuid
+  receiptId           String            @db.Uuid
+  receipt             GoodsReceipt      @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  purchaseOrderLineId String            @db.Uuid
+  purchaseOrderLine   PurchaseOrderLine @relation(fields: [purchaseOrderLineId], references: [id])
+  productId           String            @db.Uuid
+  product             Product           @relation(fields: [productId], references: [id])
+  quantity            Decimal           @db.Decimal(14, 3)
+  serials             String[]          @default([])
+
+  @@index([receiptId])
+}
+
+/// Delivery challan: stock out against a sales order.
+model Delivery {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  number       String
+  entityId     String        @db.Uuid
+  entity       IssuingEntity @relation(fields: [entityId], references: [id])
+  salesOrderId String        @db.Uuid
+  salesOrder   SalesOrder    @relation(fields: [salesOrderId], references: [id])
+  warehouseId  String        @db.Uuid
+  warehouse    Warehouse     @relation(fields: [warehouseId], references: [id])
+  deliveryDate DateTime      @db.Date
+  notes        String?
+  createdBy    String?       @db.Uuid
+  createdAt    DateTime      @default(now())
+
+  lines  DeliveryLine[]
+  assets Asset[]
+
+  @@unique([entityId, number])
+  @@index([salesOrderId])
+}
+
+model DeliveryLine {
+  id               String         @id @default(uuid()) @db.Uuid
+  tenantId         String         @db.Uuid
+  deliveryId       String         @db.Uuid
+  delivery         Delivery       @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  salesOrderLineId String         @db.Uuid
+  salesOrderLine   SalesOrderLine @relation(fields: [salesOrderLineId], references: [id])
+  productId        String         @db.Uuid
+  product          Product        @relation(fields: [productId], references: [id])
+  quantity         Decimal        @db.Decimal(14, 3)
+  serials          String[]       @default([])
+
+  @@index([deliveryId])
+}
+
+/// A serial-numbered unit: received on a GRN, delivered on a challan, tracked to the customer.
+model Asset {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  serialNumber    String
+  productId       String         @db.Uuid
+  product         Product        @relation(fields: [productId], references: [id])
+  /// In stock, Delivered, Returned, Damaged.
+  status          String         @default("In stock")
+  warehouseId     String?        @db.Uuid
+  warehouse       Warehouse?     @relation(fields: [warehouseId], references: [id])
+  vendorId        String?        @db.Uuid
+  vendor          Vendor?        @relation(fields: [vendorId], references: [id])
+  purchaseOrderId String?        @db.Uuid
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  goodsReceiptId  String?        @db.Uuid
+  goodsReceipt    GoodsReceipt?  @relation(fields: [goodsReceiptId], references: [id])
+  receivedDate    DateTime?      @db.Date
+  accountId       String?        @db.Uuid
+  account         Account?       @relation(fields: [accountId], references: [id])
+  salesOrderId    String?        @db.Uuid
+  salesOrder      SalesOrder?    @relation(fields: [salesOrderId], references: [id])
+  deliveryId      String?        @db.Uuid
+  delivery        Delivery?      @relation(fields: [deliveryId], references: [id])
+  deliveredDate   DateTime?      @db.Date
+  warrantyEnd     DateTime?      @db.Date
+  notes           String?
+  ownerId         String         @db.Uuid
+  owner           User           @relation("AssetOwner", fields: [ownerId], references: [id])
+  customFields    Json           @default("{}")
+  version         Int            @default(1)
+  deletedAt       DateTime?
+  deletedBy       String?        @db.Uuid
+  createdBy       String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([tenantId, productId, serialNumber])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+}
+
+// ─────────────────────────── Subscriptions (licences) ───────────────────────────
+
+/// A licence or AMC billed per period until its term ends. Quantity changes are logged in SubscriptionChange.
+model Subscription {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @db.Uuid
+  name               String
+  /// Active, Cancelled, Expired.
+  status             String        @default("Active")
+  accountId          String        @db.Uuid
+  account            Account       @relation(fields: [accountId], references: [id])
+  contactId          String?       @db.Uuid
+  contact            Contact?      @relation(fields: [contactId], references: [id])
+  entityId           String        @db.Uuid
+  entity             IssuingEntity @relation(fields: [entityId], references: [id])
+  productId          String        @db.Uuid
+  product            Product       @relation(fields: [productId], references: [id])
+  /// The order that created it.
+  salesOrderId       String?       @db.Uuid
+  salesOrder         SalesOrder?   @relation(fields: [salesOrderId], references: [id])
+  quantity           Decimal       @db.Decimal(14, 3)
+  /// Price per licence per billing period; add-ons use the same price.
+  unitPrice          Decimal       @db.Decimal(14, 2)
+  discountPercent    Decimal       @default(0) @db.Decimal(5, 2)
+  taxRate            Decimal       @db.Decimal(5, 2)
+  hsnSac             String?
+  billingFrequency   String
+  termStart          DateTime      @db.Date
+  /// Licence end date: add-ons end here too (co-terminous).
+  termEnd            DateTime      @db.Date
+  /// The billing period invoiced most recently.
+  currentPeriodStart DateTime      @db.Date
+  currentPeriodEnd   DateTime      @db.Date
+  /// Start of the next period to invoice; null once the whole term is billed.
+  nextBillingDate    DateTime?     @db.Date
+  autoRenew          Boolean       @default(true)
+  reductionPolicy    String?
+  notes              String?
+  ownerId            String        @db.Uuid
+  owner              User          @relation("SubscriptionOwner", fields: [ownerId], references: [id])
+  territoryId        String?       @db.Uuid
+  territory          Territory?    @relation(fields: [territoryId], references: [id])
+  customFields       Json          @default("{}")
+  version            Int           @default(1)
+  deletedAt          DateTime?
+  deletedBy          String?       @db.Uuid
+  createdBy          String?       @db.Uuid
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  changes         SubscriptionChange[]
+  billingRuns     SubscriptionBillingRun[]
+  quoteLines      QuoteLine[]
+  salesOrderLines SalesOrderLine[]
+  invoiceLines    InvoiceLine[]
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, nextBillingDate])
+}
+
+/// Licence history: the start and every add-on, with the pro-rata it was billed at.
+model SubscriptionChange {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  subscriptionId String       @db.Uuid
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  /// NEW or ADD.
+  kind           String
+  effectiveDate  DateTime     @db.Date
+  qtyBefore      Decimal      @db.Decimal(14, 3)
+  qtyChange      Decimal      @db.Decimal(14, 3)
+  qtyAfter       Decimal      @db.Decimal(14, 3)
+  unitPrice      Decimal      @db.Decimal(14, 2)
+  amount         Decimal?     @db.Decimal(16, 2)
+  prorata        Json?
+  salesOrderId   String?      @db.Uuid
+  createdBy      String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+
+  @@index([subscriptionId])
+}
+
+/// One invoice per subscription per billing period: makes the billing run safe to repeat.
+model SubscriptionBillingRun {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  subscriptionId String       @db.Uuid
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  periodStart    DateTime     @db.Date
+  periodEnd      DateTime     @db.Date
+  invoiceId      String       @db.Uuid
+  createdAt      DateTime     @default(now())
+
+  @@unique([subscriptionId, periodStart])
 }

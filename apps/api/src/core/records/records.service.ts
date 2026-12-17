@@ -233,6 +233,7 @@ export class RecordsService {
         case 'USER': return (await tx.user.count({ where: { id, status: 'ACTIVE' } })) > 0;
         case 'TERRITORY': return (await tx.territory.count({ where: { id } })) > 0;
         case 'PIPELINE': return (await tx.pipeline.count({ where: { id } })) > 0;
+        case 'WAREHOUSE': return (await tx.warehouse.count({ where: { id, isActive: true } })) > 0;
         case 'PIPELINE_STAGE': return (await tx.pipelineStage.count({ where: { id } })) > 0;
         case 'ISSUING_ENTITY':
           return (await this.access.grantedEntityIds()).includes(id) && (await tx.issuingEntity.count({ where: { id, isActive: true } })) > 0;

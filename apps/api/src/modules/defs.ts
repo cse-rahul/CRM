@@ -4,6 +4,8 @@ import type { FieldDef } from '../core/records/fields';
 import { allModuleDefs, registerModule, type ModuleDef } from '../core/records/module-def';
 import { zAmount, zUuid } from '../core/validation/zod';
 
+const zLocalDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD');
+
 /**
  * Standard fields of every business module. Admins add their own as custom fields (Settings → Custom fields);
  * these definitions are what the API validates and what the web app renders.
@@ -27,6 +29,13 @@ export const PRODUCT_TYPES = ['SERVICE', 'GOODS'] as const;
 export const QUOTE_STATUSES = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'] as const;
 export const ORDER_STATUSES = ['Draft', 'Confirmed', 'Delivered', 'Cancelled'] as const;
 export const INVOICE_STATUSES = ['Draft', 'Issued', 'Cancelled'] as const;
+export const ORDER_TYPES = ['New', 'Add-on', 'Renewal'] as const;
+export const BILLING_TYPES = ['One-time', 'Recurring'] as const;
+export const BILLING_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const;
+export const REDUCTION_POLICIES = ['ANYTIME_WITH_CREDIT', 'WINDOW_THEN_RENEWAL', 'RENEWAL_ONLY'] as const;
+export const SUBSCRIPTION_STATUSES = ['Active', 'Cancelled', 'Expired'] as const;
+export const PO_STATUSES = ['Draft', 'Issued', 'Partially received', 'Received', 'Cancelled'] as const;
+export const ASSET_STATUSES = ['In stock', 'Delivered', 'Returned', 'Damaged'] as const;
 
 const owner = (section: string): FieldDef => ({
   name: 'ownerId', label: 'Owner', type: 'lookup', lookup: { module: 'USER', relation: 'owner' }, section, list: true,
@@ -89,6 +98,8 @@ const ACCOUNT: ModuleDef = {
     { module: 'QUOTE', field: 'accountId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'accountId', label: 'Sales orders' },
     { module: 'INVOICE', field: 'accountId', label: 'Invoices' },
+    { module: 'SUBSCRIPTION', field: 'accountId', label: 'Subscriptions' },
+    { module: 'ASSET', field: 'accountId', label: 'Serial numbers' },
   ],
   fields: [
     { name: 'name', label: 'Account name', type: 'text', maxLength: 200, required: true, section: 'Account information', list: true },
@@ -182,13 +193,20 @@ const DEAL: ModuleDef = {
 const PRODUCT: ModuleDef = {
   module: 'PRODUCT', path: 'products', label: 'Product', plural: 'Products', delegate: 'product',
   titleFields: ['name'], searchFields: ['name', 'code', 'hsnSac'],
-  territory: true, sections: ['Product information', 'Pricing and tax', 'Description', 'System'],
+  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Subscription billing', 'Description', 'System'],
+  related: [
+    { module: 'SUBSCRIPTION', field: 'productId', label: 'Subscriptions' },
+    { module: 'ASSET', field: 'productId', label: 'Serial numbers' },
+  ],
+  features: { actions: ['adjustStock'] },
   fields: [
     { name: 'name', label: 'Product name', type: 'text', maxLength: 200, required: true, section: 'Product information', list: true },
     { name: 'code', label: 'Product code', type: 'text', maxLength: 50, section: 'Product information', list: true },
     { name: 'productType', label: 'Type', type: 'picklist', options: PRODUCT_TYPES, section: 'Product information', list: true, defaultValue: 'SERVICE',
       hint: 'Goods follow the shipping state for place of supply.' },
-    { name: 'vendorName', label: 'Vendor', type: 'text', maxLength: 100, section: 'Product information' },
+    { name: 'vendorName', label: 'Manufacturer / brand', type: 'text', maxLength: 100, section: 'Product information' },
+    { name: 'preferredVendorId', label: 'Preferred vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'preferredVendor' }, section: 'Product information',
+      hint: 'Used when a purchase order is raised from a sales order.' },
     { name: 'isActive', label: 'Active', type: 'boolean', section: 'Product information', defaultValue: true },
     owner('Product information'),
     territory('Product information'),
@@ -196,6 +214,19 @@ const PRODUCT: ModuleDef = {
     { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax' },
     { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Pricing and tax', list: true },
     { name: 'taxRate', label: 'GST rate (%)', type: 'percent', section: 'Pricing and tax', list: true, defaultValue: '18' },
+    { name: 'purchasePrice', label: 'Purchase price', type: 'currency', section: 'Pricing and tax' },
+    { name: 'trackInventory', label: 'Track stock', type: 'boolean', section: 'Inventory', defaultValue: false,
+      hint: 'Goods only. Stock changes with goods receipts, deliveries and adjustments.' },
+    { name: 'trackSerial', label: 'Track serial numbers', type: 'boolean', section: 'Inventory', defaultValue: false,
+      hint: 'Every unit received or delivered needs a serial number.' },
+    { name: 'stockOnHand', label: 'Stock on hand', type: 'quantity', readOnly: true, section: 'Inventory', list: true },
+    { name: 'reorderLevel', label: 'Reorder level', type: 'quantity', section: 'Inventory' },
+    { name: 'billingType', label: 'Billing', type: 'picklist', options: BILLING_TYPES, section: 'Subscription billing', defaultValue: 'One-time', list: true,
+      hint: 'Recurring products (licences, AMCs) become subscriptions when their sales order is confirmed.' },
+    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, section: 'Subscription billing',
+      hint: 'The unit price is the price per billing period.' },
+    { name: 'termMonths', label: 'Term (months)', type: 'integer', section: 'Subscription billing', hint: 'Licence term, e.g. 12 or 36.' },
+    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Subscription billing' },
     { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
     ...SYSTEM,
   ],
@@ -246,6 +277,12 @@ export const LineInput = z.object({
   unitPrice: z.preprocess((v) => (typeof v === 'number' ? v.toFixed(2) : v), zAmount).refine((v) => !v.startsWith('-'), 'Price cannot be negative'),
   discountPercent: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,3}(\.\d{1,2})?$/)).refine((v) => Number(v) <= 100, 'At most 100').default('0'),
   taxRate: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'Use a GST rate like 18')),
+  /** Add-on or renewal billing of an existing licence: billed pro rata from serviceStart to the period end. */
+  subscriptionId: zUuid.nullable().optional(),
+  /** First service day of a recurring line (defaults to the document date). */
+  serviceStart: zLocalDate.nullable().optional(),
+  /** New licences: last day of the term (defaults to start + the product's term). */
+  termEnd: zLocalDate.nullable().optional(),
 }).strict();
 export type LineInput = z.infer<typeof LineInput>;
 
@@ -278,8 +315,14 @@ const SALES_ORDER: ModuleDef = {
   module: 'SALES_ORDER', path: 'sales-orders', label: 'Sales order', plural: 'Sales orders', delegate: 'salesOrder',
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number', 'customerPoNumber'],
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
-  related: [{ module: 'INVOICE', field: 'salesOrderId', label: 'Invoices' }],
-  features: { lines: true, actions: ['convertToInvoice'] },
+  related: [
+    { module: 'INVOICE', field: 'salesOrderId', label: 'Invoices' },
+    { module: 'SUBSCRIPTION', field: 'salesOrderId', label: 'Subscriptions' },
+    { module: 'SALES_ORDER', field: 'parentOrderId', label: 'Add-on orders' },
+    { module: 'PURCHASE_ORDER', field: 'salesOrderId', label: 'Purchase orders' },
+    { module: 'ASSET', field: 'salesOrderId', label: 'Serial numbers' },
+  ],
+  features: { lines: true, actions: ['convertToInvoice', 'addLicences', 'createPurchaseOrder', 'deliver'] },
   fields: [
     { name: 'number', label: 'Order number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -288,6 +331,8 @@ const SALES_ORDER: ModuleDef = {
     { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
     { name: 'quoteId', label: 'Quote', type: 'lookup', lookup: { module: 'QUOTE', relation: 'quote' }, section: 'Details' },
     { name: 'customerPoNumber', label: 'Customer PO number', type: 'text', maxLength: 50, section: 'Details' },
+    { name: 'orderType', label: 'Order type', type: 'picklist', options: ORDER_TYPES, readOnly: true, section: 'Details', list: true },
+    { name: 'parentOrderId', label: 'Add-on to', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'parentOrder' }, readOnly: true, section: 'Details' },
     { name: 'orderDate', label: 'Order date', type: 'date', required: true, section: 'Details', list: true },
     { name: 'expectedDelivery', label: 'Expected delivery', type: 'date', section: 'Details' },
     owner('Details'),
@@ -319,8 +364,129 @@ const INVOICE: ModuleDef = {
   ],
 };
 
+// ─────────────── Subscriptions (licences) ───────────────
+
+const SUBSCRIPTION: ModuleDef = {
+  module: 'SUBSCRIPTION', path: 'subscriptions', label: 'Subscription', plural: 'Subscriptions', delegate: 'subscription',
+  titleFields: ['name'], searchFields: ['name'], defaultSort: 'termEnd',
+  territory: true, sections: ['Subscription', 'Billing', 'Notes', 'System'],
+  features: { actions: ['addLicences', 'billNext'] },
+  fields: [
+    { name: 'name', label: 'Subscription name', type: 'text', maxLength: 200, required: true, section: 'Subscription', list: true },
+    { name: 'status', label: 'Status', type: 'picklist', options: SUBSCRIPTION_STATUSES, section: 'Subscription', list: true, defaultValue: 'Active' },
+    { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, required: true, section: 'Subscription', list: true },
+    { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section: 'Subscription' },
+    { name: 'productId', label: 'Product', type: 'lookup', lookup: { module: 'PRODUCT', relation: 'product' }, required: true, section: 'Subscription', list: true },
+    { name: 'entityId', label: 'Issuing GSTIN', type: 'lookup', lookup: { module: 'ISSUING_ENTITY', relation: 'entity' }, required: true, section: 'Subscription' },
+    { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, readOnly: true, section: 'Subscription' },
+    owner('Subscription'),
+    territory('Subscription'),
+    { name: 'quantity', label: 'Licences', type: 'quantity', required: true, section: 'Billing', list: true,
+      hint: 'After the start, add licences from the subscription or its sales order (billed pro rata).' },
+    { name: 'unitPrice', label: 'Price per licence per period', type: 'currency', required: true, section: 'Billing', list: true },
+    { name: 'discountPercent', label: 'Discount (%)', type: 'percent', section: 'Billing', defaultValue: '0' },
+    { name: 'taxRate', label: 'GST rate (%)', type: 'percent', required: true, section: 'Billing', defaultValue: '18' },
+    { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Billing' },
+    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, required: true, section: 'Billing', list: true, defaultValue: 'Yearly' },
+    { name: 'termStart', label: 'Start date', type: 'date', required: true, section: 'Billing' },
+    { name: 'termEnd', label: 'Licence end date', type: 'date', required: true, section: 'Billing', list: true },
+    { name: 'currentPeriodStart', label: 'Current period from', type: 'date', readOnly: true, section: 'Billing' },
+    { name: 'currentPeriodEnd', label: 'Current period to', type: 'date', readOnly: true, section: 'Billing' },
+    { name: 'nextBillingDate', label: 'Next billing', type: 'date', readOnly: true, section: 'Billing', list: true },
+    { name: 'autoRenew', label: 'Auto-renew', type: 'boolean', section: 'Billing', defaultValue: true },
+    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Billing' },
+    { name: 'notes', label: 'Notes', type: 'textarea', section: 'Notes' },
+    ...SYSTEM,
+  ],
+};
+
+// ─────────────── Vendors and purchase orders ───────────────
+
+const VENDOR: ModuleDef = {
+  module: 'VENDOR', path: 'vendors', label: 'Vendor', plural: 'Vendors', delegate: 'vendor',
+  titleFields: ['name'], searchFields: ['name', 'code', 'gstin', 'email'],
+  territory: false, sections: ['Vendor information', 'Tax and address', 'Description', 'System'],
+  related: [
+    { module: 'PURCHASE_ORDER', field: 'vendorId', label: 'Purchase orders' },
+    { module: 'PRODUCT', field: 'preferredVendorId', label: 'Products' },
+    { module: 'ASSET', field: 'vendorId', label: 'Serial numbers' },
+  ],
+  fields: [
+    { name: 'name', label: 'Vendor name', type: 'text', maxLength: 200, required: true, section: 'Vendor information', list: true },
+    { name: 'code', label: 'Vendor code', type: 'text', maxLength: 30, section: 'Vendor information', list: true },
+    { name: 'contactPerson', label: 'Contact person', type: 'text', maxLength: 100, section: 'Vendor information', list: true },
+    { name: 'email', label: 'Email', type: 'email', section: 'Vendor information', list: true },
+    { name: 'phone', label: 'Phone', type: 'phone', section: 'Vendor information', list: true },
+    { name: 'website', label: 'Website', type: 'url', section: 'Vendor information' },
+    { name: 'paymentTermsDays', label: 'Payment terms (days)', type: 'integer', section: 'Vendor information' },
+    { name: 'isActive', label: 'Active', type: 'boolean', section: 'Vendor information', defaultValue: true },
+    owner('Vendor information'),
+    { name: 'gstin', label: 'GSTIN', type: 'gstin', section: 'Tax and address', list: true },
+    { name: 'pan', label: 'PAN', type: 'pan', section: 'Tax and address' },
+    { name: 'billingStateCode', label: 'State', type: 'state', section: 'Tax and address', hint: 'Decides CGST+SGST or IGST on purchase orders.' },
+    { name: 'billingAddress', label: 'Address', type: 'address', section: 'Tax and address' },
+    { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
+    ...SYSTEM,
+  ],
+};
+
+const PURCHASE_ORDER: ModuleDef = {
+  module: 'PURCHASE_ORDER', path: 'purchase-orders', label: 'Purchase order', plural: 'Purchase orders', delegate: 'purchaseOrder',
+  titleFields: ['number', 'subject'], searchFields: ['subject', 'number', 'vendorReference'],
+  territory: false, sections: ['Details', 'Tax', 'Totals', 'Terms', 'System'], extraInput: lines,
+  related: [{ module: 'ASSET', field: 'purchaseOrderId', label: 'Serial numbers' }],
+  features: { lines: true, actions: ['receive'] },
+  fields: [
+    { name: 'number', label: 'PO number', type: 'text', readOnly: true, section: 'Details', list: true },
+    { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
+    { name: 'status', label: 'Status', type: 'picklist', options: PO_STATUSES, section: 'Details', list: true, defaultValue: 'Draft',
+      hint: 'Receiving goods sets Partially received and Received.' },
+    { name: 'vendorId', label: 'Vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'vendor' }, required: true, section: 'Details', list: true },
+    { name: 'entityId', label: 'Bill to (our GSTIN)', type: 'lookup', lookup: { module: 'ISSUING_ENTITY', relation: 'entity' }, required: true, section: 'Details' },
+    { name: 'warehouseId', label: 'Deliver to warehouse', type: 'lookup', lookup: { module: 'WAREHOUSE', relation: 'warehouse' }, section: 'Details' },
+    { name: 'salesOrderId', label: 'For sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, section: 'Details' },
+    { name: 'poDate', label: 'PO date', type: 'date', required: true, section: 'Details', list: true },
+    { name: 'expectedDelivery', label: 'Expected delivery', type: 'date', section: 'Details', list: true },
+    { name: 'vendorReference', label: 'Vendor reference', type: 'text', maxLength: 50, section: 'Details' },
+    owner('Details'),
+    { name: 'vendorGstin', label: 'Vendor GSTIN', type: 'gstin', section: 'Tax', hint: 'Copied from the vendor when left empty.' },
+    { name: 'vendorStateCode', label: 'Vendor state', type: 'state', section: 'Tax' },
+    { name: 'placeOfSupply', label: 'Place of supply', type: 'state', readOnly: true, section: 'Tax' },
+    { name: 'taxMode', label: 'Tax mode', type: 'text', readOnly: true, section: 'Tax' },
+    { name: 'supplyType', label: 'Supply type', type: 'text', readOnly: true, section: 'Tax' },
+    ...docTotals, ...docTerms, ...SYSTEM,
+  ],
+};
+
+// ─────────────── Serial numbers ───────────────
+
+const ASSET: ModuleDef = {
+  module: 'ASSET', path: 'serial-numbers', label: 'Serial number', plural: 'Serial numbers', delegate: 'asset',
+  titleFields: ['serialNumber'], searchFields: ['serialNumber'],
+  territory: false, sections: ['Serial number', 'Purchase', 'Customer', 'Notes', 'System'],
+  fields: [
+    { name: 'serialNumber', label: 'Serial number', type: 'text', maxLength: 100, required: true, section: 'Serial number', list: true },
+    { name: 'productId', label: 'Product', type: 'lookup', lookup: { module: 'PRODUCT', relation: 'product' }, required: true, section: 'Serial number', list: true },
+    { name: 'status', label: 'Status', type: 'picklist', options: ASSET_STATUSES, section: 'Serial number', list: true, defaultValue: 'Delivered',
+      hint: 'Units in stock come from goods receipts and stock adjustments.' },
+    { name: 'warehouseId', label: 'Warehouse', type: 'lookup', lookup: { module: 'WAREHOUSE', relation: 'warehouse' }, readOnly: true, section: 'Serial number', list: true },
+    { name: 'warrantyEnd', label: 'Warranty until', type: 'date', section: 'Serial number', list: true },
+    owner('Serial number'),
+    { name: 'vendorId', label: 'Vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'vendor' }, section: 'Purchase' },
+    { name: 'purchaseOrderId', label: 'Purchase order', type: 'lookup', lookup: { module: 'PURCHASE_ORDER', relation: 'purchaseOrder' }, readOnly: true, section: 'Purchase' },
+    { name: 'receivedDate', label: 'Received', type: 'date', section: 'Purchase' },
+    { name: 'accountId', label: 'Customer', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section: 'Customer', list: true },
+    { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, readOnly: true, section: 'Customer' },
+    { name: 'deliveredDate', label: 'Delivered', type: 'date', section: 'Customer' },
+    { name: 'notes', label: 'Notes', type: 'textarea', section: 'Notes' },
+    ...SYSTEM,
+  ],
+};
+
 /** Sidebar order. */
-export const MODULE_DEFS: ModuleDef[] = [LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE];
+export const MODULE_DEFS: ModuleDef[] = [
+  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, SUBSCRIPTION, VENDOR, PURCHASE_ORDER, ASSET,
+];
 
 const NUMERIC = ['integer', 'currency', 'percent', 'quantity'];
 

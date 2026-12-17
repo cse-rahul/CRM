@@ -13,6 +13,9 @@ export const DEFAULT_SERIES_FORMATS: Record<DocumentType, string> = {
   RECEIPT: 'RCT{ENTITY}/{FYC}/{SEQ:5}',
   QUOTE: 'QT{ENTITY}/{FYC}/{SEQ:5}',
   SALES_ORDER: 'SO{ENTITY}/{FYC}/{SEQ:5}',
+  PURCHASE_ORDER: 'PO{ENTITY}/{FYC}/{SEQ:5}',
+  GOODS_RECEIPT: 'GR{ENTITY}/{FYC}/{SEQ:5}',
+  DELIVERY_CHALLAN: 'DC{ENTITY}/{FYC}/{SEQ:5}',
 };
 
 export interface Allocation {

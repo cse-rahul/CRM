@@ -32,7 +32,7 @@ export const SetUsers = z.object({ userIds: z.array(zUuid).max(1000) }).strict()
 export const UpsertSeries = z
   .object({
     entityId: zUuid,
-    docType: z.enum(['QUOTE', 'SALES_ORDER', 'INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECEIPT']),
+    docType: z.enum(['QUOTE', 'SALES_ORDER', 'INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'RECEIPT', 'PURCHASE_ORDER', 'GOODS_RECEIPT', 'DELIVERY_CHALLAN']),
     fyStartYear: z.number().int().min(2017).max(2100),
     format: z.string().min(1).max(40),
   })
