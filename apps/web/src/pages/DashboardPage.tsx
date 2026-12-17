@@ -25,10 +25,7 @@ interface Dashboard {
   invoices?: { issuedThisMonth: { count: number; value: string }; drafts: number; byMonth: { month: string; value: string; count: number }[] };
   licences?: {
     renewalsDue90: number;
-    renewals: {
-      count: number;
-      items: { lineId: string; description: string; product: { id: string; name: string } | null; order: { id: string; number: string | null }; account: { id: string; name: string } | null; quantity: string; unitPrice: string; termEnd: string; daysLeft: number }[];
-    };
+    renewals: { lineId: string; description: string; product: { id: string; name: string } | null; order: { id: string; number: string | null }; account: { id: string; name: string } | null; quantity: string; unitPrice: string; termEnd: string; daysLeft: number }[];
   };
   inventory?: {
     trackedProducts: number; unitsOnHand: string; stockValue: string; lowStock: number; outOfStock: number; serialsInStock: number;
@@ -214,7 +211,7 @@ export function DashboardPage() {
         {d.licences && (
           <Card className="xl:col-span-2">
             <CardHeader title="Renewals due" description="Customer licences on confirmed orders ending in the next 90 days" icon={<Repeat />} />
-            {d.licences.renewals.items.length ? (
+            {d.licences.renewals.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-xs text-slate-500">
@@ -227,7 +224,7 @@ export function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {d.licences.renewals.items.map((s) => (
+                    {d.licences.renewals.map((s) => (
                       <tr key={s.lineId} className="hover:bg-slate-50">
                         <td className="px-5 py-2.5">
                           <Link to={`/sales-orders/${s.order.id}`} className="font-medium text-slate-900 hover:text-brand-700">{s.product?.name ?? s.description}</Link>

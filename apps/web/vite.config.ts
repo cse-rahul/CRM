@@ -11,6 +11,7 @@ export default defineConfig({
   build: { commonjsOptions: { include: [/packages[\\/]/, /node_modules/] } },
   server: {
     port: 5173,
+    host: true, // listen on IPv4 and IPv6, so both localhost and 127.0.0.1 work
     proxy: { '/api': { target: 'http://localhost:3000', changeOrigin: false } },
   },
   test: {
