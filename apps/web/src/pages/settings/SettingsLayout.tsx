@@ -1,4 +1,4 @@
-import { BadgeCheck, Building, GitBranch, KeyRound, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
+import { BadgeCheck, Building, Building2, GitBranch, KeyRound, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -7,6 +7,7 @@ export const SETTINGS_NAV = [
   {
     group: 'Organisation',
     items: [
+      { to: '/settings/organisation', label: 'Name and logo', icon: Building2, permission: 'settings.manage' },
       { to: '/settings/subscription', label: 'Subscription', icon: BadgeCheck, permission: 'users.manage' },
       { to: '/settings/users', label: 'Users and licences', icon: Users, permission: 'users.manage' },
     ],

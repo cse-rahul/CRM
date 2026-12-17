@@ -8,7 +8,7 @@ export interface Me {
   name: string;
   totpEnabled: boolean;
   emailVerified?: boolean;
-  tenant?: { id: string; slug: string; name: string; plan: string; trialEndsAt: string | null; seats?: number; subscriptionEndsAt?: string | null };
+  tenant?: { id: string; slug: string; name: string; plan: string; trialEndsAt: string | null; seats?: number; subscriptionEndsAt?: string | null; logoUrl?: string | null };
   role: { id: string; name: string; path: string };
   profile: { id: string; name: string };
   systemPermissions: string[];

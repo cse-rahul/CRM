@@ -66,6 +66,16 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
 - `GET /dashboard` summarises leads, pipeline, quotes, invoices, stock and customer licence renewals due in 90
   days, within the caller's scope.
 
+## Organisation name and logo
+
+The product name (Nimit360) is fixed; each organisation sets its own name and logo (`settings.manage`):
+
+- `GET /admin/organisation`, `PATCH /admin/organisation` `{ name }` (the workspace slug does not change).
+- `PUT /admin/organisation/logo` `{ dataUrl }`: PNG, JPEG or WebP up to 512 KB, checked by its bytes (SVG is refused);
+  `DELETE /admin/organisation/logo`.
+- `GET /branding/:tenantId/logo` serves the image without a token, for `<img>` tags. `/auth/me` returns
+  `tenant.logoUrl` with a version, so a new logo shows at once.
+
 ## Organisation subscription and users
 
 Each organisation (tenant) has its own Nimit360 plan: `plan` (TRIAL, STARTER, GROWTH, ENTERPRISE), `seats`

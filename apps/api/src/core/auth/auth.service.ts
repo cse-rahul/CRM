@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { OrgSettings, User } from '@prisma/client';
 import { RequestContext, type Principal } from '../context/request-context';
+import { logoUrl } from '../../modules/org/branding';
 import {
   decryptSecret, dummyPasswordHash, encryptSecret, hashPassword, sha256, verifyPassword,
 } from '../crypto/crypto';
@@ -283,7 +284,8 @@ export class AuthService {
       for (const fp of fields) (fieldAccess[fp.module] ??= {})[fp.field] = fp.access;
       return {
         id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled, emailVerified: !!u.emailVerifiedAt,
-        tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true, seats: true, subscriptionEndsAt: true } }),
+        tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true, seats: true, subscriptionEndsAt: true, logoUpdatedAt: true } })
+          .then(({ logoUpdatedAt, ...t }) => ({ ...t, logoUrl: logoUrl({ id: t.id, logoUpdatedAt }) })),
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
         modules, fieldAccess,
       };

@@ -39,6 +39,7 @@ lists and actions the API declares, with the caller's field permissions applied.
 | `/:module` (leads, contacts, accounts, deals, products, quotes, sales-orders, invoices, vendors, purchase-orders, serial-numbers) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
 | `/:module/new`, `/:module/:id/edit` | Form by section; custom fields; line items with a live GST estimate on documents |
 | `/:module/:id` | Header with key values, stage path (deals), tabs for overview, line items and related lists, activity timeline; convert lead, quote → sales order → invoice, issue invoice; add licences pro-rata on a confirmed order (an add-on order at the same price and end date), see the licences on an order, deliver with serial numbers and create a purchase order from a sales order; receive goods on a purchase order; stock and adjustments on a product |
+| `/settings/organisation` | The organisation's name and logo, shown in the sidebar; the product name stays Nimit360 |
 | `/settings/subscription` | The organisation's own Nimit360 plan (trial or paid), start and renewal dates, licences bought, used and available |
 | `/settings/custom-fields` | Modules and fields: standard fields and custom fields per module |
 | `/settings/pipelines` | Deal stages, probabilities and fields required to enter a stage |

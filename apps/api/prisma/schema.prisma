@@ -36,9 +36,22 @@ model Tenant {
   teamSize             String?
   country              String    @default("IN")
   phone                String?
+  /// Set when the organisation's logo changes; part of the logo URL so browsers fetch the new one.
+  logoUpdatedAt        DateTime?
   createdAt            DateTime  @default(now())
 
   settings OrgSettings?
+  logo     TenantLogo?
+}
+
+/// The organisation's logo, kept apart from Tenant so tenant lookups do not load the image.
+model TenantLogo {
+  tenantId  String   @id @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// image/png, image/jpeg or image/webp
+  mimeType  String
+  data      Bytes
+  updatedAt DateTime @updatedAt
 }
 
 model OrgSettings {

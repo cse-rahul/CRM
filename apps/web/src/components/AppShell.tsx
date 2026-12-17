@@ -60,6 +60,17 @@ function NavItem({ to, icon: Icon, label, collapsed, end }: { to: string; icon: 
   );
 }
 
+/** The organisation's logo, or its first letter when it has none. */
+export function OrgMark({ name, logoUrl, className }: { name: string; logoUrl?: string | null; className?: string }) {
+  return logoUrl ? (
+    <img src={logoUrl} alt="" className={cn('size-8 shrink-0 rounded-md bg-white object-contain p-0.5', className)} />
+  ) : (
+    <span className={cn('grid size-8 shrink-0 place-items-center rounded-md bg-ink-700 text-xs font-semibold text-slate-200', className)} aria-hidden>
+      {name.trim().slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 /** The global Create menu: everyday records, grouped. */
 const QUICK_CREATE = [
   { label: 'Sales', modules: ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL'] },
@@ -148,9 +159,7 @@ export function AppShell() {
 
         {!collapsed && user?.tenant && (
           <div className="mx-3 mb-2 flex items-center gap-2.5 rounded-lg bg-white/5 px-2.5 py-2 ring-1 ring-white/5">
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-ink-700 text-[11px] font-semibold text-slate-200">
-              {user.tenant.name.slice(0, 1).toUpperCase()}
-            </span>
+            <OrgMark name={user.tenant.name} logoUrl={user.tenant.logoUrl} />
             <div className="min-w-0">
               <p className="truncate text-[13px] font-medium text-slate-100">{user.tenant.name}</p>
               <p className="truncate text-[11px] text-slate-500">{user.tenant.plan === 'TRIAL' ? 'Free trial' : user.tenant.plan.toLowerCase()}</p>
