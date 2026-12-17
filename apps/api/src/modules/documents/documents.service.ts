@@ -18,7 +18,7 @@ import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import type { LineInput } from '../defs';
 import { LicencesService, LineProblem } from '../licences/licences.service';
-import { billLine, frequencyMonths, termEndFor, type ProrataBreakdown } from '../licences/schedule';
+import { billLine, termEndFor, type ProrataBreakdown } from '../licences/schedule';
 
 export type DocModule = 'QUOTE' | 'SALES_ORDER' | 'INVOICE' | 'PURCHASE_ORDER';
 type Row = Record<string, unknown>;
@@ -119,7 +119,7 @@ export class DocumentsService implements OnModuleInit {
       where: { [DOCS[m].parentKey]: id },
       orderBy: { sortOrder: 'asc' },
       include: {
-        product: { select: { id: true, name: true, trackInventory: true, trackSerial: true, billingType: true } },
+        product: { select: { id: true, name: true, category: true, trackInventory: true, trackSerial: true, billingType: true, monthlyPrice: true, annualPrice: true } },
       },
     });
     return rows.map((r) => {
@@ -183,7 +183,7 @@ export class DocumentsService implements OnModuleInit {
           billingAddress: account.billingAddress ?? Prisma.DbNull,
           shippingAddress: account.shippingAddress ?? account.billingAddress ?? Prisma.DbNull,
         };
-        for (const [k, v] of Object.entries(defaults)) if (!(k in input)) data[k] = v;
+        for (const [k, v] of Object.entries(defaults)) if (input[k] == null) data[k] = v;
       }
       const lutActive = !!(entity.lutNumber && entity.lutValidFrom && entity.lutValidTo
         && ymd(entity.lutValidFrom)! <= date && date <= ymd(entity.lutValidTo)!);
@@ -214,7 +214,7 @@ export class DocumentsService implements OnModuleInit {
         isService: r.isService as boolean, quantity: String(r.quantity), unit: r.unit as string | null, unitPrice: String(r.unitPrice),
         discountPercent: String(r.discountPercent), taxRate: String(r.taxRate),
         ...(m === 'PURCHASE_ORDER' ? {} : {
-          ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
+          ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), billingTerm: r.billingTerm as LineInput['billingTerm'], serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
         }),
       }));
     } else {
@@ -309,15 +309,17 @@ export class DocumentsService implements OnModuleInit {
       }
       const product = l.productId ? products.get(l.productId) : undefined;
       if (product?.billingType === 'Recurring') {
-        const frequency = product.billingFrequency ?? 'Yearly';
+        // The line's billing term (monthly or annual) sets the billing period; the unit price is per that period.
+        const term = l.billingTerm ?? (product.billingFrequency === 'Monthly' ? 'Monthly' : 'Annual');
         const start = l.serviceStart ?? date;
-        const termEnd = l.termEnd ?? termEndFor(start, product.termMonths ?? frequencyMonths(frequency));
-        if (termEnd <= start) throw lineError(i, 'termEnd', 'The licence must end after it starts');
-        const b = billLine({ termStart: start, termEnd, billingFrequency: frequency }, start, l.unitPrice, l.quantity)!;
-        out.push({ ...l, serviceStart: start, serviceEnd: b.periodEnd, termEnd, prorata: null, gross: plain() });
+        const months = product.termMonths ?? 12;
+        const termEnd = l.termEnd ?? termEndFor(start, term === 'Annual' ? Math.max(12, months - (months % 12)) : months);
+        if (termEnd <= start) throw lineError(i, 'termEnd', 'The subscription must end after it starts');
+        const b = billLine({ termStart: start, termEnd, billingFrequency: term }, start, l.unitPrice, l.quantity)!;
+        out.push({ ...l, billingTerm: term, serviceStart: start, serviceEnd: b.periodEnd, termEnd, prorata: null, gross: plain() });
         continue;
       }
-      out.push({ ...l, serviceStart: null, termEnd: null, gross: plain() });
+      out.push({ ...l, billingTerm: null, serviceStart: null, termEnd: null, gross: plain() });
     }
     return out;
   }
@@ -340,7 +342,7 @@ export class DocumentsService implements OnModuleInit {
       };
       if (m !== 'PURCHASE_ORDER') {
         Object.assign(data, {
-          ...(m === 'QUOTE' ? {} : { parentLineId: l.parentLineId ?? null }), serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
+          ...(m === 'QUOTE' ? {} : { parentLineId: l.parentLineId ?? null }), billingTerm: l.billingTerm ?? null, serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
           termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         });
       }
@@ -365,7 +367,7 @@ export class DocumentsService implements OnModuleInit {
     const lines = (src.lines as Row[]).map((l) => ({
       productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
       quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
-      ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
+      ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), billingTerm: l.billingTerm ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const body: Row = {

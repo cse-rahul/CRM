@@ -121,6 +121,8 @@ export interface FieldMeta {
   maxLength?: number;
   hint?: string;
   defaultValue?: unknown;
+  /** Shown only when another field holds one of these values. */
+  visibleWhen?: { field: string; in: string[] };
   lookup?: { module: string; path: string | null; relation: string };
   list: boolean;
   filterable: boolean;
@@ -191,8 +193,15 @@ export interface IssuingEntityOption {
 export interface DocLine {
   id?: string;
   productId?: string | null;
-  product?: { id: string; name: string } | null;
+  product?: { id: string; name: string; category?: string; monthlyPrice?: string | null; annualPrice?: string | null; billingType?: string } | null;
   description: string;
+  /** Recurring lines: Monthly or Annual. */
+  billingTerm?: 'Monthly' | 'Annual' | null;
+  /** Add-on lines: the original order line. */
+  parentLineId?: string | null;
+  serviceStart?: string | null;
+  serviceEnd?: string | null;
+  termEnd?: string | null;
   hsnSac?: string | null;
   isService: boolean;
   quantity: string;

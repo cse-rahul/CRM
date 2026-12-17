@@ -12,8 +12,8 @@ import {
 } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
-import { formatDateTime, inr, timeAgo } from '@/lib/format';
-import { formatCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { formatCalendarDate, formatDateTime, inr, timeAgo } from '@/lib/format';
+import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import type { DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -157,7 +157,10 @@ function LinesTable({ row }: { row: RecordRow }) {
                   <p className="text-slate-900">{l.description}</p>
                   {l.product && <Link to={`/products/${l.product.id}`} className="text-xs text-brand-700 hover:underline">{l.product.name}</Link>}
                   {l.serviceStart && (
-                    <p className="text-xs text-slate-500">Service {l.serviceStart}{l.serviceEnd ? ` to ${l.serviceEnd}` : ''}{l.termEnd ? ` · term ends ${l.termEnd}` : ''}</p>
+                    <p className="text-xs text-slate-500">
+                      {l.billingTerm && <Badge tone="sky" className="mr-1.5">{l.billingTerm}</Badge>}
+                      Billed {formatCalendarDate(l.serviceStart)}{l.serviceEnd ? ` to ${formatCalendarDate(l.serviceEnd)}` : ''}{l.termEnd ? ` · subscription ends ${formatCalendarDate(l.termEnd)}` : ''}
+                    </p>
                   )}
                   {l.deliveredQty !== undefined && Number(l.deliveredQty) > 0 && <Badge tone="green" className="mt-1">Delivered {Number(l.deliveredQty)}</Badge>}
                   {l.receivedQty !== undefined && Number(l.receivedQty) > 0 && <Badge tone="green" className="mt-1">Received {Number(l.receivedQty)}</Badge>}
@@ -242,7 +245,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onSuccess: async (inv) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); setIssuing(false); toast(`Invoice ${String(inv.number)} issued`); },
   });
 
-  const sections = meta.sections.filter((s) => meta.fields.some((f) => f.section === s));
+  const shown = meta.fields.filter((f) => isFieldVisible(f, row));
+  const sections = meta.sections.filter((s) => shown.some((f) => f.section === s));
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const owner = lookupText(row.owner);
@@ -263,7 +267,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
         <Card key={s}>
           <CardHeader title={s} />
           <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
-            {meta.fields.filter((f) => f.section === s).map((f) => {
+            {shown.filter((f) => f.section === s).map((f) => {
               const v = renderValue(f, row, link);
               return (
                 <Item key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'}>

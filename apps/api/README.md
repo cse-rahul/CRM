@@ -54,15 +54,23 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   and adjustments (`POST /inventory/adjustments`). Each writes an append-only `StockMovement` with the running balance;
   CHECK constraints keep stock from going negative. Products with `trackSerial` need one serial number per unit,
   stored as `Asset` rows (`/serial-numbers`).
-- **Licences sold to customers** are ordinary products with `billingType: Recurring`, sold through lead → deal →
-  quote → sales order → invoice. A recurring line carries `serviceStart`, `serviceEnd` (end of its first billing
-  period) and `termEnd`. There is no separate subscription record: `GET /sales-orders/:id/licences` lists each
-  recurring line with the licences added since.
+- **Product categories** decide how a product behaves:
+  - *Hardware*: goods (HSN), billed once, stock and serial numbers can be tracked.
+  - *Software* and *AMC*: services billed on a **Monthly** or **Annual** term, with a price per month and/or per year;
+    the default term sets the product's unit price. Subscription term in months (default 12).
+  - *Services*: billed once (installation, implementation).
+  GST supply type (`productType`) and `billingType` follow the category and cannot be set directly.
+- **Recurring lines** on quotes, sales orders and invoices carry `billingTerm` (Monthly or Annual, default the
+  product's), `serviceStart`, `serviceEnd` (end of the first billing period) and `termEnd` (end of the subscription).
+  `GET /sales-orders/:id/licences` lists each recurring line with the licences added since.
 - **Add-ons** (`POST /sales-orders/:id/add-on`, preview at `/add-on/preview`, items `{ lineId, quantity }`) create a
-  new sales order of type `Add-on` whose lines point at the original line (`parentLineId`). They are priced at the
-  same unit price, end on the same `termEnd`, and are billed pro-rata on actual days from the start date to the end
-  of the current billing period. The original order must be confirmed; once add-ons exist its lines are locked.
-  Converting the add-on order to an invoice keeps the pro-rata amount.
+  new sales order of type `Add-on` whose lines point at the original line (`parentLineId`): same price, same billing
+  term and the same end date, so renewals stay on one cycle. They bill to the end of the current billing period:
+  the monthly charge (the annual price ÷ 12 on an annual term) for each whole month, and for a part month the
+  monthly charge ÷ the days in that calendar month × the days used. Billing months follow the subscription's start
+  day. The original order must be confirmed; once add-ons exist its lines are locked. The invoice keeps the amount.
+- **Addresses:** a new quote, order or invoice (or one whose account changes) takes the GSTIN, billing and shipping
+  address and states from the account unless the request gives its own.
 - `GET /dashboard` summarises leads, pipeline, quotes, invoices, stock and customer licence renewals due in 90
   days, within the caller's scope.
 

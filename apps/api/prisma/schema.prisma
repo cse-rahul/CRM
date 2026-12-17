@@ -782,6 +782,8 @@ model Product {
   name              String
   code              String?
   /// GOODS or SERVICE: goods follow the shipping state for place of supply.
+  /// Hardware, Software, AMC or Services. Sets productType, billingType and which fields apply.
+  category          String     @default("Hardware")
   productType       String     @default("SERVICE")
   hsnSac            String?
   unit              String?
@@ -798,8 +800,11 @@ model Product {
   reorderLevel      Decimal?   @db.Decimal(14, 3)
   /// "One-time" or "Recurring". Recurring products (licences) carry a service period and term end; add-ons follow the original order line.
   billingType       String     @default("One-time")
-  /// Monthly, Quarterly, Half-yearly, Yearly. unitPrice is the price per billing period.
+  /// Default billing term of a recurring product: Monthly or Annual. unitPrice is the price for that term.
   billingFrequency  String?
+  /// Recurring products: price per month on a monthly term, per year on an annual term.
+  monthlyPrice      Decimal?   @db.Decimal(14, 2)
+  annualPrice       Decimal?   @db.Decimal(14, 2)
   /// Licence term, e.g. 12 or 36 months.
   termMonths        Int?
   /// ANYTIME_WITH_CREDIT, WINDOW_THEN_RENEWAL or RENEWAL_ONLY.
@@ -912,6 +917,8 @@ model QuoteLine {
   sgst            Decimal   @db.Decimal(16, 2)
   igst            Decimal   @db.Decimal(16, 2)
   total           Decimal   @db.Decimal(16, 2)
+  /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
+  billingTerm     String?
   /// Recurring lines: the service period the line covers.
   serviceStart    DateTime? @db.Date
   serviceEnd      DateTime? @db.Date
@@ -1017,6 +1024,8 @@ model SalesOrderLine {
   parentLine      SalesOrderLine?  @relation("AddOnLines", fields: [parentLineId], references: [id])
   addOnLines      SalesOrderLine[] @relation("AddOnLines")
   invoiceLines    InvoiceLine[]
+  /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
+  billingTerm     String?
   /// Recurring lines: the service period the line covers.
   serviceStart    DateTime?        @db.Date
   serviceEnd      DateTime?        @db.Date
@@ -1117,6 +1126,8 @@ model InvoiceLine {
   /// Add-on lines: the original sales order line they add licences to.
   parentLineId    String?         @db.Uuid
   parentLine      SalesOrderLine? @relation(fields: [parentLineId], references: [id])
+  /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
+  billingTerm     String?
   /// Recurring lines: the service period the line covers.
   serviceStart    DateTime?       @db.Date
   serviceEnd      DateTime?       @db.Date

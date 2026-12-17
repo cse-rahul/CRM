@@ -110,7 +110,7 @@ export class MetaController {
       .map((f) => ({
         name: f.name, label: f.label, type: f.type, section: f.section,
         required: !!f.required, readOnly: !!f.readOnly || access(f.name) === 'READ',
-        options: f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue,
+        options: f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen,
         lookup: f.lookup ? { module: f.lookup.module, path: moduleDef(f.lookup.module as ModuleName)?.path ?? null, relation: f.lookup.relation } : undefined,
         list: !!f.list, filterable: !!filterKind(f), sortable: isSortable(f),
       }));

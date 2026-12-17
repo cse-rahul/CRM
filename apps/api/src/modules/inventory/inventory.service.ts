@@ -12,7 +12,8 @@ import { NumberingService } from '../../core/numbering/numbering.service';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
-import { FREQUENCY_MONTHS } from '../licences/schedule';
+import { RECURRING_CATEGORIES } from '../defs';
+import { BILLING_TERMS } from '../licences/schedule';
 
 const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -53,21 +54,49 @@ export class InventoryService implements OnModuleInit {
     moduleDef('ASSET')!.hooks = { beforeWrite: (ctx) => this.checkAsset(ctx) };
   }
 
-  /** Stock and billing settings that only make sense together. */
+  /**
+   * The category decides the rest: hardware is goods that may be stocked and bills once; software and AMC are
+   * services billed monthly or annually at the price for that term; services bill once.
+   */
   private async checkProduct({ input, existing, data }: WriteContext): Promise<void> {
     const v = (k: string) => (k in data ? data[k] : existing?.[k]);
-    const type = v('productType');
-    if (v('trackSerial') && !v('trackInventory')) throw invalid('trackSerial', 'Turn on stock tracking to track serial numbers');
-    if (v('trackInventory') && type !== 'GOODS') throw invalid('trackInventory', 'Only goods can track stock');
-    if (existing && 'trackInventory' in input && !input.trackInventory && Number(existing.stockOnHand) > 0) {
-      throw AppError.conflict('STOCK_ON_HAND', 'Adjust the stock to zero before turning off stock tracking');
+    const category = (v('category') as string | undefined) ?? 'Hardware';
+    const recurring = RECURRING_CATEGORIES.includes(category);
+    data.productType = category === 'Hardware' ? 'GOODS' : 'SERVICE';
+    data.billingType = recurring ? 'Recurring' : 'One-time';
+
+    if (category !== 'Hardware') {
+      if (input.trackInventory || input.trackSerial) throw invalid(input.trackInventory ? 'trackInventory' : 'trackSerial', 'Only hardware can track stock');
+      if (existing?.trackInventory && Number(existing.stockOnHand) > 0) {
+        throw AppError.conflict('STOCK_ON_HAND', 'Adjust the stock to zero before changing this product from hardware');
+      }
+      data.trackInventory = false;
+      data.trackSerial = false;
+    } else {
+      if (!existing && !('trackInventory' in input)) data.trackInventory = true;
+      if (v('trackSerial') && !v('trackInventory')) throw invalid('trackSerial', 'Turn on stock tracking to track serial numbers');
+      if (existing && 'trackInventory' in input && !input.trackInventory && Number(existing.stockOnHand) > 0) {
+        throw AppError.conflict('STOCK_ON_HAND', 'Adjust the stock to zero before turning off stock tracking');
+      }
     }
-    if (v('billingType') === 'Recurring') {
-      if (v('trackInventory')) throw invalid('billingType', 'A recurring product cannot track stock');
-      const freq = v('billingFrequency') as string | null;
-      if (!freq) throw invalid('billingFrequency', 'Choose how often a recurring product is billed');
-      const term = v('termMonths') as number | null;
-      if (term && term % FREQUENCY_MONTHS[freq]! !== 0) throw invalid('termMonths', `The term must be a whole number of ${freq.toLowerCase()} periods`);
+
+    if (recurring) {
+      const monthly = v('monthlyPrice') as unknown;
+      const annual = v('annualPrice') as unknown;
+      if (monthly == null && annual == null) throw invalid('annualPrice', 'Enter a price per month, per year, or both');
+      let term = v('billingFrequency') as string | null;
+      if (!term || !(BILLING_TERMS as readonly string[]).includes(term)) term = annual != null ? 'Annual' : 'Monthly';
+      const price = term === 'Monthly' ? monthly : annual;
+      if (price == null) throw invalid(term === 'Monthly' ? 'monthlyPrice' : 'annualPrice', `Enter the ${term === 'Monthly' ? 'monthly' : 'annual'} price for the default billing term`);
+      data.billingFrequency = term;
+      data.unitPrice = price;
+      const months = (v('termMonths') as number | null) ?? 12;
+      if (months < 1 || months > 120) throw invalid('termMonths', 'The term is 1 to 120 months');
+      if (annual != null && term === 'Annual' && months % 12 !== 0) throw invalid('termMonths', 'An annual term runs a whole number of years, e.g. 12 or 36');
+      data.termMonths = months;
+    } else {
+      if (v('unitPrice') == null) throw invalid('unitPrice', 'Unit price is required');
+      for (const k of ['monthlyPrice', 'annualPrice', 'billingFrequency', 'termMonths']) data[k] = null;
     }
   }
 

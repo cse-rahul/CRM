@@ -3,6 +3,7 @@ import { RECORD_MODULES, LOOKUP_TARGETS } from '../core/custom-fields/registry';
 import type { FieldDef } from '../core/records/fields';
 import { allModuleDefs, registerModule, type ModuleDef } from '../core/records/module-def';
 import { zAmount, zUuid } from '../core/validation/zod';
+import { BILLING_TERMS } from './licences/schedule';
 
 const zLocalDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD');
 
@@ -26,6 +27,9 @@ export const ACCOUNT_TYPES = [
 export const CUSTOMER_KINDS = ['REGULAR', 'SEZ', 'OVERSEAS'] as const;
 export const DEAL_TYPES = ['New Business', 'Existing Business', 'Renewal', 'Upsell'] as const;
 export const PRODUCT_TYPES = ['SERVICE', 'GOODS'] as const;
+/** What a product is; decides GST supply type, billing and stock. */
+export const PRODUCT_CATEGORIES = ['Hardware', 'Software', 'AMC', 'Services'] as const;
+export const RECURRING_CATEGORIES: readonly string[] = ['Software', 'AMC'];
 export const QUOTE_STATUSES = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'] as const;
 export const ORDER_STATUSES = ['Draft', 'Confirmed', 'Delivered', 'Cancelled'] as const;
 export const INVOICE_STATUSES = ['Draft', 'Issued', 'Cancelled'] as const;
@@ -191,7 +195,7 @@ const DEAL: ModuleDef = {
 const PRODUCT: ModuleDef = {
   module: 'PRODUCT', path: 'products', label: 'Product', plural: 'Products', delegate: 'product',
   titleFields: ['name'], searchFields: ['name', 'code', 'hsnSac'],
-  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Licence billing', 'Description', 'System'],
+  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Description', 'System'],
   related: [
     { module: 'ASSET', field: 'productId', label: 'Serial numbers' },
   ],
@@ -199,31 +203,39 @@ const PRODUCT: ModuleDef = {
   fields: [
     { name: 'name', label: 'Product name', type: 'text', maxLength: 200, required: true, section: 'Product information', list: true },
     { name: 'code', label: 'Product code', type: 'text', maxLength: 50, section: 'Product information', list: true },
-    { name: 'productType', label: 'Type', type: 'picklist', options: PRODUCT_TYPES, section: 'Product information', list: true, defaultValue: 'SERVICE',
-      hint: 'Goods follow the shipping state for place of supply.' },
+    { name: 'category', label: 'Category', type: 'picklist', options: PRODUCT_CATEGORIES, section: 'Product information', list: true, defaultValue: 'Hardware',
+      hint: 'Hardware is stocked goods. Software and AMC are billed monthly or annually. Services are billed once.' },
+    { name: 'productType', label: 'GST supply', type: 'picklist', options: PRODUCT_TYPES, readOnly: true, section: 'Product information',
+      hint: 'Goods for hardware, service for the rest. Goods follow the shipping state for place of supply.' },
     { name: 'vendorName', label: 'Manufacturer / brand', type: 'text', maxLength: 100, section: 'Product information' },
     { name: 'preferredVendorId', label: 'Preferred vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'preferredVendor' }, section: 'Product information',
       hint: 'Used when a purchase order is raised from a sales order.' },
     { name: 'isActive', label: 'Active', type: 'boolean', section: 'Product information', defaultValue: true },
     owner('Product information'),
     territory('Product information'),
-    { name: 'unitPrice', label: 'Unit price', type: 'currency', required: true, section: 'Pricing and tax', list: true },
+    { name: 'unitPrice', label: 'Unit price', type: 'currency', section: 'Pricing and tax', list: true,
+      visibleWhen: { field: 'category', in: ['Hardware', 'Services'] } },
+    { name: 'billingFrequency', label: 'Default billing term', type: 'picklist', options: BILLING_TERMS, section: 'Pricing and tax', defaultValue: 'Annual',
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Picked first on quote and order lines; the other term can be chosen per line.' },
+    { name: 'monthlyPrice', label: 'Price per month (monthly term)', type: 'currency', section: 'Pricing and tax',
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES } },
+    { name: 'annualPrice', label: 'Price per year (annual term)', type: 'currency', section: 'Pricing and tax',
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES } },
+    { name: 'termMonths', label: 'Subscription term (months)', type: 'integer', section: 'Pricing and tax', defaultValue: 12,
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'How long a new subscription runs, e.g. 12 or 36. Add-ons end on the same date.' },
     { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax' },
     { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Pricing and tax', list: true },
     { name: 'taxRate', label: 'GST rate (%)', type: 'percent', section: 'Pricing and tax', list: true, defaultValue: '18' },
     { name: 'purchasePrice', label: 'Purchase price', type: 'currency', section: 'Pricing and tax' },
-    { name: 'trackInventory', label: 'Track stock', type: 'boolean', section: 'Inventory', defaultValue: false,
-      hint: 'Goods only. Stock changes with goods receipts, deliveries and adjustments.' },
+    { name: 'billingType', label: 'Billing', type: 'picklist', options: BILLING_TYPES, readOnly: true, section: 'Pricing and tax', list: true },
+    { name: 'trackInventory', label: 'Track stock', type: 'boolean', section: 'Inventory', defaultValue: true,
+      visibleWhen: { field: 'category', in: ['Hardware'] }, hint: 'Stock changes with goods receipts, deliveries and adjustments.' },
     { name: 'trackSerial', label: 'Track serial numbers', type: 'boolean', section: 'Inventory', defaultValue: false,
-      hint: 'Every unit received or delivered needs a serial number.' },
-    { name: 'stockOnHand', label: 'Stock on hand', type: 'quantity', readOnly: true, section: 'Inventory', list: true },
-    { name: 'reorderLevel', label: 'Reorder level', type: 'quantity', section: 'Inventory' },
-    { name: 'billingType', label: 'Billing', type: 'picklist', options: BILLING_TYPES, section: 'Licence billing', defaultValue: 'One-time', list: true,
-      hint: 'Recurring products (licences, AMCs) carry a service period and an end date on each order line. Add licences later from the sales order, pro rata.' },
-    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, section: 'Licence billing',
-      hint: 'The unit price is the price per billing period.' },
-    { name: 'termMonths', label: 'Term (months)', type: 'integer', section: 'Licence billing', hint: 'Licence term, e.g. 12 or 36.' },
-    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Licence billing' },
+      visibleWhen: { field: 'category', in: ['Hardware'] }, hint: 'Every unit received or delivered needs a serial number.' },
+    { name: 'stockOnHand', label: 'Stock on hand', type: 'quantity', readOnly: true, section: 'Inventory', list: true,
+      visibleWhen: { field: 'category', in: ['Hardware'] } },
+    { name: 'reorderLevel', label: 'Reorder level', type: 'quantity', section: 'Inventory',
+      visibleWhen: { field: 'category', in: ['Hardware'] } },
     { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
     ...SYSTEM,
   ],
@@ -276,6 +288,8 @@ export const LineInput = z.object({
   taxRate: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'Use a GST rate like 18')),
   /** Add-on lines: the original sales order line whose licences this adds to. Same price and end date, billed pro rata. */
   parentLineId: zUuid.nullable().optional(),
+  /** Recurring lines: Monthly or Annual (defaults to the product's default term). */
+  billingTerm: z.enum(BILLING_TERMS).nullable().optional(),
   /** First service day of a recurring line (defaults to the document date). */
   serviceStart: zLocalDate.nullable().optional(),
   /** New licences: last day of the term (defaults to start + the product's term). */

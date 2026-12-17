@@ -129,7 +129,7 @@ describe('quotes, sales orders and invoices', () => {
   beforeAll(async () => {
     kaAccount = (await post(admin, '/accounts', { name: 'Bengaluru Buyer', gstin: KA_GSTIN, billingStateCode: '29' }).expect(201)).body.id;
     mhAccount = (await post(admin, '/accounts', { name: 'Pune Buyer', gstin: MH_CUSTOMER, billingStateCode: '27' }).expect(201)).body.id;
-    product = (await post(admin, '/products', { name: 'Microsoft 365 Business', unitPrice: '10000.00', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
+    product = (await post(admin, '/products', { name: 'Microsoft 365 Business', category: 'Services', unitPrice: '10000.00', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
   });
 
   const line = { productId: '', description: 'Microsoft 365 Business, 1 year', hsnSac: '997331', quantity: '2', unitPrice: '10000.00', discountPercent: '10', taxRate: '18' };
@@ -159,6 +159,24 @@ describe('quotes, sales orders and invoices', () => {
       subject: 'Local', entityId, accountId: mhAccount, quoteDate: '2026-12-16', lines: [{ ...line, productId: product }],
     }).expect(201);
     expect(q.body).toMatchObject({ taxMode: 'INTRA', cgstTotal: '1620.00', sgstTotal: '1620.00', igstTotal: '0.00', grandTotal: '21240.00' });
+  });
+
+  it("fills addresses and GST details from the account when the form leaves them empty", async () => {
+    const billing = { line1: '12 Park Street', city: 'Kolkata', stateCode: '19', pincode: '700016' };
+    const shipping = { line1: 'Plot 4, Salt Lake', city: 'Kolkata', stateCode: '19', pincode: '700091' };
+    const acct = (await post(admin, '/accounts', { name: 'Bengal Traders', billingStateCode: '19', billingAddress: billing, shippingAddress: shipping }).expect(201)).body.id;
+    const q = await post(admin, '/quotes', {
+      subject: 'Addresses', entityId, accountId: acct, quoteDate: '2026-12-16', billingAddress: null, shippingAddress: null, billingStateCode: null,
+      lines: [{ description: 'Setup', quantity: '1', unitPrice: '100', taxRate: '18' }],
+    }).expect(201);
+    expect(q.body).toMatchObject({ billingAddress: billing, shippingAddress: shipping, billingStateCode: '19', shippingStateCode: '19', taxMode: 'INTER' });
+    // Addresses typed on the document win.
+    const own = { line1: '1 Other Road', city: 'Howrah', stateCode: '19', pincode: '711101' };
+    const q2 = await post(admin, '/quotes', {
+      subject: 'Own address', entityId, accountId: acct, quoteDate: '2026-12-16', shippingAddress: own,
+      lines: [{ description: 'Setup', quantity: '1', unitPrice: '100', taxRate: '18' }],
+    }).expect(201);
+    expect(q2.body).toMatchObject({ billingAddress: billing, shippingAddress: own });
   });
 
   it('only lets users issue from GSTINs granted to them', async () => {

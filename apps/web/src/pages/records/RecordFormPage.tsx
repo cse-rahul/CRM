@@ -1,7 +1,7 @@
 import { validateGstin } from '@crm/gst';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ArrowLeft, Copy } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
@@ -9,7 +9,7 @@ import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor
 import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
-import { recordTitle } from '@/lib/fields';
+import { isFieldVisible, recordTitle } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
 import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -44,13 +44,17 @@ const toLineInput = (l: DocLine) => ({
   ...(l.id ? { id: l.id } : {}),
   productId: l.productId ?? null, description: l.description.trim(), hsnSac: l.hsnSac || null, isService: l.isService,
   quantity: l.quantity, unit: l.unit || null, unitPrice: l.unitPrice, discountPercent: l.discountPercent || '0', taxRate: l.taxRate,
+  ...(l.billingTerm ? { billingTerm: l.billingTerm } : {}),
+  ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}),
+  ...(l.serviceStart ? { serviceStart: l.serviceStart } : {}),
+  ...(l.termEnd ? { termEnd: l.termEnd } : {}),
 });
 
 /** Request body from form state: writable standard fields, writable custom fields, lines. */
 function toBody(meta: ModuleMeta, values: Values, custom: Values, lines: DocLine[] | null) {
   const body: Values = {};
   for (const f of formFields(meta)) {
-    if (f.readOnly) continue;
+    if (f.readOnly || !isFieldVisible(f, values, meta.fields)) continue;
     const v = values[f.name];
     body[f.name] = f.type === 'address' ? formToAddress(v as AddressForm) : v ?? null;
   }
@@ -113,12 +117,35 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
     queryFn: ({ signal }) => api<RecordRow>(`/accounts/${accountId}`, { signal }),
     enabled: !!meta.features.lines && !!accountId,
   });
+  // Picking an account fills the document's GST details and addresses from it (a new document from an account too).
+  const fillFromAccount = useRef(!record && !!accountId);
+  useEffect(() => {
+    const a = account.data;
+    if (!fillFromAccount.current || !a || a.id !== accountId) return;
+    fillFromAccount.current = false;
+    const billing = (a.billingAddress as Address | null) ?? null;
+    const shipping = (a.shippingAddress as Address | null) ?? billing;
+    setValues((v) => ({
+      ...v,
+      ...('customerGstin' in v ? { customerGstin: (a.gstin as string | null) ?? null } : {}),
+      ...('billingStateCode' in v ? { billingStateCode: (a.billingStateCode as string | null) ?? billing?.stateCode ?? null } : {}),
+      ...('shippingStateCode' in v ? { shippingStateCode: shipping?.stateCode ?? (a.billingStateCode as string | null) ?? null } : {}),
+      ...('billingAddress' in v ? { billingAddress: addressToForm(billing) } : {}),
+      ...('shippingAddress' in v ? { shippingAddress: addressToForm(shipping) } : {}),
+    }));
+  }, [account.data, accountId]);
   useEffect(() => {
     if (!isEdit && meta.features.lines && !values.entityId && entities.data?.length === 1) setValues((v) => ({ ...v, entityId: entities.data![0]!.id }));
   }, [entities.data, isEdit, meta.features.lines, values.entityId]);
 
-  const fields = formFields(meta);
+  const fields = formFields(meta).filter((f) => isFieldVisible(f, values, meta.fields));
   const set = (name: string, v: unknown) => setValues((s) => ({ ...s, [name]: v }));
+  const hasBothAddresses = fields.some((f) => f.name === 'billingAddress') && fields.some((f) => f.name === 'shippingAddress');
+  const copyBillingToShipping = () => setValues((s) => ({
+    ...s,
+    shippingAddress: { ...(s.billingAddress as AddressForm) },
+    ...('shippingStateCode' in s ? { shippingStateCode: s.billingStateCode ?? null } : {}),
+  }));
 
   const onGstin = (f: FieldMeta, v: unknown) => {
     set(f.name, v);
@@ -213,7 +240,11 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                         label={f.label}
                         required={f.required}
                         error={f.type === 'address' ? undefined : errors[f.name]}
-                        hint={f.hint}
+                        hint={f.name === 'shippingAddress' && hasBothAddresses ? (
+                          <button type="button" onClick={copyBillingToShipping} className="inline-flex cursor-pointer items-center gap-1 font-medium text-brand-700 hover:underline">
+                            <Copy className="size-3" aria-hidden /> Same as billing address
+                          </button>
+                        ) : f.hint}
                         className={cn((f.type === 'textarea' || f.type === 'address') && 'sm:col-span-2')}
                       >
                         {(p) => (
@@ -224,7 +255,12 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                             record={lookupRecord}
                             errors={errorsFor(f.name)}
                             pipelineId={values.pipelineId as string | null}
-                            onChange={(v) => (f.type === 'gstin' ? onGstin(f, v) : f.name === 'pipelineId' ? setValues((s) => ({ ...s, pipelineId: v, stageId: null })) : set(f.name, v))}
+                            onChange={(v) => {
+                              if (f.type === 'gstin') return onGstin(f, v);
+                              if (f.name === 'pipelineId') return setValues((s) => ({ ...s, pipelineId: v, stageId: null }));
+                              if (f.name === 'accountId' && meta.features.lines && v !== values.accountId) fillFromAccount.current = !!v;
+                              set(f.name, v);
+                            }}
                           />
                         )}
                       </Field>

@@ -34,6 +34,8 @@ export interface FieldDef {
   hint?: string;
   /** Value used by the form for a new record. */
   defaultValue?: unknown;
+  /** Shown only when another field has one of these values (forms and detail pages). */
+  visibleWhen?: { field: string; in: readonly string[] };
 }
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

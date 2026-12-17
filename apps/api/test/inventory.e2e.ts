@@ -40,11 +40,23 @@ describe('modules', () => {
   });
 
   it('checks stock and billing settings on products', async () => {
-    expect((await post(admin, '/products', { name: 'X', unitPrice: '1', trackSerial: true }).expect(400)).body.details[0].path).toBe('trackSerial');
-    expect((await post(admin, '/products', { name: 'X', unitPrice: '1', trackInventory: true }).expect(400)).body.details[0].path).toBe('trackInventory');
-    expect((await post(admin, '/products', { name: 'X', unitPrice: '1', billingType: 'Recurring' }).expect(400)).body.details[0].path).toBe('billingFrequency');
-    expect((await post(admin, '/products', { name: 'X', unitPrice: '1', billingType: 'Recurring', billingFrequency: 'Quarterly', termMonths: 10 }).expect(400))
-      .body.details[0].path).toBe('termMonths');
+    const bad = async (body: object) => (await post(admin, '/products', { name: 'X', ...body }).expect(400)).body.details[0].path;
+    expect(await bad({ unitPrice: '1', trackInventory: false, trackSerial: true })).toBe('trackSerial');
+    expect(await bad({ category: 'Services', unitPrice: '1', trackInventory: true })).toBe('trackInventory');
+    expect(await bad({ category: 'Hardware' })).toBe('unitPrice');
+    expect(await bad({ category: 'Software' })).toBe('annualPrice');
+    expect(await bad({ category: 'AMC', billingFrequency: 'Monthly', annualPrice: '1200' })).toBe('monthlyPrice');
+    expect(await bad({ category: 'Software', annualPrice: '1200', termMonths: 10 })).toBe('termMonths');
+    expect(await bad({ category: 'Software', annualPrice: '1200', billingFrequency: 'Quarterly' })).toBe('billingFrequency');
+    // The category sets GST supply type, billing and stock tracking.
+    const hw = (await post(admin, '/products', { name: 'Router', unitPrice: '5000' }).expect(201)).body;
+    expect(hw).toMatchObject({ category: 'Hardware', productType: 'GOODS', billingType: 'One-time', trackInventory: true });
+    await w.http().delete(api(`/products/${hw.id}`)).set(bearer(admin)).expect(204);
+    const sw = (await post(admin, '/products', { name: 'CRM seat', category: 'Software', monthlyPrice: '500', annualPrice: '5400', trackInventory: false }).expect(201)).body;
+    expect(sw).toMatchObject({ productType: 'SERVICE', billingType: 'Recurring', billingFrequency: 'Annual', unitPrice: '5400.00', termMonths: 12, trackInventory: false });
+    expect((await patch(admin, `/products/${sw.id}`, { billingFrequency: 'Monthly' }).expect(200)).body).toMatchObject({ unitPrice: '500.00', billingFrequency: 'Monthly' });
+    const svc = (await post(admin, '/products', { name: 'Installation', category: 'Services', unitPrice: '2000' }).expect(201)).body;
+    expect(svc).toMatchObject({ productType: 'SERVICE', billingType: 'One-time', trackInventory: false, monthlyPrice: null });
   });
 });
 
@@ -58,11 +70,11 @@ describe('purchasing and stock', () => {
   beforeAll(async () => {
     vendor = (await post(admin, '/vendors', { name: 'Karnataka Distributors', gstin: KA_VENDOR, billingStateCode: '29' }).expect(201)).body.id;
     laptop = (await post(admin, '/products', {
-      name: 'Laptop X1', productType: 'GOODS', unitPrice: '80000', purchasePrice: '65000', hsnSac: '8471', taxRate: '18',
+      name: 'Laptop X1', category: 'Hardware', unitPrice: '80000', purchasePrice: '65000', hsnSac: '8471', taxRate: '18',
       trackInventory: true, trackSerial: true, reorderLevel: '1', preferredVendorId: vendor,
     }).expect(201)).body.id;
     cable = (await post(admin, '/products', {
-      name: 'HDMI cable', productType: 'GOODS', unitPrice: '500', purchasePrice: '200', hsnSac: '8544', taxRate: '18', trackInventory: true,
+      name: 'HDMI cable', category: 'Hardware', unitPrice: '500', purchasePrice: '200', hsnSac: '8544', taxRate: '18', trackInventory: true,
     }).expect(201)).body.id;
     warehouseId = (await get(admin, '/warehouses').expect(200)).body[0].id;
   });
@@ -183,8 +195,7 @@ describe('licences', () => {
 
   beforeAll(async () => {
     annual = (await post(admin, '/products', {
-      name: 'Microsoft 365 Business Standard', unitPrice: '12000', hsnSac: '997331', taxRate: '18',
-      billingType: 'Recurring', billingFrequency: 'Yearly', termMonths: 12, reductionPolicy: 'WINDOW_THEN_RENEWAL',
+      name: 'Microsoft 365 Business Standard', category: 'Software', annualPrice: '12000', monthlyPrice: '1100', hsnSac: '997331', taxRate: '18',
     }).expect(201)).body.id;
   });
 
@@ -203,14 +214,16 @@ describe('licences', () => {
     await patch(exec, `/sales-orders/${order.id}`, { status: 'Confirmed' }).expect(200);
     const pos = (await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body;
     expect(pos.lines).toHaveLength(1);
-    expect(pos.lines[0]).toMatchObject({ lineId, quantity: '10.000', added: '0.000', current: '10.000', unitPrice: '12000.00', termEnd: '2027-03-25', billingFrequency: 'Yearly' });
+    expect(pos.lines[0]).toMatchObject({ lineId, quantity: '10.000', added: '0.000', current: '10.000', unitPrice: '12000.00', termEnd: '2027-03-25', billingFrequency: 'Annual' });
+    expect(order.lines[0]).toMatchObject({ billingTerm: 'Annual' });
   });
 
-  it('previews 5 more licences, 100 of 365 days, at the same price (design pack acceptance test)', async () => {
+  it('previews 5 more licences at the same price: ₹1,000 a month × (3 months + 10/31 of December)', async () => {
     const r = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }] }).expect(200);
     expect(r.body.items[0]).toMatchObject({
       currentQuantity: '10.000', newQuantity: '15.000', unitPrice: '12000.00', periodStart: '2026-03-26', periodEnd: '2027-03-25',
-      days: 100, periodDays: 365, amount: '16438.36', termEnd: '2027-03-25',
+      days: 100, periodDays: 365, monthlyRate: '1000.00', months: 3, amount: '16612.90', termEnd: '2027-03-25',
+      partMonths: [{ from: '2026-12-16', to: '2026-12-25', days: 10, daysInMonth: 31 }],
     });
     const out = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2027-04-01', items: [{ lineId, quantity: '5' }] }).expect(400);
     expect(out.body.code).toBe('VALIDATION_FAILED');
@@ -220,22 +233,22 @@ describe('licences', () => {
     const r = await post(exec, `/sales-orders/${order.id}/add-on`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }], confirm: true }).expect(201);
     expect(r.body).toMatchObject({
       orderType: 'Add-on', parentOrder: { id: order.id }, status: 'Confirmed', taxMode: 'INTRA',
-      taxableTotal: '16438.36', cgstTotal: '1479.45', sgstTotal: '1479.45', grandTotal: '19397.26',
+      taxableTotal: '16612.90', cgstTotal: '1495.16', sgstTotal: '1495.16', grandTotal: '19603.22',
     });
     expect(r.body.lines[0]).toMatchObject({
       parentLineId: lineId, unitPrice: '12000.00', quantity: '5.000', serviceStart: '2026-12-16', serviceEnd: '2027-03-25', termEnd: '2027-03-25',
-      prorata: { days: 100, periodDays: 365, amount: '16438.36' },
+      billingTerm: 'Annual', prorata: { months: 3, amount: '16612.90' },
     });
     const pos = (await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body.lines[0];
     expect(pos).toMatchObject({ added: '5.000', current: '15.000' });
-    expect(pos.addOns[0]).toMatchObject({ quantity: '5.000', amount: '16438.36', order: { id: r.body.id, status: 'Confirmed' } });
+    expect(pos.addOns[0]).toMatchObject({ quantity: '5.000', amount: '16612.90', order: { id: r.body.id, status: 'Confirmed' } });
     // The same view from the add-on order shows the original licence.
     expect((await get(exec, `/sales-orders/${r.body.id}/licences`).expect(200)).body.order.id).toBe(order.id);
     // The original lines are locked now.
     expect((await patch(exec, `/sales-orders/${order.id}`, { lines: [] }).expect(409)).body.code).toBe('LINES_LOCKED');
 
     const inv = await post(admin, `/sales-orders/${r.body.id}/convert`, { to: 'INVOICE' }).expect(201);
-    expect(inv.body).toMatchObject({ taxableTotal: '16438.36', grandTotal: '19397.26' });
+    expect(inv.body).toMatchObject({ taxableTotal: '16612.90', grandTotal: '19603.22' });
     expect(inv.body.lines[0]).toMatchObject({ parentLineId: lineId, serviceStart: '2026-12-16', serviceEnd: '2027-03-25' });
 
     // A draft add-on counts as pending, not as licences.
@@ -258,7 +271,7 @@ describe('licences', () => {
 
   it('pro-rates monthly licences to the month end', async () => {
     const monthly = (await post(admin, '/products', {
-      name: 'Backup seat', unitPrice: '1000', hsnSac: '997331', taxRate: '18', billingType: 'Recurring', billingFrequency: 'Monthly', termMonths: 12,
+      name: 'Backup seat', category: 'AMC', monthlyPrice: '1000', billingFrequency: 'Monthly', hsnSac: '997331', taxRate: '18',
     }).expect(201)).body.id;
     const so = await post(admin, '/sales-orders', {
       subject: 'Backup', entityId, accountId, orderDate: '2026-12-01', status: 'Confirmed',
@@ -266,6 +279,17 @@ describe('licences', () => {
     }).expect(201);
     expect(so.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', termEnd: '2027-11-30', taxable: '4000.00' });
     const addOn = await post(admin, `/sales-orders/${so.body.id}/add-on`, { effectiveDate: '2026-12-16', items: [{ lineId: so.body.lines[0].id, quantity: '2' }], confirm: true }).expect(201);
-    expect(addOn.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', termEnd: '2027-11-30', taxable: '1032.26', prorata: { days: 16, periodDays: 31 } });
+    expect(addOn.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', termEnd: '2027-11-30', taxable: '1032.26', billingTerm: 'Monthly', prorata: { days: 16, periodDays: 31 } });
+  });
+
+  it('bills an annual product on a monthly term when the line asks for it', async () => {
+    const so = await post(admin, '/sales-orders', {
+      subject: 'M365 monthly', entityId, accountId, orderDate: '2027-01-10', status: 'Confirmed',
+      lines: [{ productId: annual, description: 'M365 monthly', quantity: '3', unitPrice: '1100', taxRate: '18', billingTerm: 'Monthly', serviceStart: '2027-01-10' }],
+    }).expect(201);
+    expect(so.body.lines[0]).toMatchObject({ billingTerm: 'Monthly', serviceEnd: '2027-02-09', termEnd: '2028-01-09', taxable: '3300.00' });
+    // 20 Jan to 9 Feb: 21 days of a ₹1,100 month, January has 31 days.
+    const addOn = await post(admin, `/sales-orders/${so.body.id}/add-on`, { effectiveDate: '2027-01-20', items: [{ lineId: so.body.lines[0].id, quantity: '1' }], confirm: true }).expect(201);
+    expect(addOn.body.lines[0]).toMatchObject({ billingTerm: 'Monthly', serviceEnd: '2027-02-09', termEnd: '2028-01-09', taxable: '745.16' });
   });
 });

@@ -48,7 +48,7 @@ export class LicencesService {
     const start = ymd(line.serviceStart);
     const end = ymd(line.termEnd);
     if (!start || !end) return null;
-    return { termStart: start, termEnd: end, billingFrequency: line.product?.billingFrequency ?? 'Yearly' };
+    return { termStart: start, termEnd: end, billingFrequency: line.billingTerm ?? line.product?.billingFrequency ?? 'Annual' };
   }
 
   /**
@@ -71,7 +71,7 @@ export class LicencesService {
     const b = billLine(s, start, unitPrice, input.quantity);
     if (!b) throw new LineProblem('serviceStart', `The start date must fall within the licence (${s.termStart} to ${s.termEnd})`);
     return {
-      parentLineId: parent.id, productId: parent.productId, unitPrice, discountPercent: parent.discountPercent.toFixed(2),
+      parentLineId: parent.id, productId: parent.productId, unitPrice, billingTerm: parent.billingTerm as 'Monthly' | 'Annual' | null, discountPercent: parent.discountPercent.toFixed(2),
       taxRate: parent.taxRate.toFixed(2), hsnSac: parent.hsnSac, unit: parent.unit, isService: parent.isService,
       serviceStart: start, serviceEnd: b.periodEnd, termEnd: s.termEnd, prorata: b as ProrataBreakdown, gross: new Decimal(b.amount),
     };
@@ -100,7 +100,7 @@ export class LicencesService {
 
   private position(l: {
     id: string; description: string; unit: string | null; quantity: Decimal | Prisma.Decimal; unitPrice: Decimal | Prisma.Decimal; taxRate: Decimal | Prisma.Decimal;
-    discountPercent: Decimal | Prisma.Decimal; serviceStart: Date | null; serviceEnd: Date | null; termEnd: Date | null;
+    discountPercent: Decimal | Prisma.Decimal; serviceStart: Date | null; serviceEnd: Date | null; termEnd: Date | null; billingTerm: string | null;
     product: { id: string; name: string; billingFrequency: string | null } | null;
     addOnLines: { id: string; quantity: Decimal | Prisma.Decimal; serviceStart: Date | null; serviceEnd: Date | null; taxable: Decimal | Prisma.Decimal; salesOrder: { id: string; number: string | null; status: string; deletedAt: Date | null } }[];
   }) {
@@ -110,7 +110,7 @@ export class LicencesService {
     const pending = addOns.filter((a) => !COUNTED_STATUSES.includes(a.salesOrder.status)).reduce((s, a) => s.plus(String(a.quantity)), new Decimal(0));
     return {
       lineId: l.id, description: l.description, unit: l.unit, product: l.product,
-      billingFrequency: l.product?.billingFrequency ?? 'Yearly',
+      billingFrequency: l.billingTerm ?? l.product?.billingFrequency ?? 'Annual',
       quantity: q3(l.quantity), added: added.toFixed(3), pending: pending.toFixed(3), current: added.plus(String(l.quantity)).toFixed(3),
       unitPrice: new Decimal(String(l.unitPrice)).toFixed(2), discountPercent: new Decimal(String(l.discountPercent)).toFixed(2), taxRate: new Decimal(String(l.taxRate)).toFixed(2),
       serviceStart: ymd(l.serviceStart), serviceEnd: ymd(l.serviceEnd), termEnd: ymd(l.termEnd),
