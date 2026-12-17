@@ -36,11 +36,22 @@ export function RecordDetailPage() {
   return <Detail key={record.data.id} meta={meta.data} row={record.data} />;
 }
 
-const ACTION_LABEL: Record<string, string> = { CREATE: 'created this record', UPDATE: 'updated', DELETE: 'deleted this record', RESTORE: 'restored this record' };
 const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500' };
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const HIDDEN_CHANGES = new Set(['updatedAt', 'version', 'searchText', 'customFields']);
+const show = (v: unknown) => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const TIME = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
+const DAY = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 
-function Timeline({ path, id, labels }: { path: string; id: string; labels: Map<string, string> }) {
+function dayLabel(iso: string) {
+  const d = new Date(iso);
+  const key = (x: Date) => x.toDateString();
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86_400_000);
+  return key(d) === key(today) ? 'Today' : key(d) === key(yesterday) ? 'Yesterday' : DAY.format(d);
+}
+
+/** What happened to the record, newest first, grouped by day: who changed which field from what to what. */
+function Timeline({ path, id, labels, recordLabel }: { path: string; id: string; labels: Map<string, string>; recordLabel: string }) {
   const q = useInfiniteQuery({
     queryKey: ['records', path, id, 'timeline'],
     queryFn: ({ pageParam, signal }) => api<Page<TimelineItem>>(`/${path}/${id}/timeline`, { query: { cursor: pageParam, limit: 25 }, signal }),
@@ -48,41 +59,64 @@ function Timeline({ path, id, labels }: { path: string; id: string; labels: Map<
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const days: { label: string; items: TimelineItem[] }[] = [];
+  for (const it of items) {
+    const label = dayLabel(it.at);
+    if (days.at(-1)?.label === label) days.at(-1)!.items.push(it);
+    else days.push({ label, items: [it] });
+  }
+  const noun = recordLabel.toLowerCase();
+
   return (
     <Card id="timeline">
-      <CardHeader title="Activity" icon={<History />} />
-      <div className="px-5 py-4">
-        {q.isPending ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : !items.length ? <p className="text-sm text-slate-500">No history yet.</p> : (
-          <ol className="space-y-5">
-            {items.map((it, i) => {
-              const who = it.actor?.name ?? (it.actorType === 'SYSTEM' ? 'System' : it.actorType);
-              return (
-                <li key={it.id} className="relative flex gap-3 text-sm">
-                  {i < items.length - 1 && <span className="absolute top-8 bottom-[-14px] left-[13px] w-px bg-slate-200" aria-hidden />}
-                  <span className="relative">
-                    <Avatar name={who} size="sm" />
-                    <span className={cn('absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white', ACTION_DOT[it.action] ?? 'bg-slate-400')} aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-slate-700"><span className="font-medium text-slate-900">{who}</span> {ACTION_LABEL[it.action] ?? it.action.toLowerCase()}</p>
-                    <time dateTime={it.at} title={formatDateTime(it.at)} className="text-xs text-slate-500">{timeAgo(it.at)}</time>
-                    {it.action === 'UPDATE' && it.changes && (
-                      <ul className="mt-1.5 space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs">
-                        {Object.entries(it.changes).slice(0, 8).map(([field, c]) => (
-                          <li key={field} className="break-words">
-                            <span className="font-medium text-slate-700">{labels.get(field) ?? field}</span>{' '}
-                            <span className="text-slate-400 line-through">{show(c.old)}</span>{' → '}<span className="text-slate-900">{show(c.new)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
+      <CardHeader title="Timeline" icon={<History />} description={`Every change to this ${noun}, newest first`} />
+      <div className="px-5 pb-5">
+        {q.isPending ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : !items.length ? <p className="py-4 text-sm text-slate-500">No history yet.</p> : (
+          <div className="space-y-6">
+            {days.map((d) => (
+              <section key={d.label} aria-label={d.label}>
+                <h3 className="mb-3 inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{d.label}</h3>
+                <ol>
+                  {d.items.map((it, i) => {
+                    const who = it.actor?.name ?? (it.actorType === 'SYSTEM' ? 'System' : it.actorType);
+                    const changes = Object.entries(it.changes ?? {}).filter(([f]) => !HIDDEN_CHANGES.has(f));
+                    const verb = it.action === 'CREATE' ? `${recordLabel} created` : it.action === 'DELETE' ? `${recordLabel} deleted`
+                      : it.action === 'RESTORE' ? `${recordLabel} restored` : changes.length === 1 ? `${labels.get(changes[0]![0]) ?? changes[0]![0]} updated` : `${recordLabel} updated`;
+                    return (
+                      <li key={it.id} className="grid grid-cols-[4.5rem_1.25rem_minmax(0,1fr)] gap-x-3">
+                        <time dateTime={it.at} title={formatDateTime(it.at)} className="pt-0.5 text-right text-xs whitespace-nowrap text-slate-500 tabular">{TIME.format(new Date(it.at))}</time>
+                        <div className="relative flex justify-center">
+                          {i < d.items.length - 1 && <span className="absolute top-5 bottom-0 w-px bg-slate-200" aria-hidden />}
+                          <span className={cn('relative mt-1 size-3 rounded-full ring-4 ring-white', ACTION_DOT[it.action] ?? 'bg-slate-400')} aria-hidden />
+                        </div>
+                        <div className="min-w-0 pb-5">
+                          <p className="text-sm font-medium text-slate-900">{verb}</p>
+                          {it.action === 'UPDATE' && changes.length > 0 && (
+                            <ul className="mt-1.5 space-y-1 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
+                              {changes.slice(0, 10).map(([field, c]) => {
+                                const name = labels.get(field) ?? field;
+                                const opaque = field.endsWith('Id') || field === 'lines';
+                                return (
+                                  <li key={field} className="break-words text-slate-600">
+                                    <span className="font-medium text-slate-800">{name}</span>
+                                    {opaque ? ' changed' : <> from <span className="text-slate-400 line-through">{show(c.old)}</span> to <span className="font-medium text-slate-900">{show(c.new)}</span></>}
+                                  </li>
+                                );
+                              })}
+                              {changes.length > 10 && <li className="text-slate-400">and {changes.length - 10} more</li>}
+                            </ul>
+                          )}
+                          <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500"><Avatar name={who} size="xs" /> by {who} · {timeAgo(it.at)}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            ))}
+          </div>
         )}
-        {q.hasNextPage && <Button variant="link" size="sm" className="mt-3" loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>Show older</Button>}
+        {q.hasNextPage && <Button variant="outline" size="sm" className="mt-2" loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>Show older</Button>}
       </div>
     </Card>
   );
@@ -208,7 +242,7 @@ function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
     .sort((a, b) => score(a) - score(b)).slice(0, 4);
 }
 
-type TabId = 'overview' | 'lines' | 'related';
+type TabId = 'overview' | 'timeline' | 'lines' | 'related';
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const navigate = useNavigate();
@@ -257,6 +291,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
+    { id: 'timeline', label: 'Timeline' },
     ...(meta.features.lines ? [{ id: 'lines' as const, label: 'Line items', count: ((row.lines as unknown[]) ?? []).length }] : []),
     ...(meta.related.length ? [{ id: 'related' as const, label: 'Related', count: meta.related.length }] : []),
   ];
@@ -367,11 +402,11 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           {meta.module === 'DEAL' && <div className="mt-5"><StagePath meta={meta} row={row} /></div>}
         </div>
         <div className="mx-auto max-w-[1400px] px-6">
-          {tabs.length > 1 && <Tabs value={tab} onChange={setTab} items={tabs} className="border-b-0" />}
+          <Tabs value={tab} onChange={setTab} items={tabs} className="border-b-0" />
         </div>
       </div>
 
-      <div className="mx-auto grid max-w-[1400px] gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="mx-auto max-w-[1400px] p-6">
         <div className="min-w-0 space-y-5">
           {converted && (
             <Notice tone="green" icon={<Check />} title={`Converted ${timeAgo(String(row.convertedAt))}`}>
@@ -387,14 +422,12 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               {sectionCards}
             </>
           )}
+          {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
           {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
           {tab === 'related' && meta.related.map((r) => (
             <RelatedList key={r.module + r.field} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} />
           ))}
         </div>
-        <aside className="min-w-0 space-y-5">
-          <Timeline path={meta.path} id={row.id} labels={labels} />
-        </aside>
       </div>
 
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
