@@ -43,6 +43,9 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
 - **Custom fields** live in each record's `customFields` JSONB. `CustomFieldsService.prepareForWrite` validates
   writes; `present` shapes reads (formulas, decimals as strings). Field permissions name them
   `customFields.<apiName>`. A module opts in by registering in `core/custom-fields/registry.ts`.
+- **Field rules** (`core/rules`, `/admin/field-rules`): when a field matches (any of / none of / empty / not empty),
+  other fields become mandatory, shown or hidden. `RecordsService` enforces mandatory fields on every create and update
+  (422 `FIELD_RULE` with `details.fields`); active rules ship in `/meta/modules/:module` as `fieldRules` for the forms.
 - **List filters**: `?filter=[{"field":"customFields.region","op":"eq","value":"North"}]` (see `core/crud/filter.ts`).
   Filtering on a hidden field is refused.
 - **Search** reads `SearchDocument`, which per-module triggers keep current. To make a module searchable,

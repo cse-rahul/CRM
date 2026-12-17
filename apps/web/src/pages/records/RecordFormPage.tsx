@@ -6,6 +6,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
 import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
+import { RuleFieldsDialog } from '@/components/records/RuleFieldsDialog';
+import { evaluateRules } from '@/lib/rules';
 import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
@@ -138,7 +140,21 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
     if (!isEdit && meta.features.lines && !values.entityId && entities.data?.length === 1) setValues((v) => ({ ...v, entityId: entities.data![0]!.id }));
   }, [entities.data, isEdit, meta.features.lines, values.entityId]);
 
-  const fields = formFields(meta).filter((f) => isFieldVisible(f, values, meta.fields));
+  // Field rules (Settings → Field rules): show, hide and make fields mandatory as values change.
+  const rules = evaluateRules(meta, values, custom);
+  const [prompt, setPrompt] = useState<null | { fields: string[]; names: string[]; undo: { values: Values; custom: Values } }>(null);
+  const change = (nextValues: Values, nextCustom: Values) => {
+    const before = new Set(rules.matching.map((r) => r.id));
+    const after = evaluateRules(meta, nextValues, nextCustom);
+    const fresh = after.matching.filter((r) => r.askInPopup && !before.has(r.id));
+    const ask = after.missing(fresh);
+    if (ask.length) setPrompt({ fields: ask, names: fresh.map((r) => r.name), undo: { values, custom } });
+    setValues(nextValues);
+    setCustom(nextCustom);
+  };
+  const fields = formFields(meta).filter((f) => isFieldVisible(f, values, meta.fields) && rules.isVisible(f.name));
+  const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
+  const isRequired = (name: string, base: boolean) => base || rules.required.has(name);
   const set = (name: string, v: unknown) => setValues((s) => ({ ...s, [name]: v }));
   const hasBothAddresses = fields.some((f) => f.name === 'billingAddress') && fields.some((f) => f.name === 'shippingAddress');
   const copyBillingToShipping = () => setValues((s) => ({
@@ -182,15 +198,15 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
     const local: Record<string, string> = {};
     for (const f of fields) {
       const v = values[f.name];
-      if (f.required && !f.readOnly && (v === null || v === undefined || v === '')) local[f.name] = `${f.label} is required`;
+      if (isRequired(f.name, f.required) && !f.readOnly && (v === null || v === undefined || v === '')) local[f.name] = `${f.label} is required`;
       if (f.type === 'gstin' && typeof v === 'string' && v) {
         const r = validateGstin(v);
         if (!r.valid) local[f.name] = GSTIN_ERRORS[r.error] ?? 'Invalid GSTIN';
       }
     }
-    for (const c of meta.customFields) {
+    for (const c of customShown) {
       const v = custom[c.apiName];
-      if (c.required && !c.readOnly && (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length))) local[`customFields.${c.apiName}`] = `${c.label} is required`;
+      if (isRequired(`customFields.${c.apiName}`, c.required) && !c.readOnly && (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length))) local[`customFields.${c.apiName}`] = `${c.label} is required`;
     }
     if (lines) {
       const bad = lines.findIndex((l) => !l.description.trim() || !l.unitPrice || !l.quantity || Number(l.quantity) <= 0);
@@ -227,7 +243,7 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
         {sections.map((section) => {
           const items = fields.filter((f) => f.section === section);
           const isFirst = section === sections[0];
-          if (!items.length && !(isFirst && meta.customFields.length)) return null;
+          if (!items.length && !(isFirst && customShown.length)) return null;
           return (
             <div key={section} className="space-y-5">
               {!!items.length && (
@@ -238,7 +254,7 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                       <Field
                         key={f.name}
                         label={f.label}
-                        required={f.required}
+                        required={isRequired(f.name, f.required)}
                         error={f.type === 'address' ? undefined : errors[f.name]}
                         hint={f.name === 'shippingAddress' && hasBothAddresses ? (
                           <button type="button" onClick={copyBillingToShipping} className="inline-flex cursor-pointer items-center gap-1 font-medium text-brand-700 hover:underline">
@@ -259,7 +275,7 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                               if (f.type === 'gstin') return onGstin(f, v);
                               if (f.name === 'pipelineId') return setValues((s) => ({ ...s, pipelineId: v, stageId: null }));
                               if (f.name === 'accountId' && meta.features.lines && v !== values.accountId) fillFromAccount.current = !!v;
-                              set(f.name, v);
+                              change({ ...values, [f.name]: v }, custom);
                             }}
                           />
                         )}
@@ -276,15 +292,15 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                   </div>
                 </Card>
               )}
-              {isFirst && !!meta.customFields.length && (
+              {isFirst && !!customShown.length && (
                 <Card>
                   <CardHeader title="Additional information" />
                   <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
-                    {meta.customFields.map((c) => (
-                      <Field key={c.apiName} label={c.label} required={c.required} error={errors[`customFields.${c.apiName}`]}
+                    {customShown.map((c) => (
+                      <Field key={c.apiName} label={c.label} required={isRequired(`customFields.${c.apiName}`, c.required)} error={errors[`customFields.${c.apiName}`]}
                         hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}
                         className={cn((c.type === 'TEXTAREA' || c.type === 'MULTI_PICKLIST') && 'sm:col-span-2')}>
-                        {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => setCustom((s) => ({ ...s, [c.apiName]: v }))} />}
+                        {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => change(values, { ...custom, [c.apiName]: v })} />}
                       </Field>
                     ))}
                   </div>
@@ -312,6 +328,16 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
           <Button type="submit" loading={save.isPending}>Save</Button>
         </div>
       </form>
+
+      {prompt && (
+        <RuleFieldsDialog
+          meta={meta} fields={prompt.fields} record={{ ...values, customFields: custom }}
+          title={`Fill in ${prompt.fields.length === 1 ? 'this field' : 'these fields'} to continue`}
+          description={`Required by: ${prompt.names.join(', ')}`}
+          onCancel={() => { setValues(prompt.undo.values); setCustom(prompt.undo.custom); setPrompt(null); }}
+          onSubmit={(a) => { setValues((v) => ({ ...v, ...a.values })); setCustom((c) => ({ ...c, ...a.customFields })); setPrompt(null); }}
+        />
+      )}
     </div>
   );
 }

@@ -32,9 +32,10 @@ export class ApiError extends Error {
     const out: Record<string, string> = {};
     const d = this.details as
       | { path: string; message: string }[]
-      | { errors?: { field: string; message: string }[]; fields?: string[] }
+      | { errors?: { field: string; message: string }[]; fields?: string[]; details?: { path: string; message: string }[] }
       | undefined;
     if (Array.isArray(d)) for (const e of d) out[e.path || '_'] = e.message;
+    else if (d?.details) for (const e of d.details) out[e.path] = e.message;
     else if (d?.errors) for (const e of d.errors) out[`customFields.${e.field}`] = e.message;
     else if (d?.fields) for (const f of d.fields) out[f] = 'You cannot change this field';
     return out;

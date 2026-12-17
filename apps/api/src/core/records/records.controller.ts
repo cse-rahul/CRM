@@ -8,6 +8,8 @@ import { RequirePermission } from '../access/decorators';
 import { TimelineQuery } from '../audit/audit.controller';
 import { ListQuery } from '../crud/list-query';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
+import { DatabaseService } from '../database/database.service';
+import { FieldRulesService } from '../rules/field-rules';
 import { AppError } from '../errors/app-error';
 import { ZodPipe } from '../validation/zod';
 import { filterKind, inputSchema, isSortable } from './fields';
@@ -85,7 +87,12 @@ export function recordController(def: ModuleDef): Type<unknown> {
  */
 @Controller('meta')
 export class MetaController {
-  constructor(private readonly access: AccessService, private readonly customFields: CustomFieldsService) {}
+  constructor(
+    private readonly access: AccessService,
+    private readonly customFields: CustomFieldsService,
+    private readonly rules: FieldRulesService,
+    private readonly db: DatabaseService,
+  ) {}
 
   @Get('modules')
   async modules() {
@@ -133,6 +140,10 @@ export class MetaController {
       module: m, path: def.path, label: def.label, plural: def.plural,
       titleFields: def.titleFields, sections: def.sections, defaultSort: def.defaultSort ?? '-createdAt',
       fields, customFields, related, features: def.features ?? {}, can,
+      fieldRules: (await this.db.tx((tx) => this.rules.active(tx, m))).map((r) => ({
+        id: r.id, name: r.name, conditionField: r.conditionField, operator: r.operator, values: r.values,
+        requiredFields: r.requiredFields, showFields: r.showFields, hideFields: r.hideFields, askInPopup: r.askInPopup,
+      })),
     };
   }
 }

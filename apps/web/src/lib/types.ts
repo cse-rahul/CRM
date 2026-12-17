@@ -136,6 +136,21 @@ export interface ModuleSummary {
   plural: string;
 }
 
+/** A field rule as the form applies it (Settings → Field rules). */
+export interface FieldRule {
+  id: string;
+  name: string;
+  conditionField: string;
+  operator: 'IN' | 'NOT_IN' | 'EMPTY' | 'NOT_EMPTY';
+  values: string[];
+  requiredFields: string[];
+  showFields: string[];
+  hideFields: string[];
+  askInPopup: boolean;
+  isActive?: boolean;
+  module?: string;
+}
+
 export interface ModuleMeta extends ModuleSummary {
   titleFields: string[];
   sections: string[];
@@ -145,6 +160,7 @@ export interface ModuleMeta extends ModuleSummary {
   related: { module: string; field: string; label: string; path: string; plural: string }[];
   features: { lines?: boolean; kanban?: string; actions?: string[] };
   can: Record<ModuleAction, boolean>;
+  fieldRules?: FieldRule[];
 }
 
 /** A record as the API returns it: standard fields, lookups as { id, …display }, customFields. */

@@ -42,6 +42,7 @@ lists and actions the API declares, with the caller's field permissions applied.
 | `/settings/organisation` | The organisation's name and logo, shown in the sidebar; the product name stays Nimit360 |
 | `/settings/subscription` | The organisation's own Nimit360 plan (trial or paid), start and renewal dates, licences bought, used and available |
 | `/settings/custom-fields` | Modules and fields: standard fields and custom fields per module |
+| `/settings/field-rules` | Field rules: when a field has given values, make fields mandatory (asked in a popup), or show or hide them; applied on forms and the status menu on detail pages |
 | `/settings/pipelines` | Deal stages, probabilities and fields required to enter a stage |
 | `/settings/warehouses` | Warehouses and the default one |
 | `/settings/entities` | Company GSTINs and which users may issue documents from each |

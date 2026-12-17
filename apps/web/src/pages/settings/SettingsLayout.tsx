@@ -1,4 +1,4 @@
-import { BadgeCheck, Building, Building2, GitBranch, KeyRound, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
+import { BadgeCheck, Building, Building2, GitBranch, KeyRound, ListChecks, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -16,6 +16,7 @@ export const SETTINGS_NAV = [
     group: 'Customization',
     items: [
       { to: '/settings/custom-fields', label: 'Modules and fields', icon: SlidersHorizontal, permission: 'settings.manage' },
+      { to: '/settings/field-rules', label: 'Field rules', icon: ListChecks, permission: 'settings.manage' },
       { to: '/settings/pipelines', label: 'Pipelines and stages', icon: GitBranch, permission: 'settings.manage' },
     ],
   },

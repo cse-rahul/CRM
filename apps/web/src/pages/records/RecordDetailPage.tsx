@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronRight, Clock, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Clock, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { useRecordFeatures } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
+import { RuleFieldsDialog, type RuleAnswers } from '@/components/records/RuleFieldsDialog';
 import { useToast } from '@/components/Toast';
 import {
   Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs,
@@ -15,6 +16,7 @@ import { api, ApiError } from '@/lib/api';
 import { formatCalendarDate, formatDateTime, inr, timeAgo } from '@/lib/format';
 import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
+import { evaluateRules } from '@/lib/rules';
 import type { DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -279,10 +281,41 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onSuccess: async (inv) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); setIssuing(false); toast(`Invoice ${String(inv.number)} issued`); },
   });
 
-  const shown = meta.fields.filter((f) => isFieldVisible(f, row));
+  const custom = (row.customFields as Record<string, unknown> | null) ?? {};
+  const rules = evaluateRules(meta, row, custom);
+  const shown = meta.fields.filter((f) => isFieldVisible(f, row) && rules.isVisible(f.name));
+  const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
   const sections = meta.sections.filter((s) => shown.some((f) => f.section === s));
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
+  const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;
+  const [statusPrompt, setStatusPrompt] = useState<{ value: string; fields: string[] } | null>(null);
+  const changeStatus = useMutation({
+    mutationFn: ({ value, answers }: { value: string; answers?: RuleAnswers }) => api<RecordRow>(`/${meta.path}/${row.id}`, {
+      method: 'PATCH',
+      body: { ...answers?.values, [statusField!.name]: value, ...(answers && Object.keys(answers.customFields).length ? { customFields: answers.customFields } : {}) },
+      headers: { 'If-Match': `"${row.version}"` },
+    }),
+    onSuccess: async (saved, { value }) => {
+      queryClient.setQueryData(['records', meta.module, row.id], saved);
+      await refresh();
+      setStatusPrompt(null);
+      toast(`${statusField!.label} set to ${value}`);
+    },
+    onError: (err, { value }) => {
+      // The server checks field rules too: ask for whatever it says is missing.
+      const fields = err instanceof ApiError && err.code === 'FIELD_RULE' ? (err.details as { fields?: string[] } | null)?.fields : undefined;
+      if (fields?.length) setStatusPrompt({ value, fields });
+      else if (!statusPrompt) toast(err instanceof Error ? err.message : 'Could not update', 'error');
+    },
+  });
+  const pickStatus = (value: string) => {
+    if (!statusField || value === statusValue) return;
+    changeStatus.reset();
+    const missing = evaluateRules(meta, { ...row, [statusField.name]: value }, custom).missing();
+    if (missing.length) setStatusPrompt({ value, fields: missing });
+    else changeStatus.mutate({ value });
+  };
   const owner = lookupText(row.owner);
   const account = row.account as { id?: string; name?: string } | null | undefined;
   const highlights = highlightFields(meta, statusField?.name);
@@ -316,11 +349,11 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           </dl>
         </Card>
       ))}
-      {!!meta.customFields.length && (
+      {!!customShown.length && (
         <Card>
           <CardHeader title="Additional information" />
           <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
-            {meta.customFields.map((c) => <Item key={c.apiName} label={c.label}>{formatCustom(c, row)}</Item>)}
+            {customShown.map((c) => <Item key={c.apiName} label={c.label}>{formatCustom(c, row)}</Item>)}
           </dl>
         </Card>
       )}
@@ -346,7 +379,19 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
-                  {statusValue && <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge>}
+                  {canChangeStatus ? (
+                    <Menu align="left" button={(t) => (
+                      <button type="button" onClick={t} disabled={changeStatus.isPending} aria-label={`Change ${statusField!.label.toLowerCase()}`}
+                        className="inline-flex cursor-pointer items-center gap-0.5 rounded-full focus-visible:outline-2 focus-visible:outline-brand-500">
+                        {statusValue ? <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge> : <Badge tone="slate">Set {statusField!.label.toLowerCase()}</Badge>}
+                        {changeStatus.isPending ? <Spinner className="size-3.5" /> : <ChevronDown className="size-3.5 text-slate-400" aria-hidden />}
+                      </button>
+                    )}>
+                      {(close) => statusField!.options!.map((o) => (
+                        <MenuItem key={o} icon={o === statusValue ? <Check /> : <span className="size-4" />} onClick={() => { close(); pickStatus(o); }}>{o}</MenuItem>
+                      ))}
+                    </Menu>
+                  ) : statusValue && <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge>}
                   {meta.module === 'SALES_ORDER' && !!row.orderType && row.orderType !== 'New' && <Badge tone="violet">{String(row.orderType)}</Badge>}
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
@@ -431,6 +476,18 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       </div>
 
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
+      {statusPrompt && statusField && (
+        <RuleFieldsDialog
+          key={`${statusPrompt.value}:${statusPrompt.fields.join()}`}
+          meta={meta} record={row} fields={statusPrompt.fields} apiShape
+          title={`${statusField.label}: ${statusPrompt.value}`}
+          description="These fields are required for this value."
+          saving={changeStatus.isPending}
+          error={changeStatus.error instanceof ApiError && changeStatus.error.code === 'FIELD_RULE' ? null : changeStatus.error}
+          onCancel={() => { setStatusPrompt(null); changeStatus.reset(); }}
+          onSubmit={(answers) => changeStatus.mutate({ value: statusPrompt.value, answers })}
+        />
+      )}
 
       <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?"
         footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} onClick={() => issue.mutate()}>Issue</Button></>}>

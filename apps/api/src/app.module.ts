@@ -20,6 +20,7 @@ import { HealthController } from './core/health/health.controller';
 import { NumberingService } from './core/numbering/numbering.service';
 import { MetaController, recordController } from './core/records/records.controller';
 import { RecordsService } from './core/records/records.service';
+import { FieldRulesController, FieldRulesService } from './core/rules/field-rules';
 import { CrmHooks } from './modules/crm/crm.hooks';
 import {
   DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
@@ -38,8 +39,8 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, RecordsService],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, RecordsService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, RecordsService],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, RecordsService],
 })
 export class CoreModule {}
 
@@ -47,7 +48,7 @@ export class CoreModule {}
   imports: [CoreModule],
   controllers: [
     HealthController, AuthController, AccountController, ApiKeysController, AuditController, SearchController,
-    CustomFieldsAdminController, CustomFieldsController,
+    CustomFieldsAdminController, CustomFieldsController, FieldRulesController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
     LeadConversionController, DocumentsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
