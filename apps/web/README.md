@@ -51,7 +51,7 @@ same module pages.
 
 Ctrl+K (⌘K) opens global search from anywhere.
 
-The product name comes from `VITE_APP_NAME` (default “Relay CRM”). Design tokens (brand colours, sidebar ink, canvas, chart colour, shadows) are in `src/index.css`; shared components in `src/components/ui`; charts in `src/components/charts.tsx`.
+The product name comes from `VITE_APP_NAME` (default “Nimit360”). Design tokens (brand colours, sidebar ink, canvas, chart colour, shadows) are in `src/index.css`; shared components in `src/components/ui`; charts in `src/components/charts.tsx`.
 
 ## Checks
 

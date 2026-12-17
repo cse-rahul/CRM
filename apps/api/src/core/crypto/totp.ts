@@ -67,7 +67,7 @@ export function verifyTotp(secretBase32: string, code: string, atMs = Date.now()
   return ok;
 }
 
-export function otpauthUrl(secretBase32: string, account: string, issuer = 'CRM'): string {
+export function otpauthUrl(secretBase32: string, account: string, issuer = 'Nimit360'): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secretBase32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }

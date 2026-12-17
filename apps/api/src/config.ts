@@ -38,7 +38,7 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  MAIL_FROM: z.string().default('CRM <no-reply@localhost>'),
+  MAIL_FROM: z.string().default('Nimit360 <no-reply@localhost>'),
 });
 
 export type Config = z.infer<typeof schema>;
