@@ -99,3 +99,108 @@ export interface SearchHit {
   subtitle: string | null;
   score: number;
 }
+
+// ───────────── Record engine metadata (/meta/modules) ─────────────
+
+export type FieldType =
+  | 'text' | 'textarea' | 'email' | 'phone' | 'url'
+  | 'integer' | 'currency' | 'percent' | 'quantity'
+  | 'date' | 'datetime' | 'boolean' | 'picklist'
+  | 'lookup' | 'state' | 'gstin' | 'pan' | 'address';
+
+export interface FieldMeta {
+  name: string;
+  label: string;
+  type: FieldType;
+  section: string;
+  required: boolean;
+  readOnly: boolean;
+  options?: string[];
+  maxLength?: number;
+  hint?: string;
+  defaultValue?: unknown;
+  lookup?: { module: string; path: string | null; relation: string };
+  list: boolean;
+  filterable: boolean;
+  sortable: boolean;
+}
+
+export interface ModuleSummary {
+  module: string;
+  path: string;
+  label: string;
+  plural: string;
+}
+
+export interface ModuleMeta extends ModuleSummary {
+  titleFields: string[];
+  sections: string[];
+  defaultSort: string;
+  fields: FieldMeta[];
+  customFields: CustomField[];
+  related: { module: string; field: string; label: string; path: string; plural: string }[];
+  features: { lines?: boolean; kanban?: string; actions?: string[] };
+  can: Record<ModuleAction, boolean>;
+}
+
+/** A record as the API returns it: standard fields, lookups as { id, …display }, customFields. */
+export type RecordRow = Record<string, unknown> & {
+  id: string;
+  version: number;
+  customFields?: Record<string, unknown>;
+};
+
+export interface ListPage<T = RecordRow> {
+  items: T[];
+  nextCursor: string | null;
+  total?: number;
+}
+
+export interface FilterCondition {
+  field: string;
+  op: 'eq' | 'ne' | 'contains' | 'startsWith' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'isEmpty' | 'isNotEmpty' | 'includes';
+  value?: unknown;
+}
+
+export interface PipelineStage {
+  id: string;
+  name: string;
+  kind: 'OPEN' | 'WON' | 'LOST';
+  probability: number;
+  sortOrder: number;
+  requiredFields: string[];
+}
+
+export interface Pipeline {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  stages: PipelineStage[];
+}
+
+export interface IssuingEntityOption {
+  id: string;
+  code: string;
+  legalName: string;
+  gstin: string;
+  stateCode: string;
+}
+
+export interface DocLine {
+  id?: string;
+  productId?: string | null;
+  product?: { id: string; name: string } | null;
+  description: string;
+  hsnSac?: string | null;
+  isService: boolean;
+  quantity: string;
+  unit?: string | null;
+  unitPrice: string;
+  discountPercent: string;
+  taxRate: string;
+  taxable?: string;
+  cgst?: string;
+  sgst?: string;
+  igst?: string;
+  total?: string;
+}

@@ -15,7 +15,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
 
   if (status === 'authenticated') {
-    const from = (location.state as { from?: string } | null)?.from ?? '/accounts';
+    const from = (location.state as { from?: string } | null)?.from ?? '/';
     return <Navigate to={from} replace />;
   }
 

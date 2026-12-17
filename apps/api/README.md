@@ -29,12 +29,21 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   RLS and the audit trigger. A query outside it sees no rows.
 - **Audit is written by a database trigger**, not by modules. To audit a new table, add it to the trigger
   list in a migration.
-- **Every module follows `modules/accounts`:** `@RequirePermission` on routes, `AccessService.scopeWhere`
-  for record scope (404 when out of scope), `mask` / `assertWritable` for field access.
+- **Record modules are declared, not hand-written.** Leads, contacts, accounts, deals, products, quotes, sales
+  orders and invoices are `ModuleDef`s in `modules/defs.ts` (fields, sections, lookups, related lists, features).
+  `core/records` turns each into CRUD routes (`recordController`), validation, scope, field masking, filters,
+  paging and `GET /meta/modules/:module`, which the web app renders from. Module-specific rules go in hooks
+  (`beforeWrite`, `afterWrite`, `beforeDelete`, `detail`): see `modules/crm/crm.hooks.ts` and
+  `modules/documents/documents.service.ts` (tax, numbering, line items, invoice lock).
+- To add a field to a standard module: add the column to `schema.prisma` (migration as above) and a `FieldDef`
+  to the module's def. To add a module: a model with the standard columns, RLS / audit / search triggers in a
+  migration, and a `ModuleDef` in `MODULE_DEFS`.
+- **Issued invoices are locked** by the `invoice_lock` triggers as well as the service: only due date, notes,
+  terms, owner and custom fields change after issue.
 - **Custom fields** live in each record's `customFields` JSONB. `CustomFieldsService.prepareForWrite` validates
   writes; `present` shapes reads (formulas, decimals as strings). Field permissions name them
   `customFields.<apiName>`. A module opts in by registering in `core/custom-fields/registry.ts`.
 - **List filters**: `?filter=[{"field":"customFields.region","op":"eq","value":"North"}]` (see `core/crud/filter.ts`).
   Filtering on a hidden field is refused.
 - **Search** reads `SearchDocument`, which per-module triggers keep current. To make a module searchable,
-  add a `search_index_<module>` trigger in a migration and an entry in `SEARCHABLE` (`core/search`).
+  add a `search_index_generic` trigger in a migration and an entry in `SEARCHABLE` (`core/search`).

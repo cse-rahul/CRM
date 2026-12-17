@@ -5,12 +5,18 @@ import { AppShell } from '@/components/AppShell';
 import { Spinner } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { AccountDetailPage } from '@/pages/accounts/AccountDetailPage';
-import { AccountFormPage } from '@/pages/accounts/AccountFormPage';
-import { AccountsListPage } from '@/pages/accounts/AccountsListPage';
+import { useModules } from '@/lib/meta';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ModuleListPage } from '@/pages/records/ModuleListPage';
+import { RecordDetailPage } from '@/pages/records/RecordDetailPage';
+import { RecordFormPage } from '@/pages/records/RecordFormPage';
 import { CustomFieldsPage } from '@/pages/settings/CustomFieldsPage';
+import { EntitiesPage } from '@/pages/settings/EntitiesPage';
+import { PipelinesPage } from '@/pages/settings/PipelinesPage';
+import { SettingsLayout } from '@/pages/settings/SettingsLayout';
+import { ProfilesPage, UsersPage } from '@/pages/settings/UsersPage';
+import { ToastProvider } from '@/components/Toast';
 
 export function createQueryClient() {
   return new QueryClient({
@@ -38,17 +44,32 @@ function RequireSystem({ permission, children }: { permission: string; children:
   return hasSystem(permission) ? <>{children}</> : <NotFoundPage />;
 }
 
+/** Start on the first module the user can open. */
+function HomeRedirect() {
+  const modules = useModules();
+  if (modules.isPending) return <div className="grid h-full place-items-center"><Spinner /></div>;
+  const first = modules.data?.[0];
+  return first ? <Navigate to={`/${first.path}`} replace /> : <NotFoundPage />;
+}
+
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
-        <Route index element={<Navigate to="/accounts" replace />} />
-        <Route path="/accounts" element={<AccountsListPage />} />
-        <Route path="/accounts/new" element={<AccountFormPage />} />
-        <Route path="/accounts/:id" element={<AccountDetailPage />} />
-        <Route path="/accounts/:id/edit" element={<AccountFormPage />} />
-        <Route path="/settings/custom-fields" element={<RequireSystem permission="settings.manage"><CustomFieldsPage /></RequireSystem>} />
+        <Route index element={<HomeRedirect />} />
+        <Route path="/settings" element={<SettingsLayout />}>
+          <Route path="custom-fields" element={<RequireSystem permission="settings.manage"><CustomFieldsPage /></RequireSystem>} />
+          <Route path="pipelines" element={<RequireSystem permission="settings.manage"><PipelinesPage /></RequireSystem>} />
+          <Route path="entities" element={<RequireSystem permission="settings.manage"><EntitiesPage /></RequireSystem>} />
+          <Route path="users" element={<RequireSystem permission="users.manage"><UsersPage /></RequireSystem>} />
+          <Route path="profiles" element={<RequireSystem permission="profiles.manage"><ProfilesPage /></RequireSystem>} />
+        </Route>
+        {/* Every business module: /leads, /leads/new, /leads/:id, /leads/:id/edit (unknown paths show 404). */}
+        <Route path="/:modulePath" element={<ModuleListPage />} />
+        <Route path="/:modulePath/new" element={<RecordFormPage />} />
+        <Route path="/:modulePath/:id" element={<RecordDetailPage />} />
+        <Route path="/:modulePath/:id/edit" element={<RecordFormPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
@@ -60,7 +81,9 @@ export function App({ queryClient = createQueryClient() }: { queryClient?: Query
     <QueryClientProvider client={queryClient}>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <AuthProvider>
-          <AppRoutes />
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

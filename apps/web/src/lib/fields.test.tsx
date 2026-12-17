@@ -1,0 +1,36 @@
+import { formatValue, lookupText, recordTitle, statusTone } from './fields';
+import type { FieldMeta } from './types';
+
+const field = (over: Partial<FieldMeta>): FieldMeta => ({
+  name: 'x', label: 'X', type: 'text', section: 'Info', required: false, readOnly: false,
+  list: true, filterable: true, sortable: true, ...over,
+});
+
+describe('record field formatting', () => {
+  it('shows lookup targets by name, number or code', () => {
+    expect(lookupText({ id: '1', name: 'Asha Rao' })).toBe('Asha Rao');
+    expect(lookupText({ id: '1', number: 'QTMH/2627/00001', subject: 'Renewal' })).toBe('QTMH/2627/00001 · Renewal');
+    expect(lookupText(null)).toBe('');
+    const owner = field({ name: 'ownerId', type: 'lookup', lookup: { module: 'USER', path: null, relation: 'owner' } });
+    expect(formatValue(owner, { ownerId: 'u1', owner: { id: 'u1', name: 'Admin' } })).toBe('Admin');
+  });
+
+  it('formats money, percent, dates, states and flags', () => {
+    expect(formatValue(field({ type: 'currency' }), { x: '125000.50' })).toMatch(/1,25,000\.50/);
+    expect(formatValue(field({ type: 'percent' }), { x: '18.00' })).toBe('18%');
+    expect(formatValue(field({ type: 'quantity' }), { x: '2.500' })).toBe('2.5');
+    expect(formatValue(field({ type: 'date' }), { x: '2026-12-17' })).toMatch(/17 Dec 2026/);
+    expect(formatValue(field({ type: 'state' }), { x: '27' })).toBe('Maharashtra (27)');
+    expect(formatValue(field({ type: 'boolean' }), { x: false })).toBe('No');
+    expect(formatValue(field({ name: 'customerKind', type: 'picklist' }), { customerKind: 'SEZ' })).toBe('SEZ');
+    expect(formatValue(field({ type: 'currency' }), { x: null })).toBe('');
+  });
+
+  it('builds titles and status colours', () => {
+    expect(recordTitle({ titleFields: ['number', 'subject'] }, { number: null, subject: 'Renewal' })).toBe('Renewal');
+    expect(recordTitle({ titleFields: ['name'] }, {})).toBe('Untitled');
+    expect(statusTone('Closed won')).toBe('green');
+    expect(statusTone('Junk lead')).toBe('red');
+    expect(statusTone('Draft')).toBe('brand');
+  });
+});

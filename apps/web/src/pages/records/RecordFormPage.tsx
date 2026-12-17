@@ -1,0 +1,281 @@
+import { validateGstin } from '@crm/gst';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CustomFieldInput } from '@/components/CustomFieldInput';
+import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
+import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
+import { Button, Card, CardHeader, ErrorAlert, Field, Spinner } from '@/components/ui';
+import { NotFoundPage } from '@/pages/NotFoundPage';
+import { api, ApiError } from '@/lib/api';
+import { recordTitle } from '@/lib/fields';
+import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
+import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+type Values = Record<string, unknown>;
+
+const GSTIN_ERRORS: Record<string, string> = {
+  FORMAT: 'A GSTIN has 15 characters, e.g. 27AAPFU0939F1ZV',
+  STATE_CODE: 'The first two digits are not a GST state code',
+  CHECKSUM: 'The last character does not match; check for a typo',
+};
+
+/** Fields shown on the form: writable ones, minus territory (assigned by rules); computed fields stay on the detail page. */
+function formFields(meta: ModuleMeta): FieldMeta[] {
+  return meta.fields.filter((f) => !f.readOnly && f.section !== 'System' && f.lookup?.module !== 'TERRITORY');
+}
+
+function initialValues(meta: ModuleMeta, record: RecordRow | null, params: URLSearchParams): Values {
+  const v: Values = {};
+  for (const f of meta.fields) {
+    const raw = record ? record[f.name] : params.get(f.name) ?? f.defaultValue ?? null;
+    v[f.name] = f.type === 'address' ? addressToForm(raw as Address | null) : raw ?? null;
+  }
+  if (!record && meta.features.lines) {
+    const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+    for (const d of ['quoteDate', 'orderDate', 'invoiceDate']) if (d in v && !v[d]) v[d] = today;
+  }
+  return v;
+}
+
+const toLineInput = (l: DocLine) => ({
+  ...(l.id ? { id: l.id } : {}),
+  productId: l.productId ?? null, description: l.description.trim(), hsnSac: l.hsnSac || null, isService: l.isService,
+  quantity: l.quantity, unit: l.unit || null, unitPrice: l.unitPrice, discountPercent: l.discountPercent || '0', taxRate: l.taxRate,
+});
+
+/** Request body from form state: writable standard fields, writable custom fields, lines. */
+function toBody(meta: ModuleMeta, values: Values, custom: Values, lines: DocLine[] | null) {
+  const body: Values = {};
+  for (const f of formFields(meta)) {
+    if (f.readOnly) continue;
+    const v = values[f.name];
+    body[f.name] = f.type === 'address' ? formToAddress(v as AddressForm) : v ?? null;
+  }
+  const writableCustom = new Set(meta.customFields.filter((c) => !c.readOnly).map((c) => c.apiName));
+  body.customFields = Object.fromEntries(Object.entries(custom).filter(([k]) => writableCustom.has(k)));
+  if (lines) body.lines = lines.map(toLineInput);
+  return body;
+}
+
+function diff(next: Values, prev: Values): Values {
+  const out: Values = {};
+  for (const [k, v] of Object.entries(next)) {
+    if (k === 'customFields') {
+      const c = diff(v as Values, (prev.customFields ?? {}) as Values);
+      if (Object.keys(c).length) out.customFields = c;
+    } else if (JSON.stringify(v ?? null) !== JSON.stringify(prev[k] ?? null)) out[k] = v;
+  }
+  return out;
+}
+
+export function RecordFormPage() {
+  const { modulePath, id } = useParams();
+  const summary = useModuleByPath(modulePath);
+  const meta = useModuleMeta(summary.data?.module);
+  const record = useQuery({
+    queryKey: ['records', summary.data?.module, id],
+    queryFn: ({ signal }) => api<RecordRow>(`/${modulePath}/${id}`, { signal }),
+    enabled: !!id && !!summary.data,
+  });
+  if (summary.known && !summary.data) return <NotFoundPage />;
+  if (record.error instanceof ApiError && record.error.status === 404) return <NotFoundPage />;
+  if (!meta.data || (id && !record.data)) {
+    const err = meta.error ?? record.error;
+    return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <Spinner className="m-8" />;
+  }
+  return <RecordForm key={`${meta.data.module}:${id ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} />;
+}
+
+function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | null }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [params] = useSearchParams();
+  const isEdit = !!record;
+  const [values, setValues] = useState<Values>(() => initialValues(meta, record, params));
+  const [custom, setCustom] = useState<Values>(() => ({ ...(record?.customFields ?? {}) }));
+  const [lines, setLines] = useState<DocLine[] | null>(() => (meta.features.lines ? ((record?.lines as DocLine[] | undefined) ?? [emptyLine()]) : null));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // Display text for prefilled lookups (?accountId=…&accountId__text=…).
+  const lookupRecord = useMemo(() => {
+    if (record) return record;
+    const r: Values = {};
+    for (const f of meta.fields) if (f.lookup && params.get(`${f.name}__text`)) r[f.lookup.relation] = { id: params.get(f.name), name: params.get(`${f.name}__text`) };
+    return r;
+  }, [record, meta.fields, params]);
+
+  const entities = useMyEntities(!!meta.features.lines);
+  const accountId = values.accountId as string | null;
+  const account = useQuery({
+    queryKey: ['records', 'ACCOUNT', accountId],
+    queryFn: ({ signal }) => api<RecordRow>(`/accounts/${accountId}`, { signal }),
+    enabled: !!meta.features.lines && !!accountId,
+  });
+  useEffect(() => {
+    if (!isEdit && meta.features.lines && !values.entityId && entities.data?.length === 1) setValues((v) => ({ ...v, entityId: entities.data![0]!.id }));
+  }, [entities.data, isEdit, meta.features.lines, values.entityId]);
+
+  const fields = formFields(meta);
+  const set = (name: string, v: unknown) => setValues((s) => ({ ...s, [name]: v }));
+
+  const onGstin = (f: FieldMeta, v: unknown) => {
+    set(f.name, v);
+    const r = typeof v === 'string' && v.length === 15 ? validateGstin(v) : null;
+    if (r?.valid) {
+      setErrors(({ [f.name]: _, ...rest }) => rest);
+      setValues((s) => ({
+        ...s,
+        ...('pan' in s && !s.pan && !meta.fields.find((x) => x.name === 'pan')?.readOnly ? { pan: r.pan } : {}),
+        ...('billingStateCode' in s && !s.billingStateCode ? { billingStateCode: r.stateCode } : {}),
+      }));
+    }
+  };
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const body = toBody(meta, values, custom, lines);
+      if (!record) return api<RecordRow>(`/${meta.path}`, { method: 'POST', body });
+      const prev = toBody(meta, initialValues(meta, record, new URLSearchParams()), record.customFields ?? {}, (record.lines as DocLine[] | undefined) ?? null);
+      const changes = diff(body, prev);
+      if (!Object.keys(changes).length) return record;
+      return api<RecordRow>(`/${meta.path}/${record.id}`, { method: 'PATCH', body: changes, headers: { 'If-Match': `"${record.version}"` } });
+    },
+    onSuccess: async (saved) => {
+      queryClient.setQueryData(['records', meta.module, saved.id], saved);
+      await queryClient.invalidateQueries({ queryKey: ['records'] });
+      navigate(`/${meta.path}/${saved.id}`, { replace: true });
+    },
+    onError: (err) => { if (err instanceof ApiError) setErrors(err.fieldErrors()); },
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const local: Record<string, string> = {};
+    for (const f of fields) {
+      const v = values[f.name];
+      if (f.required && !f.readOnly && (v === null || v === undefined || v === '')) local[f.name] = `${f.label} is required`;
+      if (f.type === 'gstin' && typeof v === 'string' && v) {
+        const r = validateGstin(v);
+        if (!r.valid) local[f.name] = GSTIN_ERRORS[r.error] ?? 'Invalid GSTIN';
+      }
+    }
+    for (const c of meta.customFields) {
+      const v = custom[c.apiName];
+      if (c.required && !c.readOnly && (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length))) local[`customFields.${c.apiName}`] = `${c.label} is required`;
+    }
+    if (lines) {
+      const bad = lines.findIndex((l) => !l.description.trim() || !l.unitPrice || !l.quantity || Number(l.quantity) <= 0);
+      if (bad >= 0) local.lines = `Line ${bad + 1}: description, quantity and price are required`;
+    }
+    setErrors(local);
+    if (!Object.keys(local).length) save.mutate();
+  };
+
+  const entity = entities.data?.find((e) => e.id === values.entityId);
+  const taxInputs = {
+    entityStateCode: entity?.stateCode,
+    customerKind: account.data?.customerKind as string | undefined,
+    customerGstin: (values.customerGstin as string | null) || (account.data?.gstin as string | null),
+    billingStateCode: (values.billingStateCode as string | null) || (account.data?.billingStateCode as string | null),
+    shippingStateCode: (values.shippingStateCode as string | null) || ((account.data?.shippingAddress as Address | null)?.stateCode ?? null),
+  };
+  const conflict = save.error instanceof ApiError && save.error.code === 'STALE_VERSION';
+  const linesError = errors.lines ?? Object.entries(errors).find(([k]) => k.startsWith('lines'))?.[1];
+  const shownErrorKeys = new Set([...fields.map((f) => f.name), ...meta.customFields.map((c) => `customFields.${c.apiName}`)]);
+  const otherErrors = Object.entries(errors).filter(([k]) => !shownErrorKeys.has(k) && !k.startsWith('lines') && !k.includes('Address.') && !k.startsWith('address.'));
+
+  const sections = meta.sections.filter((s) => s !== 'System' && s !== 'Totals');
+  const errorsFor = (name: string) => Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith(`${name}.`)).map(([k, v]) => [k.slice(name.length + 1), v]));
+
+  return (
+    <div className="mx-auto max-w-5xl p-5">
+      <Link to={isEdit ? `/${meta.path}/${record.id}` : `/${meta.path}`} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
+        <ArrowLeft className="size-4" aria-hidden /> {isEdit ? recordTitle(meta, record) : meta.plural}
+      </Link>
+      <h1 className="mb-5 text-xl font-semibold text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : `Create ${meta.label}`}</h1>
+
+      <form onSubmit={submit} noValidate className="space-y-5">
+        {sections.map((section) => {
+          const items = fields.filter((f) => f.section === section);
+          const isFirst = section === sections[0];
+          if (!items.length && !(isFirst && meta.customFields.length)) return null;
+          return (
+            <div key={section} className="space-y-5">
+              {!!items.length && (
+                <Card>
+                  <CardHeader title={section} />
+                  <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
+                    {items.map((f) => (
+                      <Field
+                        key={f.name}
+                        label={f.label}
+                        required={f.required}
+                        error={f.type === 'address' ? undefined : errors[f.name]}
+                        hint={f.hint}
+                        className={cn((f.type === 'textarea' || f.type === 'address') && 'sm:col-span-2')}
+                      >
+                        {(p) => (
+                          <FieldInput
+                            field={f}
+                            control={p}
+                            value={values[f.name]}
+                            record={lookupRecord}
+                            errors={errorsFor(f.name)}
+                            pipelineId={values.pipelineId as string | null}
+                            onChange={(v) => (f.type === 'gstin' ? onGstin(f, v) : f.name === 'pipelineId' ? setValues((s) => ({ ...s, pipelineId: v, stageId: null })) : set(f.name, v))}
+                          />
+                        )}
+                      </Field>
+                    ))}
+                  </div>
+                </Card>
+              )}
+              {isFirst && lines && (
+                <Card>
+                  <CardHeader title="Line items" />
+                  <div className="px-5 py-4">
+                    <LineItemsEditor lines={lines} onChange={setLines} tax={taxInputs} error={linesError} />
+                  </div>
+                </Card>
+              )}
+              {isFirst && !!meta.customFields.length && (
+                <Card>
+                  <CardHeader title="Additional information" />
+                  <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
+                    {meta.customFields.map((c) => (
+                      <Field key={c.apiName} label={c.label} required={c.required} error={errors[`customFields.${c.apiName}`]}
+                        hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}
+                        className={cn((c.type === 'TEXTAREA' || c.type === 'MULTI_PICKLIST') && 'sm:col-span-2')}>
+                        {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => setCustom((s) => ({ ...s, [c.apiName]: v }))} />}
+                      </Field>
+                    ))}
+                  </div>
+                </Card>
+              )}
+            </div>
+          );
+        })}
+
+        {conflict ? (
+          <div role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Someone else changed this {meta.label.toLowerCase()} while you were editing.{' '}
+            <Button variant="link" className="h-auto text-amber-900 underline" onClick={() => void queryClient.invalidateQueries({ queryKey: ['records', meta.module, record?.id] })}>
+              Load their version
+            </Button>{' '}(your unsaved changes will be lost).
+          </div>
+        ) : save.error && (!Object.keys(errors).length || otherErrors.length) ? (
+          <ErrorAlert error={otherErrors.length ? new Error(otherErrors.map(([k, v]) => `${k}: ${v}`).join('; ')) : save.error} />
+        ) : Object.keys(errors).length > 0 ? (
+          <p role="alert" className="text-sm text-red-700">Please fix the highlighted fields.</p>
+        ) : null}
+
+        <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+          <Button variant="outline" onClick={() => navigate(-1)}>Cancel</Button>
+          <Button type="submit" loading={save.isPending}>Save</Button>
+        </div>
+      </form>
+    </div>
+  );
+}

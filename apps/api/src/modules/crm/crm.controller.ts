@@ -167,7 +167,20 @@ const UserQuery = z.object({ q: z.string().trim().max(100).optional() });
 
 @Controller()
 export class DirectoryController {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(private readonly db: DatabaseService, private readonly access: AccessService) {}
+
+  /** GSTINs the caller may issue quotes, orders and invoices from (document forms). */
+  @Get('issuing-entities/mine')
+  async myEntities() {
+    const ids = await this.access.grantedEntityIds();
+    return this.db.tx((tx) =>
+      tx.issuingEntity.findMany({
+        where: { id: { in: ids }, isActive: true },
+        select: { id: true, code: true, legalName: true, gstin: true, stateCode: true },
+        orderBy: { code: 'asc' },
+      }),
+    );
+  }
 
   /** Owner pickers: active users by name or email. */
   @Get('users/lookup')

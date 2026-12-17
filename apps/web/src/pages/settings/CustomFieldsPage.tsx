@@ -3,10 +3,10 @@ import { Archive, Plus, SlidersHorizontal } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Badge, Button, Card, Checkbox, Dialog, EmptyState, ErrorAlert, Field, Input, PageHeader, Select, Spinner, Textarea } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
+import { useModuleMeta, useModules } from '@/lib/meta';
 import type { CustomFieldDefinition, CustomFieldType } from '@/lib/types';
 import { toApiName } from '@/lib/utils';
 
-const MODULES = [{ value: 'ACCOUNT', label: 'Accounts' }];
 
 export const TYPE_LABELS: Record<CustomFieldType, string> = {
   TEXT: 'Text', TEXTAREA: 'Long text', NUMBER: 'Whole number', DECIMAL: 'Decimal', CURRENCY: 'Amount (₹)',
@@ -27,6 +27,8 @@ function AddFieldDialog({ module, open, onClose }: { module: string; open: boole
   const [scale, setScale] = useState('2');
   const [maxLength, setMaxLength] = useState('');
   const [expression, setExpression] = useState('');
+  const [target, setTarget] = useState('ACCOUNT');
+  const lookupModules = useModules();
 
   const reset = () => {
     setLabel(''); setApiName(''); setApiNameTouched(false); setType('TEXT'); setRequired(false); setUnique(false);
@@ -39,7 +41,7 @@ function AddFieldDialog({ module, open, onClose }: { module: string; open: boole
       if (type === 'PICKLIST' || type === 'MULTI_PICKLIST') options.values = values.split('\n').map((v) => v.trim()).filter(Boolean);
       if (type === 'DECIMAL' || type === 'FORMULA') options.scale = Number(scale);
       if (type === 'TEXT' && maxLength) options.maxLength = Number(maxLength);
-      if (type === 'LOOKUP') options.targetModule = 'ACCOUNT';
+      if (type === 'LOOKUP') options.targetModule = target;
       if (type === 'FORMULA') options.expression = expression;
       return api<CustomFieldDefinition>('/admin/custom-fields', {
         method: 'POST',
@@ -110,7 +112,16 @@ function AddFieldDialog({ module, open, onClose }: { module: string; open: boole
             {(p) => <Input {...p} className="font-mono" value={expression} onChange={(e) => setExpression(e.target.value)} />}
           </Field>
         )}
-        {type === 'LOOKUP' && <p className="text-sm text-slate-500">Links to another account.</p>}
+        {type === 'LOOKUP' && (
+          <Field label="Links to">
+            {(p) => (
+              <Select {...p} value={target} onChange={(e) => setTarget(e.target.value)}>
+                {(lookupModules.data ?? []).map((m) => <option key={m.module} value={m.module}>{m.label}</option>)}
+                <option value="USER">User</option>
+              </Select>
+            )}
+          </Field>
+        )}
 
         {type !== 'FORMULA' && (
           <div className="flex gap-6">
@@ -130,7 +141,9 @@ function AddFieldDialog({ module, open, onClose }: { module: string; open: boole
 }
 
 export function CustomFieldsPage() {
-  const [module, setModule] = useState('ACCOUNT');
+  const modules = useModules();
+  const [module, setModule] = useState('LEAD');
+  const meta = useModuleMeta(module);
   const [adding, setAdding] = useState(false);
   const [archiving, setArchiving] = useState<CustomFieldDefinition | null>(null);
   const queryClient = useQueryClient();
@@ -154,13 +167,13 @@ export function CustomFieldsPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
-        title="Custom fields"
-        description="Extra fields on records, shown on forms and detail pages."
+        title="Modules and fields"
+        description="Standard fields of each module, and the custom fields you add. Custom fields show on forms, detail pages, list columns and filters."
         actions={<Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden /> Add field</Button>}
       />
       <div className="mb-4 w-48">
         <Select aria-label="Module" value={module} onChange={(e) => setModule(e.target.value)}>
-          {MODULES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+          {(modules.data ?? []).map((m) => <option key={m.module} value={m.module}>{m.plural}</option>)}
         </Select>
       </div>
 
@@ -206,6 +219,27 @@ export function CustomFieldsPage() {
           </table>
         )}
       </Card>
+
+      {meta.data && (
+        <Card className="mt-6 overflow-hidden">
+          <div className="border-b border-slate-200 px-4 py-3"><h2 className="text-sm font-semibold text-slate-900">Standard fields</h2></div>
+          <table className="w-full text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+              <tr><th className="px-4 py-2 text-left font-medium">Label</th><th className="px-4 py-2 text-left font-medium">API name</th><th className="px-4 py-2 text-left font-medium">Type</th><th className="px-4 py-2 text-left font-medium">Section</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {meta.data.fields.map((f) => (
+                <tr key={f.name}>
+                  <td className="px-4 py-2 text-slate-900">{f.label} {f.required && <Badge tone="amber">Required</Badge>} {f.readOnly && <Badge>System</Badge>}</td>
+                  <td className="px-4 py-2 font-mono text-xs text-slate-600">{f.name}</td>
+                  <td className="px-4 py-2 text-slate-700">{f.type}{f.options ? ` (${f.options.length} values)` : ''}</td>
+                  <td className="px-4 py-2 text-slate-600">{f.section}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
 
       <AddFieldDialog module={module} open={adding} onClose={() => setAdding(false)} />
 

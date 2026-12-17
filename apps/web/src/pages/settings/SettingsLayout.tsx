@@ -1,0 +1,57 @@
+import { Building, GitBranch, KeyRound, SlidersHorizontal, Users } from 'lucide-react';
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '@/lib/auth';
+import { cn } from '@/lib/utils';
+
+export const SETTINGS_NAV = [
+  {
+    group: 'Customization',
+    items: [
+      { to: '/settings/custom-fields', label: 'Modules and fields', icon: SlidersHorizontal, permission: 'settings.manage' },
+      { to: '/settings/pipelines', label: 'Pipelines and stages', icon: GitBranch, permission: 'settings.manage' },
+    ],
+  },
+  {
+    group: 'Setup',
+    items: [
+      { to: '/settings/entities', label: 'Company GSTINs', icon: Building, permission: 'settings.manage' },
+      { to: '/settings/users', label: 'Users', icon: Users, permission: 'users.manage' },
+      { to: '/settings/profiles', label: 'Profiles and roles', icon: KeyRound, permission: 'profiles.manage' },
+    ],
+  },
+];
+
+/** Settings: customisation and setup live here, away from the day-to-day modules. */
+export function SettingsLayout() {
+  const { hasSystem } = useAuth();
+  const location = useLocation();
+  const groups = SETTINGS_NAV.map((g) => ({ ...g, items: g.items.filter((i) => hasSystem(i.permission)) })).filter((g) => g.items.length);
+  const first = groups[0]?.items[0];
+  if (location.pathname.replace(/\/$/, '') === '/settings' && first) return <Navigate to={first.to} replace />;
+
+  return (
+    <div className="flex h-full">
+      <aside className="w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-4">
+        <h1 className="mb-4 px-3 text-base font-semibold text-slate-900">Settings</h1>
+        <nav aria-label="Settings" className="space-y-5">
+          {groups.map((g) => (
+            <div key={g.group}>
+              <p className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{g.group}</p>
+              {g.items.map((i) => (
+                <NavLink key={i.to} to={i.to} className={({ isActive }) => cn(
+                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm',
+                  isActive ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-50',
+                )}>
+                  <i.icon className="size-4" aria-hidden /> {i.label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
+      <div className="min-w-0 flex-1 overflow-y-auto p-6">
+        <Outlet />
+      </div>
+    </div>
+  );
+}

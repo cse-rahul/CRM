@@ -25,13 +25,23 @@ Vite proxies `/api` to the API, so the browser sees one origin. Sign in with the
 
 ## Pages
 
+Module pages are generic: they read `GET /meta/modules/:module` and render whatever fields, sections, related
+lists and actions the API declares, with the caller's field permissions applied.
+
 | Route | What |
 | --- | --- |
 | `/login` | Email + password, then the authenticator code when the account has 2FA |
-| `/accounts` | List with name filter, sort and "Load more" (cursor pages) |
-| `/accounts/new`, `/accounts/:id/edit` | Form; GSTIN is checked offline and fills PAN and state; custom fields by type |
-| `/accounts/:id` | Details, custom fields, change history |
-| `/settings/custom-fields` | Add and archive custom fields (needs `settings.manage`) |
+| `/:module` (`/leads`, `/contacts`, `/accounts`, `/deals`, `/products`, `/quotes`, `/sales-orders`, `/invoices`) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
+| `/:module/new`, `/:module/:id/edit` | Form by section; custom fields; line items with a live GST estimate on documents |
+| `/:module/:id` | Details, stage path (deals), line items and totals, related lists, change history; convert lead, quote → sales order → invoice, issue invoice |
+| `/settings/custom-fields` | Modules and fields: standard fields and custom fields per module |
+| `/settings/pipelines` | Deal stages, probabilities and fields required to enter a stage |
+| `/settings/entities` | Company GSTINs and which users may issue documents from each |
+| `/settings/users`, `/settings/profiles` | Users, roles, profiles and their permissions |
+
+The list's filter, sort, view, page and mode are kept in the URL, so a filtered list can be bookmarked or shared.
+Settings appear only to users with `settings.manage`, `users.manage` or `profiles.manage`; everyone else sees the
+same module pages.
 
 Ctrl+K (⌘K) opens global search from anywhere.
 

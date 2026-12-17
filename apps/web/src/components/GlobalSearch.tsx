@@ -1,15 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Search } from 'lucide-react';
+import { FileText, Search } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Dialog, Spinner } from '@/components/ui';
+import { MODULE_ICONS } from '@/components/AppShell';
 import { api } from '@/lib/api';
+import { useModules } from '@/lib/meta';
 import type { SearchHit } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const MODULE_UI: Record<string, { label: string; path: (id: string) => string; icon: typeof Building2 }> = {
-  ACCOUNT: { label: 'Account', path: (id) => `/accounts/${id}`, icon: Building2 },
-};
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -26,6 +25,8 @@ export function GlobalSearch({ open, onOpenChange }: { open: boolean; onOpenChan
   const [active, setActive] = useState(0);
   const debounced = useDebounced(q.trim(), 200);
   const navigate = useNavigate();
+  const modules = useModules();
+  const byModule = new Map((modules.data ?? []).map((m) => [m.module, m]));
   const listId = useId();
 
   useEffect(() => {
@@ -54,10 +55,10 @@ export function GlobalSearch({ open, onOpenChange }: { open: boolean; onOpenChan
   useEffect(() => setActive(0), [debounced]);
 
   const go = (hit: SearchHit) => {
-    const ui = MODULE_UI[hit.module];
-    if (!ui) return;
+    const m = byModule.get(hit.module);
+    if (!m) return;
     onOpenChange(false);
-    navigate(ui.path(hit.recordId));
+    navigate(`/${m.path}/${hit.recordId}`);
   };
 
   return (
@@ -75,7 +76,7 @@ export function GlobalSearch({ open, onOpenChange }: { open: boolean; onOpenChan
             if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
             if (e.key === 'Enter' && hits[active]) { e.preventDefault(); go(hits[active]!); }
           }}
-          placeholder="Search accounts by name, GSTIN, phone…"
+          placeholder="Search leads, contacts, accounts, deals, quotes, invoices…"
           role="combobox"
           aria-expanded={hits.length > 0}
           aria-controls={listId}
@@ -94,8 +95,8 @@ export function GlobalSearch({ open, onOpenChange }: { open: boolean; onOpenChan
         ) : (
           <ul id={listId} role="listbox">
             {hits.map((h, i) => {
-              const ui = MODULE_UI[h.module];
-              const Icon = ui?.icon ?? Search;
+              const m = byModule.get(h.module);
+              const Icon = MODULE_ICONS[h.module] ?? FileText;
               return (
                 <li
                   key={`${h.module}:${h.recordId}`}
@@ -111,7 +112,7 @@ export function GlobalSearch({ open, onOpenChange }: { open: boolean; onOpenChan
                     <p className="truncate text-sm font-medium text-slate-900">{h.title}</p>
                     {h.subtitle && <p className="truncate text-xs text-slate-500">{h.subtitle}</p>}
                   </div>
-                  <Badge>{ui?.label ?? h.module}</Badge>
+                  <Badge>{m?.label ?? h.module}</Badge>
                 </li>
               );
             })}
