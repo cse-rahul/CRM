@@ -29,7 +29,13 @@ export class AuthService {
 
   // ───────────── Login ─────────────
 
-  async login(input: { tenant: string; email: string; password: string; totp?: string }): Promise<TokenPair> {
+  /**
+   * Users in one organisation sign in with email and password alone. Someone whose email is in several
+   * organisations gets CHOOSE_WORKSPACE (listing only those where the password matched) and signs in again
+   * with the workspace chosen.
+   */
+  async login(input: { tenant?: string; email: string; password: string; totp?: string }): Promise<TokenPair> {
+    if (!input.tenant) return this.login({ ...input, tenant: await this.workspaceFor(input.email, input.password) });
     const tenant = await this.db.findTenantBySlug(input.tenant);
     if (!tenant) {
       await verifyPassword(input.password, await dummyPasswordHash());
@@ -86,6 +92,50 @@ export class AuthService {
 
     if ('error' in result) throw result.error;
     return result.tokens;
+  }
+
+  private async workspaceFor(email: string, password: string): Promise<string> {
+    const users = await this.usersByEmail(email);
+    if (users.length === 1) return (await this.db.client.tenant.findUniqueOrThrow({ where: { id: users[0]!.tenantId } })).slug;
+    const matches: { slug: string; name: string }[] = [];
+    for (const u of users) {
+      const row = await this.db.tx((tx) => tx.user.findUnique({ where: { id: u.userId } }), { tenantId: u.tenantId });
+      if (row?.passwordHash && await verifyPassword(password, row.passwordHash)) {
+        const t = await this.db.client.tenant.findUniqueOrThrow({ where: { id: u.tenantId } });
+        matches.push({ slug: t.slug, name: t.name });
+      }
+    }
+    if (!users.length) await verifyPassword(password, await dummyPasswordHash());
+    if (matches.length === 1) return matches[0]!.slug;
+    if (matches.length > 1) throw AppError.conflict('CHOOSE_WORKSPACE', 'You belong to more than one organisation. Choose one', { workspaces: matches });
+    throw invalidCredentials();
+  }
+
+  /** Active users with this email, across organisations (a SECURITY DEFINER function: row-level security hides other tenants). */
+  usersByEmail(email: string) {
+    return this.db.client.$queryRaw<{ tenantId: string; userId: string }[]>`SELECT * FROM auth_users_by_email(${email.trim().toLowerCase()})`;
+  }
+
+  usersByIdentity(provider: string, subject: string) {
+    return this.db.client.$queryRaw<{ tenantId: string; userId: string }[]>`SELECT * FROM auth_users_by_identity(${provider}, ${subject})`;
+  }
+
+  /** Open a session for a user proved some other way (Google / Microsoft / Zoho, or a fresh sign-up). */
+  async sessionFor(tenantId: string, userId: string, how: string): Promise<TokenPair> {
+    const ctx = RequestContext.get();
+    return this.db.tx(async (tx) => {
+      const settings = await this.settings(tx, tenantId);
+      await this.assertIpAllowed(tx, settings, ctx?.ip);
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      if (user.status !== 'ACTIVE') throw AppError.unauthorized('USER_DISABLED', 'This user cannot sign in');
+      if (settings.require2fa && !user.totpEnabled) {
+        // Organisations that require 2FA keep their password + code sign-in.
+        throw AppError.unauthorized('TOTP_REQUIRED', 'Your organisation requires a password and authenticator code');
+      }
+      await tx.user.update({ where: { id: user.id }, data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() } });
+      await tx.loginAttempt.create({ data: { tenantId, email: user.email, userId: user.id, success: true, reason: how, ip: ctx?.ip, userAgent: ctx?.userAgent } });
+      return this.openSession(tx, user, settings);
+    }, { tenantId });
   }
 
   private async openSession(tx: Tx, user: User, settings: OrgSettings): Promise<TokenPair> {
@@ -232,7 +282,8 @@ export class AuthService {
       const fieldAccess: Record<string, Record<string, string>> = {};
       for (const fp of fields) (fieldAccess[fp.module] ??= {})[fp.field] = fp.access;
       return {
-        id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled,
+        id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled, emailVerified: !!u.emailVerifiedAt,
+        tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true } }),
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
         modules, fieldAccess,
       };

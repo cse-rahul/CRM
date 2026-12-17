@@ -8,7 +8,9 @@ import { AuditService } from './core/audit/audit.service';
 import { CustomFieldsAdminController, CustomFieldsAdminService, CustomFieldsController } from './core/custom-fields/custom-fields.admin';
 import { CustomFieldsService } from './core/custom-fields/custom-fields.service';
 import { SearchController, SearchService } from './core/search/search.service';
+import { AccountController, AccountService } from './core/auth/account.service';
 import { ApiKeysController, AuthController } from './core/auth/auth.controller';
+import { MailService } from './core/mail/mail.service';
 import { AuthService } from './core/auth/auth.service';
 import { AuthGuard, PermissionGuard } from './core/auth/guards';
 import { RequestContextMiddleware } from './core/context/request-context.middleware';
@@ -41,7 +43,7 @@ export class CoreModule {}
 @Module({
   imports: [CoreModule],
   controllers: [
-    HealthController, AuthController, ApiKeysController, AuditController, SearchController,
+    HealthController, AuthController, AccountController, ApiKeysController, AuditController, SearchController,
     CustomFieldsAdminController, CustomFieldsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
@@ -50,7 +52,7 @@ export class CoreModule {}
   ],
   providers: [
     CrmHooks, DocumentsService, LeadConversionService, SubscriptionsService, InventoryService,
-    CustomFieldsAdminService,
+    CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.
     { provide: APP_GUARD, useClass: AuthGuard },

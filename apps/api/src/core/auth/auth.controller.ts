@@ -7,7 +7,8 @@ import { AppError } from '../errors/app-error';
 import { AuthService, type TokenPair } from './auth.service';
 
 const LoginBody = z.object({
-  tenant: z.string().min(1).default('default'),
+  /** Optional: needed only when the email belongs to more than one organisation. */
+  tenant: z.string().min(1).optional(),
   email: z.string().email(),
   password: z.string().min(1).max(200),
   totp: z.string().regex(/^\d{6}$/).optional(),

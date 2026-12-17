@@ -19,10 +19,19 @@ datasource db {
 // ───────────────────────────── Tenancy ─────────────────────────────
 
 model Tenant {
-  id        String   @id @default(uuid()) @db.Uuid
-  slug      String   @unique
-  name      String
-  createdAt DateTime @default(now())
+  id          String    @id @default(uuid()) @db.Uuid
+  slug        String    @unique
+  name        String
+  /// TRIAL, STARTER, GROWTH, ENTERPRISE. Self sign-up starts on a trial.
+  plan        String    @default("TRIAL")
+  trialEndsAt DateTime?
+  /// ACTIVE or SUSPENDED.
+  status      String    @default("ACTIVE")
+  industry    String?
+  teamSize    String?
+  country     String    @default("IN")
+  phone       String?
+  createdAt   DateTime  @default(now())
 
   settings OrgSettings?
 }
@@ -63,6 +72,8 @@ model User {
   failedLoginCount  Int        @default(0)
   lockedUntil       DateTime?
   passwordChangedAt DateTime?
+  /// Set when the user proves the address (link in the welcome email, or a verified Google / Microsoft / Zoho login).
+  emailVerifiedAt   DateTime?
   roleId            String     @db.Uuid
   role              Role       @relation(fields: [roleId], references: [id])
   profileId         String     @db.Uuid
@@ -73,6 +84,7 @@ model User {
   updatedAt         DateTime   @updatedAt
 
   sessions            UserSession[]
+  identities          UserIdentity[]
   passwordHistory     PasswordHistory[]
   teams               TeamMember[]
   territories         UserTerritory[]
@@ -1500,4 +1512,21 @@ model SubscriptionBillingRun {
   createdAt      DateTime     @default(now())
 
   @@unique([subscriptionId, periodStart])
+}
+
+/// A Google, Microsoft or Zoho account linked to a user, for "Sign in with …".
+model UserIdentity {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// google, microsoft or zoho.
+  provider  String
+  /// The provider's stable user id ("sub").
+  subject   String
+  email     String
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, provider, subject])
+  @@index([provider, subject])
 }
