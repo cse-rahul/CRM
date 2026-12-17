@@ -60,6 +60,13 @@ function NavItem({ to, icon: Icon, label, collapsed, end }: { to: string; icon: 
   );
 }
 
+/** The global Create menu: everyday records, grouped. */
+const QUICK_CREATE = [
+  { label: 'Sales', modules: ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL'] },
+  { label: 'Billing', modules: ['QUOTE', 'SALES_ORDER', 'INVOICE'] },
+  { label: 'Inventory', modules: ['PRODUCT', 'PURCHASE_ORDER', 'VENDOR'] },
+];
+
 /** Trial days left, or a paid plan close to its renewal date; links admins to the subscription page. */
 function TrialBadge() {
   const { user, hasSystem } = useAuth();
@@ -119,7 +126,11 @@ export function AppShell() {
     });
   };
 
-  const creatable = (modules.data ?? []).filter((m) => can(m.module, 'create'));
+  // Quick create: everyday records only, grouped. Serial numbers are left out: they enter stock on a goods receipt.
+  const creatableGroups = QUICK_CREATE
+    .map((g) => ({ label: g.label, items: g.modules.map((id) => (modules.data ?? []).find((m) => m.module === id)).filter((m): m is NonNullable<typeof m> => !!m && can(m.module, 'create')) }))
+    .filter((g) => g.items.length);
+  const creatable = creatableGroups.flatMap((g) => g.items);
 
   return (
     <div className="flex h-full">
@@ -206,11 +217,15 @@ export function AppShell() {
               >
                 {(close) => (
                   <>
-                    <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Create new</p>
-                    {creatable.map((m) => {
-                      const Icon = MODULE_ICONS[m.module] ?? FileText;
-                      return <MenuItem key={m.module} icon={<Icon />} onClick={() => { close(); navigate(`/${m.path}/new`); }}>{m.label}</MenuItem>;
-                    })}
+                    {creatableGroups.map((g) => (
+                      <div key={g.label}>
+                        <p className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">{g.label}</p>
+                        {g.items.map((m) => {
+                          const Icon = MODULE_ICONS[m.module] ?? FileText;
+                          return <MenuItem key={m.module} icon={<Icon />} onClick={() => { close(); navigate(`/${m.path}/new`); }}>{m.label}</MenuItem>;
+                        })}
+                      </div>
+                    ))}
                   </>
                 )}
               </Menu>
