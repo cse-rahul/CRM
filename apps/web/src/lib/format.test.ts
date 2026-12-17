@@ -33,3 +33,14 @@ describe('format', () => {
     expect(toApiName('  2024 Revenue (₹) ')).toBe('f_2024_revenue');
   });
 });
+
+describe('inrCompact', () => {
+  it('shortens amounts the Indian way', async () => {
+    const { inrCompact } = await import('./format');
+    expect(inrCompact('950')).toBe('₹950');
+    expect(inrCompact('12500')).toBe('₹12.5K');
+    expect(inrCompact('420000')).toBe('₹4.2L');
+    expect(inrCompact(13000000)).toBe('₹1.3Cr');
+    expect(inrCompact('-250000')).toBe('-₹2.5L');
+  });
+});

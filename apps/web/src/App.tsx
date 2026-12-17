@@ -5,8 +5,12 @@ import { AppShell } from '@/components/AppShell';
 import { Spinner } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { useModules } from '@/lib/meta';
 import { LoginPage } from '@/pages/LoginPage';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { InventoryPage } from '@/pages/InventoryPage';
+import { SignupPage } from '@/pages/auth/SignupPage';
+import { ForgotPasswordPage, OAuthCallbackPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/PasswordPages';
+import { WarehousesPage } from '@/pages/settings/WarehousesPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ModuleListPage } from '@/pages/records/ModuleListPage';
 import { RecordDetailPage } from '@/pages/records/RecordDetailPage';
@@ -44,23 +48,22 @@ function RequireSystem({ permission, children }: { permission: string; children:
   return hasSystem(permission) ? <>{children}</> : <NotFoundPage />;
 }
 
-/** Start on the first module the user can open. */
-function HomeRedirect() {
-  const modules = useModules();
-  if (modules.isPending) return <div className="grid h-full place-items-center"><Spinner /></div>;
-  const first = modules.data?.[0];
-  return first ? <Navigate to={`/${first.path}`} replace /> : <NotFoundPage />;
-}
-
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/auth/callback" element={<OAuthCallbackPage />} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
-        <Route index element={<HomeRedirect />} />
+        <Route index element={<DashboardPage />} />
+        <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/settings" element={<SettingsLayout />}>
           <Route path="custom-fields" element={<RequireSystem permission="settings.manage"><CustomFieldsPage /></RequireSystem>} />
           <Route path="pipelines" element={<RequireSystem permission="settings.manage"><PipelinesPage /></RequireSystem>} />
+          <Route path="warehouses" element={<RequireSystem permission="settings.manage"><WarehousesPage /></RequireSystem>} />
           <Route path="entities" element={<RequireSystem permission="settings.manage"><EntitiesPage /></RequireSystem>} />
           <Route path="users" element={<RequireSystem permission="users.manage"><UsersPage /></RequireSystem>} />
           <Route path="profiles" element={<RequireSystem permission="profiles.manage"><ProfilesPage /></RequireSystem>} />

@@ -7,6 +7,8 @@ export interface Me {
   email: string;
   name: string;
   totpEnabled: boolean;
+  emailVerified?: boolean;
+  tenant?: { id: string; slug: string; name: string; plan: string; trialEndsAt: string | null };
   role: { id: string; name: string; path: string };
   profile: { id: string; name: string };
   systemPermissions: string[];

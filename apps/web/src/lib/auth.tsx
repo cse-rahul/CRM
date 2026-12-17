@@ -8,7 +8,12 @@ type Status = 'loading' | 'anonymous' | 'authenticated';
 interface AuthState {
   status: Status;
   user: Me | null;
-  login: (input: { email: string; password: string; totp?: string }) => Promise<void>;
+  /** Email and password; tenant only when the person picked a workspace after CHOOSE_WORKSPACE. */
+  login: (input: { email: string; password: string; totp?: string; tenant?: string }) => Promise<void>;
+  /** Start a session from an access token the server just issued (sign-up, OAuth workspace choice). */
+  acceptToken: (accessToken: string) => Promise<void>;
+  /** Re-read /auth/me, e.g. after verifying the email. */
+  reload: () => Promise<void>;
   logout: () => Promise<void>;
   /** UI hints only; the server enforces every permission. */
   can: (module: string, action: ModuleAction) => boolean;
@@ -18,9 +23,9 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
-/** Organisation slug for login. One company per deployment today; ?tenant= overrides for testing. */
-function tenantSlug(): string {
-  return new URLSearchParams(window.location.search).get('tenant') ?? import.meta.env.VITE_TENANT ?? 'default';
+/** ?tenant= on the login URL pins the workspace (links from workspace emails). */
+function tenantFromUrl(): string | undefined {
+  return new URLSearchParams(window.location.search).get('tenant') ?? undefined;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -61,8 +66,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadMe, signOutLocally]);
 
   const login = useCallback<AuthState['login']>(async (input) => {
-    const res = await api<{ accessToken: string }>('/auth/login', { method: 'POST', body: { tenant: tenantSlug(), ...input } });
+    const res = await api<{ accessToken: string }>('/auth/login', { method: 'POST', body: { ...(tenantFromUrl() ? { tenant: tenantFromUrl() } : {}), ...input } });
     setAccessToken(res.accessToken);
+    await loadMe();
+  }, [loadMe]);
+
+  const acceptToken = useCallback(async (token: string) => {
+    setAccessToken(token);
     await loadMe();
   }, [loadMe]);
 
@@ -78,11 +88,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     status,
     user,
     login,
+    acceptToken,
+    reload: loadMe,
     logout,
     can: (module, action) => !!user?.modules[module]?.[action],
     hasSystem: (permission) => !!user?.systemPermissions.includes(permission),
     fieldAccess: (module, field) => user?.fieldAccess[module]?.[field] ?? 'WRITE',
-  }), [status, user, login, logout]);
+  }), [status, user, login, acceptToken, loadMe, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MODULE_ICONS } from '@/components/AppShell';
 import { FilterPanel } from '@/components/records/FilterPanel';
 import { KanbanBoard } from '@/components/records/KanbanBoard';
-import { Badge, Button, Checkbox, EmptyState, ErrorAlert, Select, Spinner } from '@/components/ui';
+import { Badge, Button, Checkbox, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select, Spinner } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -106,7 +106,7 @@ export function ModuleListPage() {
   const summary = useModuleByPath(modulePath);
   const meta = useModuleMeta(summary.data?.module);
   if (summary.known && !summary.data) return <NotFoundPage />;
-  if (!meta.data) return meta.error ? <div className="p-6"><ErrorAlert error={meta.error} /></div> : <Spinner className="m-8" />;
+  if (!meta.data) return meta.error ? <div className="p-6"><ErrorAlert error={meta.error} /></div> : <PageSkeleton />;
   return <ListView key={meta.data.module} meta={meta.data} />;
 }
 
@@ -172,44 +172,43 @@ function ListView({ meta }: { meta: ModuleMeta }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b border-slate-200 bg-white px-5 pt-3">
-        <div className="mb-2 flex items-center gap-2">
-          {Icon && <Icon className="size-5 text-brand-600" aria-hidden />}
-          <h1 className="text-lg font-semibold text-slate-900">{meta.plural}</h1>
+      <div className="border-b border-slate-200/80 bg-white px-6 pt-4">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          {Icon && <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-brand-100 text-brand-600 ring-1 ring-brand-200/60"><Icon className="size-[18px]" aria-hidden /></span>}
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-slate-900">{meta.plural}</h1>
+            <p className="text-xs text-slate-500">{list.data?.total !== undefined ? `${total} record${total === 1 ? '' : 's'} in this view` : ' '}</p>
+          </div>
+          {meta.can.create && (
+            <Button className="ml-auto" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button>
+          )}
         </div>
         <nav aria-label="Views" className="-mb-px flex gap-1 overflow-x-auto">
           {viewList.map((v) => (
             <button key={v.id} type="button" onClick={() => update({ view: v.id === 'all' ? null : v.id, page: null })}
-              className={cn('cursor-pointer border-b-2 px-3 py-2 text-sm whitespace-nowrap',
-                v.id === view.id ? 'border-brand-600 font-medium text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900')}>
+              className={cn('-mb-px cursor-pointer border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors',
+                v.id === view.id ? 'border-brand-600 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-800')}>
               {v.label}
             </button>
           ))}
         </nav>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-2">
+      <div className="flex flex-wrap items-center gap-2 px-6 pt-4">
         <Button variant={showFilters ? 'secondary' : 'outline'} size="sm" onClick={() => setShowFilters((s) => !s)} aria-pressed={showFilters}>
           <Filter className="size-4" /> Filter{filter.length ? ` (${filter.length})` : ''}
         </Button>
         {meta.features.kanban && (
-          <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="View mode">
-            <button type="button" aria-pressed={mode === 'list'} title="List view" onClick={() => update({ mode: null })}
-              className={cn('cursor-pointer rounded px-2 py-1', mode === 'list' ? 'bg-brand-50 text-brand-700' : 'text-slate-500')}><List className="size-4" /></button>
-            <button type="button" aria-pressed={mode === 'kanban'} title="Kanban view" onClick={() => update({ mode: 'kanban' })}
-              className={cn('cursor-pointer rounded px-2 py-1', mode === 'kanban' ? 'bg-brand-50 text-brand-700' : 'text-slate-500')}><KanbanSquare className="size-4" /></button>
-          </div>
+          <Segmented label="View mode" value={mode} onChange={(v) => update({ mode: v === 'list' ? null : v })}
+            items={[{ id: 'list', label: <><List className="size-3.5" /> List</>, title: 'List view' }, { id: 'kanban', label: <><KanbanSquare className="size-3.5" /> Board</>, title: 'Kanban view' }]} />
         )}
         {selected.size > 0 && <span className="text-sm text-slate-600">{selected.size} selected</span>}
         <div className="ml-auto flex items-center gap-2">
           {mode === 'list' && <ColumnChooser meta={meta} chosen={columns.chosen} onChange={columns.save} onReset={columns.reset} />}
-          {meta.can.create && (
-            <Button size="sm" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> Create {meta.label}</Button>
-          )}
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-4 p-4">
+      <div className="flex min-h-0 flex-1 gap-4 px-6 pt-3 pb-6">
         {showFilters && (
           <FilterPanel meta={meta} value={filter} userId={user?.id}
             onApply={(c) => update({ filter: c.length ? JSON.stringify(c) : null, page: null })} />
@@ -217,16 +216,16 @@ function ListView({ meta }: { meta: ModuleMeta }) {
         {mode === 'kanban' ? (
           <KanbanBoard meta={meta} conditions={conditions} />
         ) : (
-          <div className="flex min-w-0 flex-1 flex-col rounded-lg border border-slate-200 bg-white">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-card">
             <ErrorAlert error={list.error} className="m-3" />
             <div className="min-h-0 flex-1 overflow-auto">
               {list.isPending ? <div className="p-8 text-center"><Spinner /></div> : !rows.length ? (
-                <EmptyState icon={Icon ? <Icon className="size-8" /> : undefined} title={conditions.length ? `No ${meta.plural.toLowerCase()} match` : `No ${meta.plural.toLowerCase()} yet`}>
+                <EmptyState icon={Icon ? <Icon className="size-6" /> : undefined} action={!conditions.length && meta.can.create ? <Button size="sm" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button> : undefined} title={conditions.length ? `No ${meta.plural.toLowerCase()} match` : `No ${meta.plural.toLowerCase()} yet`}>
                   {conditions.length ? 'Change or clear the filters.' : meta.can.create ? `Create your first ${meta.label.toLowerCase()}.` : null}
                 </EmptyState>
               ) : (
                 <table className={cn('w-full text-sm', list.isFetching && 'opacity-70')}>
-                  <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
+                  <thead className="sticky top-0 z-10 border-b border-slate-200/80 bg-slate-50/95 text-xs text-slate-500 backdrop-blur">
                     <tr>
                       <th scope="col" className="w-10 px-3 py-2.5">
                         <input type="checkbox" aria-label="Select all" className="size-4 accent-brand-600"
@@ -252,15 +251,15 @@ function ListView({ meta }: { meta: ModuleMeta }) {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {rows.map((r) => (
-                      <tr key={r.id} className={cn('hover:bg-slate-50', selected.has(r.id) && 'bg-brand-50/50')}>
+                      <tr key={r.id} className={cn('group transition-colors hover:bg-slate-50/80', selected.has(r.id) && 'bg-brand-50/60 hover:bg-brand-50/80')}>
                         <td className="px-3 py-2">
                           <input type="checkbox" aria-label="Select row" className="size-4 accent-brand-600" checked={selected.has(r.id)}
                             onChange={(e) => setSelected((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />
                         </td>
                         {cols.map((c) => (
-                          <td key={c.key} className="max-w-xs truncate px-3 py-2 text-slate-700">
+                          <td key={c.key} className="max-w-xs truncate px-3 py-2.5 text-slate-700">
                             {c.key === titleKey ? (
-                              <Link to={`/${meta.path}/${r.id}`} className="font-medium text-brand-700 hover:underline">
+                              <Link to={`/${meta.path}/${r.id}`} className="font-medium text-slate-900 hover:text-brand-700">
                                 {String(cell(r, c.key) || recordTitle(meta, r))}
                               </Link>
                             ) : cell(r, c.key)}
@@ -272,7 +271,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
                 </table>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 px-4 py-2 text-sm text-slate-600">
+            <div className="flex flex-wrap items-center gap-3 border-t border-slate-200/80 bg-slate-50/50 px-4 py-2 text-sm text-slate-600">
               <span>Total records <strong className="text-slate-900">{total}</strong></span>
               <div className="ml-auto flex items-center gap-3">
                 <Select aria-label="Records per page" className="h-8 w-auto text-xs" value={pageSize} onChange={(e) => update({ size: e.target.value === '50' ? null : e.target.value, page: null })}>

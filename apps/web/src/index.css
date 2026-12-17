@@ -1,16 +1,59 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
 
 @theme {
-  --font-sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
-  --color-brand-50: oklch(0.97 0.02 265);
-  --color-brand-100: oklch(0.93 0.04 265);
-  --color-brand-500: oklch(0.55 0.2 265);
-  --color-brand-600: oklch(0.49 0.21 265);
-  --color-brand-700: oklch(0.43 0.19 265);
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+
+  /* Brand: a deep indigo-violet. 600 is the action colour; 50–100 tint selected and hover states. */
+  --color-brand-50: oklch(0.97 0.018 275);
+  --color-brand-100: oklch(0.935 0.04 275);
+  --color-brand-200: oklch(0.87 0.08 275);
+  --color-brand-300: oklch(0.78 0.12 275);
+  --color-brand-400: oklch(0.67 0.17 275);
+  --color-brand-500: oklch(0.58 0.21 275);
+  --color-brand-600: oklch(0.51 0.22 275);
+  --color-brand-700: oklch(0.45 0.2 275);
+  --color-brand-800: oklch(0.38 0.16 275);
+  --color-brand-900: oklch(0.3 0.12 275);
+
+  /* Sidebar ink. */
+  --color-ink-950: oklch(0.16 0.03 270);
+  --color-ink-900: oklch(0.2 0.035 270);
+  --color-ink-800: oklch(0.26 0.04 270);
+  --color-ink-700: oklch(0.34 0.04 270);
+
+  /* App canvas behind cards. */
+  --color-canvas: oklch(0.975 0.006 270);
+
+  /* Chart series (dataviz reference palette, slot 1 and its sequential ramp). */
+  --color-chart-1: #257de0;
+  --color-chart-1-soft: #84b9f3;
+
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
+  --shadow-pop: 0 10px 30px -10px rgb(15 23 42 / 0.25), 0 4px 10px -4px rgb(15 23 42 / 0.1);
+
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-slide-up: slide-up 180ms ease-out;
+
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slide-up { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
 
 @layer base {
   html, body, #root { height: 100%; }
-  body { @apply bg-slate-50 text-slate-900 antialiased; }
+  body {
+    @apply bg-canvas text-slate-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
   :focus-visible { @apply outline-2 outline-offset-2 outline-brand-500; }
+  ::selection { @apply bg-brand-100 text-brand-900; }
+  .tabular { font-variant-numeric: tabular-nums; }
+}
+
+@layer utilities {
+  .scrollbar-thin { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
+  .bg-grid {
+    background-image: linear-gradient(rgb(255 255 255 / 0.06) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
 }

@@ -1,47 +1,96 @@
+import { useMutation } from '@tanstack/react-query';
 import {
-  Building2, ChevronsLeft, ChevronsRight, ClipboardList, FileText, Handshake, LogOut, Package, Plus, Receipt, Search,
-  Settings, Target, UserRound, type LucideIcon,
+  Boxes, Building2, ChevronDown, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Package,
+  PanelLeftClose, PanelLeftOpen, Plus, Receipt, Repeat, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
+  Warehouse, X, type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
+import { useToast } from '@/components/Toast';
+import { Avatar, Button, Kbd, Menu, MenuItem } from '@/components/ui';
+import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { APP_NAME } from '@/lib/brand';
 import { useModules } from '@/lib/meta';
 import { cn } from '@/lib/utils';
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {
   LEAD: Target, CONTACT: UserRound, ACCOUNT: Building2, DEAL: Handshake, PRODUCT: Package,
   QUOTE: FileText, SALES_ORDER: ClipboardList, INVOICE: Receipt,
+  SUBSCRIPTION: Repeat, VENDOR: Truck, PURCHASE_ORDER: ShoppingCart, ASSET: ScanBarcode, INVENTORY: Warehouse,
 };
 
-const GROUPS: { label: string; modules: string[] }[] = [
-  { label: 'Sales', modules: ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL'] },
-  { label: 'Inventory & billing', modules: ['PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE'] },
+/** Sidebar sections. `page` entries are app pages that are not record modules. */
+type NavEntry = { module: string } | { page: string; label: string; icon: LucideIcon; to: string; requires?: string };
+const GROUPS: { label: string; items: NavEntry[] }[] = [
+  { label: 'Sales', items: [{ module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' }] },
+  { label: 'Billing', items: [{ module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' }] },
+  { label: 'Licences', items: [{ module: 'SUBSCRIPTION' }] },
+  {
+    label: 'Inventory',
+    items: [
+      { module: 'PRODUCT' },
+      { page: 'inventory', label: 'Stock', icon: Boxes, to: '/inventory', requires: 'INVENTORY' },
+      { module: 'PURCHASE_ORDER' }, { module: 'VENDOR' }, { module: 'ASSET' },
+    ],
+  },
 ];
 
 const SETTINGS_PERMISSIONS = ['settings.manage', 'users.manage', 'profiles.manage'];
 
-function useClickOutside(onOutside: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) onOutside(); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [onOutside]);
-  return ref;
+function navClass(collapsed: boolean) {
+  return ({ isActive }: { isActive: boolean }) => cn(
+    'group relative flex items-center gap-3 rounded-lg px-2.5 py-[7px] text-[13px] font-medium transition-colors',
+    collapsed && 'justify-center px-0',
+    isActive ? 'bg-white/10 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-slate-100',
+  );
 }
 
-function Menu({ button, children, align = 'right' }: { button: (toggle: () => void, open: boolean) => React.ReactNode; children: (close: () => void) => React.ReactNode; align?: 'left' | 'right' }) {
-  const [open, setOpen] = useState(false);
-  const ref = useClickOutside(() => setOpen(false));
+function NavItem({ to, icon: Icon, label, collapsed, end }: { to: string; icon: LucideIcon; label: string; collapsed: boolean; end?: boolean }) {
   return (
-    <div ref={ref} className="relative">
-      {button(() => setOpen((o) => !o), open)}
-      {open && (
-        <div role="menu" className={cn('absolute top-full z-40 mt-1 min-w-52 rounded-md border border-slate-200 bg-white py-1 shadow-lg', align === 'right' ? 'right-0' : 'left-0')}>
-          {children(() => setOpen(false))}
-        </div>
+    <NavLink to={to} end={end} title={collapsed ? label : undefined} className={navClass(collapsed)}>
+      {({ isActive }) => (
+        <>
+          {isActive && <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-brand-400" aria-hidden />}
+          <Icon className={cn('size-[18px] shrink-0', isActive ? 'text-brand-300' : 'text-slate-500 group-hover:text-slate-300')} aria-hidden />
+          {!collapsed && <span className="truncate">{label}</span>}
+        </>
       )}
+    </NavLink>
+  );
+}
+
+function TrialBadge() {
+  const { user } = useAuth();
+  const t = user?.tenant;
+  if (!t || t.plan !== 'TRIAL' || !t.trialEndsAt) return null;
+  const days = Math.max(0, Math.ceil((new Date(t.trialEndsAt).getTime() - Date.now()) / 86_400_000));
+  return (
+    <span className={cn('hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset sm:inline-flex',
+      days <= 3 ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-brand-50 text-brand-700 ring-brand-200/70')}>
+      <Crown className="size-3.5" aria-hidden />
+      {days === 0 ? 'Trial ends today' : `${days} day${days === 1 ? '' : 's'} left in trial`}
+    </span>
+  );
+}
+
+function VerifyBanner() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [hidden, setHidden] = useState(false);
+  const resend = useMutation({
+    mutationFn: () => api('/auth/verify-email/resend', { method: 'POST' }),
+    onSuccess: () => toast(`We sent a new link to ${user?.email}`),
+    onError: (e) => toast(e instanceof Error ? e.message : 'Could not send the email', 'error'),
+  });
+  if (hidden || !user || user.emailVerified !== false || user.actorType !== 'USER') return null;
+  return (
+    <div className="flex items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-900">
+      <MailWarning className="size-4 shrink-0" aria-hidden />
+      <p className="flex-1">Confirm your email address ({user.email}) to keep your account secure.</p>
+      <Button size="xs" variant="outline" loading={resend.isPending} onClick={() => resend.mutate()}>Resend email</Button>
+      <button type="button" aria-label="Dismiss" onClick={() => setHidden(true)} className="cursor-pointer rounded p-1 hover:bg-amber-100"><X className="size-4" /></button>
     </div>
   );
 }
@@ -50,12 +99,12 @@ export function AppShell() {
   const { user, logout, can, hasSystem } = useAuth();
   const modules = useModules();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('crm.sidebar') === 'collapsed');
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
   const byModule = new Map((modules.data ?? []).map((m) => [m.module, m]));
   const showSettings = SETTINGS_PERMISSIONS.some((p) => hasSystem(p));
-  const initials = (user?.name ?? '?').split(/\s+/).map((s) => s[0]).slice(0, 2).join('').toUpperCase();
 
   const toggle = () => {
     setCollapsed((c) => {
@@ -64,114 +113,131 @@ export function AppShell() {
     });
   };
 
+  const creatable = (modules.data ?? []).filter((m) => can(m.module, 'create'));
+
   return (
     <div className="flex h-full">
-      <aside className={cn('flex shrink-0 flex-col bg-[#1f2b4d] py-3 transition-[width]', collapsed ? 'w-16' : 'w-60')}>
-        <div className={cn('mb-4 flex items-center gap-2 px-4', collapsed && 'justify-center px-0')}>
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-500 text-sm font-bold text-white">C</div>
-          {!collapsed && <span className="flex-1 font-semibold text-white">CRM</span>}
-          {!collapsed && (
-            <button type="button" onClick={toggle} aria-label="Collapse sidebar" className="cursor-pointer rounded p-1 text-slate-400 hover:bg-white/10 hover:text-white">
-              <ChevronsLeft className="size-4" />
-            </button>
-          )}
+      <aside className={cn('flex shrink-0 flex-col bg-ink-950 transition-[width] duration-200', collapsed ? 'w-[68px]' : 'w-64')}>
+        <div className={cn('flex h-14 items-center gap-2.5 px-4', collapsed && 'justify-center px-0')}>
+          <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label={`${APP_NAME} home`}>
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 shadow-lg shadow-brand-900/40">
+              <svg viewBox="0 0 24 24" className="size-4.5 text-white" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M4 17 9.5 11.5l3.5 3.5L20 8" /><path d="M15 8h5v5" />
+              </svg>
+            </span>
+            {!collapsed && <span className="truncate font-semibold tracking-tight text-white">{APP_NAME}</span>}
+          </Link>
         </div>
-        <nav aria-label="Modules" className="flex-1 space-y-4 overflow-y-auto px-2">
+
+        {!collapsed && user?.tenant && (
+          <div className="mx-3 mb-2 flex items-center gap-2.5 rounded-lg bg-white/5 px-2.5 py-2 ring-1 ring-white/5">
+            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-ink-700 text-[11px] font-semibold text-slate-200">
+              {user.tenant.name.slice(0, 1).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-medium text-slate-100">{user.tenant.name}</p>
+              <p className="truncate text-[11px] text-slate-500">{user.tenant.plan === 'TRIAL' ? 'Free trial' : user.tenant.plan.toLowerCase()}</p>
+            </div>
+          </div>
+        )}
+
+        <nav aria-label="Main" className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-3 py-2">
+          <div className="space-y-0.5">
+            <NavItem to="/" end icon={LayoutDashboard} label="Dashboard" collapsed={collapsed} />
+          </div>
           {GROUPS.map((g) => {
-            const items = g.modules.map((m) => byModule.get(m)).filter((m): m is NonNullable<typeof m> => !!m);
+            const items = g.items.flatMap((it) => {
+              if ('module' in it) {
+                const m = byModule.get(it.module);
+                return m ? [{ key: m.module, to: `/${m.path}`, label: m.plural, icon: MODULE_ICONS[m.module] ?? FileText }] : [];
+              }
+              return !it.requires || can(it.requires, 'view') ? [{ key: it.page, to: it.to, label: it.label, icon: it.icon }] : [];
+            });
             if (!items.length) return null;
             return (
               <div key={g.label}>
-                {!collapsed && <p className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{g.label}</p>}
+                {collapsed ? <div className="mx-auto mb-2 h-px w-6 bg-white/10" /> : (
+                  <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-slate-500 uppercase">{g.label}</p>
+                )}
                 <div className="space-y-0.5">
-                  {items.map((m) => {
-                    const Icon = MODULE_ICONS[m.module] ?? FileText;
-                    return (
-                      <NavLink
-                        key={m.module}
-                        to={`/${m.path}`}
-                        title={collapsed ? m.plural : undefined}
-                        className={({ isActive }) => cn(
-                          'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
-                          collapsed && 'justify-center px-0',
-                          isActive ? 'bg-white/15 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white',
-                        )}
-                      >
-                        <Icon className="size-4 shrink-0" aria-hidden />
-                        {!collapsed && m.plural}
-                      </NavLink>
-                    );
-                  })}
+                  {items.map((i) => <NavItem key={i.key} to={i.to} icon={i.icon} label={i.label} collapsed={collapsed} />)}
                 </div>
               </div>
             );
           })}
         </nav>
-        {collapsed && (
-          <button type="button" onClick={toggle} aria-label="Expand sidebar" className="mx-auto mt-2 cursor-pointer rounded p-1.5 text-slate-400 hover:bg-white/10 hover:text-white">
-            <ChevronsRight className="size-4" />
+
+        <div className="space-y-0.5 border-t border-white/5 px-3 py-3">
+          {showSettings && <NavItem to="/settings" icon={Settings} label="Settings" collapsed={collapsed} />}
+          <button type="button" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-[7px] text-[13px] font-medium text-slate-500 hover:bg-white/5 hover:text-slate-200', collapsed && 'justify-center px-0')}>
+            {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <><PanelLeftClose className="size-[18px]" /> Collapse</>}
           </button>
-        )}
+        </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col bg-slate-50">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white px-4">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-5 backdrop-blur">
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex h-9 w-full max-w-md cursor-pointer items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 hover:bg-slate-100"
+            className="flex h-9 w-full max-w-md cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 transition-colors hover:border-slate-300 hover:bg-white"
           >
             <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Search records</span>
-            <kbd className="rounded border border-slate-200 bg-white px-1.5 text-[10px]">{isMac ? '⌘' : 'Ctrl'} K</kbd>
+            <span className="flex-1 text-left">Search leads, accounts, invoices…</span>
+            <Kbd>{isMac ? '⌘' : 'Ctrl'} K</Kbd>
           </button>
-          <div className="ml-auto flex items-center gap-1">
-            <Menu
-              button={(t) => (
-                <button type="button" onClick={t} aria-label="Create" className="grid size-9 cursor-pointer place-items-center rounded-md border border-brand-200 text-brand-600 hover:bg-brand-50">
-                  <Plus className="size-4" />
-                </button>
-              )}
-            >
-              {(close) => (modules.data ?? []).filter((m) => can(m.module, 'create')).map((m) => {
-                const Icon = MODULE_ICONS[m.module] ?? FileText;
-                return (
-                  <button key={m.module} type="button" role="menuitem" onClick={() => { close(); navigate(`/${m.path}/new`); }}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
-                    <Icon className="size-4 text-slate-400" aria-hidden /> New {m.label.toLowerCase()}
-                  </button>
-                );
-              })}
-            </Menu>
-            {showSettings && (
-              <Link to="/settings" aria-label="Settings" title="Settings" className="grid size-9 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800">
-                <Settings className="size-5" />
-              </Link>
+          <div className="ml-auto flex items-center gap-2">
+            <TrialBadge />
+            {creatable.length > 0 && (
+              <Menu
+                className="max-h-[70vh] w-60 overflow-y-auto"
+                button={(t, open) => (
+                  <Button size="sm" onClick={t} aria-expanded={open} aria-label="Create">
+                    <Plus className="size-4" /> <span className="hidden sm:inline">Create</span> <ChevronDown className="hidden size-3.5 opacity-70 sm:block" />
+                  </Button>
+                )}
+              >
+                {(close) => (
+                  <>
+                    <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">Create new</p>
+                    {creatable.map((m) => {
+                      const Icon = MODULE_ICONS[m.module] ?? FileText;
+                      return <MenuItem key={m.module} icon={<Icon />} onClick={() => { close(); navigate(`/${m.path}/new`); }}>{m.label}</MenuItem>;
+                    })}
+                  </>
+                )}
+              </Menu>
             )}
             <Menu
-              button={(t) => (
-                <button type="button" onClick={t} aria-label="Account menu" className="ml-1 grid size-9 cursor-pointer place-items-center rounded-full bg-brand-600 text-xs font-semibold text-white">
-                  {initials}
+              button={(t, open) => (
+                <button type="button" onClick={t} aria-label="Account menu" aria-expanded={open} className="ml-1 cursor-pointer rounded-full ring-offset-2 hover:ring-2 hover:ring-brand-200">
+                  <Avatar name={user?.name} size="sm" />
                 </button>
               )}
             >
               {(close) => (
                 <>
-                  <div className="border-b border-slate-100 px-3 py-2">
-                    <p className="truncate text-sm font-medium text-slate-900">{user?.name}</p>
-                    <p className="truncate text-xs text-slate-500">{user?.email}</p>
-                    <p className="truncate text-xs text-slate-500">{user?.profile.name} · {user?.role.name}</p>
+                  <div className="flex items-center gap-3 px-2.5 py-2.5">
+                    <Avatar name={user?.name} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">{user?.name}</p>
+                      <p className="truncate text-xs text-slate-500">{user?.email}</p>
+                    </div>
                   </div>
-                  <button type="button" role="menuitem" onClick={() => { close(); void logout(); }}
-                    className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50">
-                    <LogOut className="size-4 text-slate-400" aria-hidden /> Sign out
-                  </button>
+                  <div className="mx-2.5 mb-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+                    {user?.profile.name} · {user?.role.name}
+                  </div>
+                  <div className="my-1 h-px bg-slate-100" />
+                  {showSettings && <MenuItem icon={<Settings />} onClick={() => { close(); navigate('/settings'); }}>Settings</MenuItem>}
+                  <MenuItem icon={<LogOut />} onClick={() => { close(); void logout(); }}>Sign out</MenuItem>
                 </>
               )}
             </Menu>
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <VerifyBanner />
+        <main key={location.pathname.split('/')[1]} className="min-h-0 flex-1 animate-fade-in overflow-y-auto">
           <Outlet />
         </main>
       </div>

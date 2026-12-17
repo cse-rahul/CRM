@@ -1,18 +1,21 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, FileOutput, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Clock, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
+import { useRecordFeatures } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
 import { useToast } from '@/components/Toast';
-import { Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Spinner } from '@/components/ui';
+import {
+  Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs,
+} from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
 import { formatDateTime, inr, timeAgo } from '@/lib/format';
 import { formatCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
-import type { DocLine, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
+import type { DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 export function RecordDetailPage() {
@@ -28,15 +31,16 @@ export function RecordDetailPage() {
   if (record.error instanceof ApiError && (record.error.status === 404 || record.error.status === 400)) return <NotFoundPage />;
   if (!meta.data || !record.data) {
     const err = meta.error ?? record.error;
-    return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <Spinner className="m-8" />;
+    return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <PageSkeleton />;
   }
-  return <Detail meta={meta.data} row={record.data} />;
+  return <Detail key={record.data.id} meta={meta.data} row={record.data} />;
 }
 
-const ACTION_TONE: Record<string, 'green' | 'brand' | 'red' | 'amber' | 'slate'> = { CREATE: 'green', UPDATE: 'brand', DELETE: 'red', RESTORE: 'amber' };
+const ACTION_LABEL: Record<string, string> = { CREATE: 'created this record', UPDATE: 'updated', DELETE: 'deleted this record', RESTORE: 'restored this record' };
+const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500' };
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '∅' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-function Timeline({ path, id }: { path: string; id: string }) {
+function Timeline({ path, id, labels }: { path: string; id: string; labels: Map<string, string> }) {
   const q = useInfiniteQuery({
     queryKey: ['records', path, id, 'timeline'],
     queryFn: ({ pageParam, signal }) => api<Page<TimelineItem>>(`/${path}/${id}/timeline`, { query: { cursor: pageParam, limit: 25 }, signal }),
@@ -45,31 +49,37 @@ function Timeline({ path, id }: { path: string; id: string }) {
   });
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <Card id="timeline" className="scroll-mt-4">
-      <CardHeader title="Timeline" />
+    <Card id="timeline">
+      <CardHeader title="Activity" icon={<History />} />
       <div className="px-5 py-4">
         {q.isPending ? <Spinner /> : q.error ? <ErrorAlert error={q.error} /> : !items.length ? <p className="text-sm text-slate-500">No history yet.</p> : (
-          <ol className="relative space-y-4 border-l border-slate-200 pl-5">
-            {items.map((it) => (
-              <li key={it.id} className="text-sm">
-                <span className="absolute -left-1.5 mt-1.5 size-3 rounded-full border-2 border-white bg-brand-400" aria-hidden />
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={ACTION_TONE[it.action] ?? 'slate'}>{it.action}</Badge>
-                  <span className="text-slate-700">{it.actor?.name ?? (it.actorType === 'SYSTEM' ? 'System' : it.actorType)}</span>
-                  <time dateTime={it.at} title={formatDateTime(it.at)} className="text-xs text-slate-500">{timeAgo(it.at)}</time>
-                </div>
-                {it.action === 'UPDATE' && it.changes && (
-                  <ul className="mt-1.5 space-y-0.5 text-xs">
-                    {Object.entries(it.changes).slice(0, 12).map(([field, c]) => (
-                      <li key={field}>
-                        <span className="font-medium text-slate-700">{field}</span>{' '}
-                        <span className="text-slate-500 line-through">{show(c.old)}</span>{' → '}<span className="text-slate-900">{show(c.new)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
+          <ol className="space-y-5">
+            {items.map((it, i) => {
+              const who = it.actor?.name ?? (it.actorType === 'SYSTEM' ? 'System' : it.actorType);
+              return (
+                <li key={it.id} className="relative flex gap-3 text-sm">
+                  {i < items.length - 1 && <span className="absolute top-8 bottom-[-14px] left-[13px] w-px bg-slate-200" aria-hidden />}
+                  <span className="relative">
+                    <Avatar name={who} size="sm" />
+                    <span className={cn('absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-white', ACTION_DOT[it.action] ?? 'bg-slate-400')} aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-slate-700"><span className="font-medium text-slate-900">{who}</span> {ACTION_LABEL[it.action] ?? it.action.toLowerCase()}</p>
+                    <time dateTime={it.at} title={formatDateTime(it.at)} className="text-xs text-slate-500">{timeAgo(it.at)}</time>
+                    {it.action === 'UPDATE' && it.changes && (
+                      <ul className="mt-1.5 space-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+                        {Object.entries(it.changes).slice(0, 8).map(([field, c]) => (
+                          <li key={field} className="break-words">
+                            <span className="font-medium text-slate-700">{labels.get(field) ?? field}</span>{' '}
+                            <span className="text-slate-400 line-through">{show(c.old)}</span>{' → '}<span className="text-slate-900">{show(c.new)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ol>
         )}
         {q.hasNextPage && <Button variant="link" size="sm" className="mt-3" loading={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>Show older</Button>}
@@ -78,7 +88,7 @@ function Timeline({ path, id }: { path: string; id: string }) {
   );
 }
 
-/** Zoho-style stage path for deals; clicking a stage moves the deal there (stage gates still apply). */
+/** Stage path for deals; clicking a stage moves the deal there (stage gates still apply). */
 function StagePath({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const pipelines = usePipelines();
   const queryClient = useQueryClient();
@@ -92,7 +102,7 @@ function StagePath({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   if (!pipeline) return null;
   const currentIndex = pipeline.stages.findIndex((s) => s.id === row.stageId);
   return (
-    <ol className="mb-5 flex overflow-x-auto rounded-lg border border-slate-200 bg-white text-xs font-medium" aria-label="Stage">
+    <ol className="flex gap-1 overflow-x-auto" aria-label="Stage">
       {pipeline.stages.map((s, i) => {
         const current = s.id === row.stageId;
         const done = i < currentIndex && pipeline.stages[currentIndex]?.kind !== 'LOST';
@@ -103,9 +113,11 @@ function StagePath({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               disabled={!meta.can.edit || current || move.isPending}
               onClick={() => move.mutate(s.id)}
               aria-current={current ? 'step' : undefined}
-              className={cn('flex h-10 w-full cursor-pointer items-center justify-center gap-1 border-r border-white px-3 whitespace-nowrap disabled:cursor-default',
+              title={`${s.name} · ${s.probability}%`}
+              className={cn('flex h-9 w-full cursor-pointer items-center justify-center gap-1 px-3 text-xs font-medium whitespace-nowrap transition-colors [clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%,10px_50%)] first:[clip-path:polygon(0_0,calc(100%-10px)_0,100%_50%,calc(100%-10px)_100%,0_100%)] disabled:cursor-default',
+                i === 0 && 'rounded-l-lg',
                 current ? (s.kind === 'LOST' ? 'bg-red-500 text-white' : s.kind === 'WON' ? 'bg-emerald-600 text-white' : 'bg-brand-600 text-white')
-                  : done ? 'bg-brand-50 text-brand-800' : 'bg-slate-50 text-slate-600 hover:bg-slate-100')}
+                  : done ? 'bg-brand-100 text-brand-800' : 'bg-slate-100 text-slate-600 hover:bg-slate-200')}
             >
               {done && <Check className="size-3.5" aria-hidden />}{s.name}
             </button>
@@ -117,56 +129,60 @@ function StagePath({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
 }
 
 function LinesTable({ row }: { row: RecordRow }) {
-  const lines = (row.lines as DocLine[] | undefined) ?? [];
+  const lines = (row.lines as (DocLine & { serviceStart?: string | null; serviceEnd?: string | null; termEnd?: string | null; deliveredQty?: string; receivedQty?: string })[] | undefined) ?? [];
   const intra = row.taxMode === 'INTRA';
   const money = (v: unknown) => inr(String(v ?? '0'));
   return (
-    <Card id="lines" className="scroll-mt-4">
-      <CardHeader title="Line items" />
+    <Card>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-xs text-slate-600">
+          <thead className="border-b border-slate-100 bg-slate-50/70 text-xs text-slate-500">
             <tr>
-              <th className="px-4 py-2 text-left font-medium">#</th>
-              <th className="px-4 py-2 text-left font-medium">Item</th>
-              <th className="px-4 py-2 text-left font-medium">HSN/SAC</th>
-              <th className="px-4 py-2 text-right font-medium">Qty</th>
-              <th className="px-4 py-2 text-right font-medium">Price</th>
-              <th className="px-4 py-2 text-right font-medium">Disc</th>
-              <th className="px-4 py-2 text-right font-medium">Taxable</th>
-              <th className="px-4 py-2 text-right font-medium">GST</th>
-              <th className="px-4 py-2 text-right font-medium">Total</th>
+              <th className="px-4 py-2.5 text-left font-medium">#</th>
+              <th className="px-4 py-2.5 text-left font-medium">Item</th>
+              <th className="px-4 py-2.5 text-left font-medium">HSN/SAC</th>
+              <th className="px-4 py-2.5 text-right font-medium">Qty</th>
+              <th className="px-4 py-2.5 text-right font-medium">Price</th>
+              <th className="px-4 py-2.5 text-right font-medium">Disc</th>
+              <th className="px-4 py-2.5 text-right font-medium">Taxable</th>
+              <th className="px-4 py-2.5 text-right font-medium">GST</th>
+              <th className="px-4 py-2.5 text-right font-medium">Total</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {lines.map((l, i) => (
-              <tr key={l.id ?? i}>
-                <td className="px-4 py-2 text-slate-500">{i + 1}</td>
-                <td className="px-4 py-2">
+              <tr key={l.id ?? i} className="align-top">
+                <td className="px-4 py-2.5 text-slate-400">{i + 1}</td>
+                <td className="px-4 py-2.5">
                   <p className="text-slate-900">{l.description}</p>
                   {l.product && <Link to={`/products/${l.product.id}`} className="text-xs text-brand-700 hover:underline">{l.product.name}</Link>}
+                  {l.serviceStart && (
+                    <p className="text-xs text-slate-500">Service {l.serviceStart}{l.serviceEnd ? ` to ${l.serviceEnd}` : ''}{l.termEnd ? ` · term ends ${l.termEnd}` : ''}</p>
+                  )}
+                  {l.deliveredQty !== undefined && Number(l.deliveredQty) > 0 && <Badge tone="green" className="mt-1">Delivered {Number(l.deliveredQty)}</Badge>}
+                  {l.receivedQty !== undefined && Number(l.receivedQty) > 0 && <Badge tone="green" className="mt-1">Received {Number(l.receivedQty)}</Badge>}
                 </td>
-                <td className="px-4 py-2 font-mono text-xs">{l.hsnSac ?? '—'}</td>
-                <td className="px-4 py-2 text-right">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ''}</td>
-                <td className="px-4 py-2 text-right">{money(l.unitPrice)}</td>
-                <td className="px-4 py-2 text-right">{Number(l.discountPercent) ? `${Number(l.discountPercent)}%` : '—'}</td>
-                <td className="px-4 py-2 text-right">{money(l.taxable)}</td>
-                <td className="px-4 py-2 text-right text-xs text-slate-600">
+                <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{l.hsnSac ?? '—'}</td>
+                <td className="px-4 py-2.5 text-right tabular">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ''}</td>
+                <td className="px-4 py-2.5 text-right tabular">{money(l.unitPrice)}</td>
+                <td className="px-4 py-2.5 text-right tabular">{Number(l.discountPercent) ? `${Number(l.discountPercent)}%` : '—'}</td>
+                <td className="px-4 py-2.5 text-right tabular">{money(l.taxable)}</td>
+                <td className="px-4 py-2.5 text-right text-xs text-slate-600 tabular">
                   {Number(l.taxRate)}%<br />{intra ? `${money(l.cgst)} + ${money(l.sgst)}` : money(l.igst)}
                 </td>
-                <td className="px-4 py-2 text-right font-medium">{money(l.total)}</td>
+                <td className="px-4 py-2.5 text-right font-medium tabular">{money(l.total)}</td>
               </tr>
             ))}
-            {!lines.length && <tr><td colSpan={9} className="px-4 py-4 text-sm text-slate-500">No lines yet.</td></tr>}
+            {!lines.length && <tr><td colSpan={9} className="px-4 py-6 text-center text-sm text-slate-500">No lines yet.</td></tr>}
           </tbody>
         </table>
       </div>
-      <dl className="ml-auto w-80 space-y-1 border-t border-slate-200 px-5 py-3 text-sm">
+      <dl className="ml-auto w-full max-w-sm space-y-1.5 border-t border-slate-100 px-5 py-4 text-sm">
         {[
           ['Sub total', row.subTotal], ['Discount', row.discountTotal], ['Taxable value', row.taxableTotal],
           ...(intra ? [['CGST', row.cgstTotal], ['SGST', row.sgstTotal]] : row.taxMode === 'INTER' ? [['IGST', row.igstTotal]] : []),
-        ].map(([l, v]) => <div key={String(l)} className="flex justify-between text-slate-600"><dt>{String(l)}</dt><dd>{money(v)}</dd></div>)}
-        <div className="flex justify-between border-t border-slate-200 pt-1.5 text-base font-semibold text-slate-900"><dt>Grand total</dt><dd>{money(row.grandTotal)}</dd></div>
+        ].map(([l, v]) => <div key={String(l)} className="flex justify-between text-slate-600"><dt>{String(l)}</dt><dd className="tabular">{money(v)}</dd></div>)}
+        <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900"><dt>Grand total</dt><dd className="tabular">{money(row.grandTotal)}</dd></div>
       </dl>
     </Card>
   );
@@ -174,17 +190,28 @@ function LinesTable({ row }: { row: RecordRow }) {
 
 function Item({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className={cn('grid grid-cols-[minmax(8rem,40%)_1fr] gap-3 py-1.5', wide && 'sm:col-span-2 sm:grid-cols-[minmax(8rem,20%)_1fr]')}>
-      <dt className="text-sm text-slate-500">{label}</dt>
-      <dd className="text-sm break-words whitespace-pre-line text-slate-900">{children || <span className="text-slate-400">—</span>}</dd>
+    <div className={cn('border-b border-slate-100 py-2.5', wide && 'sm:col-span-2')}>
+      <dt className="text-xs font-medium text-slate-500">{label}</dt>
+      <dd className="mt-0.5 text-sm break-words whitespace-pre-line text-slate-900">{children || <span className="text-slate-300">—</span>}</dd>
     </div>
   );
 }
+
+/** Up to four headline values shown under the title: money first, then dates and stage. */
+function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
+  const skip = new Set([...meta.titleFields, statusName, 'ownerId', 'accountId']);
+  const score = (f: FieldMeta) => (f.name === 'grandTotal' || f.name === 'amount' ? 0 : f.type === 'currency' ? 1 : f.type === 'date' ? 2 : f.type === 'lookup' ? 3 : 4);
+  return meta.fields.filter((f) => f.list && !skip.has(f.name) && f.type !== 'textarea' && f.type !== 'address')
+    .sort((a, b) => score(a) - score(b)).slice(0, 4);
+}
+
+type TabId = 'overview' | 'lines' | 'related';
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const [tab, setTab] = useState<TabId>('overview');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [converting, setConverting] = useState(false);
   const [issuing, setIssuing] = useState(false);
@@ -194,6 +221,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const actions = new Set(meta.features.actions ?? []);
   const converted = meta.module === 'LEAD' && !!row.convertedAt;
   const issued = meta.module === 'INVOICE' && row.status !== 'Draft';
+  const features = useRecordFeatures(meta, row);
 
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: ['records'] }); };
   const remove = useMutation({
@@ -217,114 +245,158 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const sections = meta.sections.filter((s) => meta.fields.some((f) => f.section === s));
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
-  const subtitle = [
-    lookupText(row.account), lookupText(row.owner) && `Owner: ${lookupText(row.owner)}`, `Modified ${timeAgo(String(row.updatedAt))}`,
-  ].filter(Boolean).join(' · ');
+  const owner = lookupText(row.owner);
+  const account = row.account as { id?: string; name?: string } | null | undefined;
+  const highlights = highlightFields(meta, statusField?.name);
+  const labels = new Map(meta.fields.map((f) => [f.name, f.label]));
+  const link = (path: string, id: string, text: string) => <Link to={`/${path}/${id}`} className="text-brand-700 hover:underline">{text}</Link>;
 
-  const nav = [
-    { href: '#overview', label: 'Overview' },
-    ...(meta.features.lines ? [{ href: '#lines', label: 'Line items' }] : []),
-    ...meta.related.map((r) => ({ href: `#related-${r.module}`, label: r.label })),
-    { href: '#timeline', label: 'Timeline' },
+  const tabs: { id: TabId; label: string; count?: number }[] = [
+    { id: 'overview', label: 'Overview' },
+    ...(meta.features.lines ? [{ id: 'lines' as const, label: 'Line items', count: ((row.lines as unknown[]) ?? []).length }] : []),
+    ...(meta.related.length ? [{ id: 'related' as const, label: 'Related', count: meta.related.length }] : []),
   ];
 
+  const sectionCards = (
+    <>
+      {sections.filter((s) => !(meta.features.lines && s === 'Totals')).map((s) => (
+        <Card key={s}>
+          <CardHeader title={s} />
+          <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
+            {meta.fields.filter((f) => f.section === s).map((f) => {
+              const v = renderValue(f, row, link);
+              return (
+                <Item key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'}>
+                  {f.type === 'url' && row[f.name] ? <a href={String(row[f.name])} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">{String(row[f.name])}</a>
+                    : f.type === 'email' && row[f.name] ? <a href={`mailto:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
+                    : f.type === 'phone' && row[f.name] ? <a href={`tel:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
+                    : STATUS_FIELDS.has(f.name) && v ? <Badge tone={statusTone(v)} dot>{v}</Badge> : v}
+                </Item>
+              );
+            })}
+          </dl>
+        </Card>
+      ))}
+      {!!meta.customFields.length && (
+        <Card>
+          <CardHeader title="Additional information" />
+          <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
+            {meta.customFields.map((c) => <Item key={c.apiName} label={c.label}>{formatCustom(c, row)}</Item>)}
+          </dl>
+        </Card>
+      )}
+    </>
+  );
+
   return (
-    <div className="p-5">
-      <Link to={`/${meta.path}`} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
-        <ArrowLeft className="size-4" aria-hidden /> {meta.plural}
-      </Link>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
-          {Icon && <div className="grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-600"><Icon className="size-5" aria-hidden /></div>}
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-              {statusValue && <Badge tone={statusTone(statusValue)}>{statusValue}</Badge>}
+    <div>
+      <div className="border-b border-slate-200/80 bg-white">
+        <div className="mx-auto max-w-[1400px] px-6 pt-4 pb-5">
+          <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1 text-xs text-slate-500">
+            <Link to={`/${meta.path}`} className="hover:text-slate-800">{meta.plural}</Link>
+            <ChevronRight className="size-3" aria-hidden />
+            <span className="truncate text-slate-700">{title}</span>
+          </nav>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 items-start gap-4">
+              {Icon && (
+                <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-brand-100 text-brand-600 ring-1 ring-brand-200/60">
+                  <Icon className="size-6" aria-hidden />
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
+                  {statusValue && <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge>}
+                  {meta.module === 'SALES_ORDER' && !!row.orderType && row.orderType !== 'New' && <Badge tone="violet">{String(row.orderType)}</Badge>}
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
+                  {account?.id && account.name && meta.module !== 'ACCOUNT' && (
+                    <Link to={`/accounts/${account.id}`} className="hover:text-brand-700">{account.name}</Link>
+                  )}
+                  {owner && <span className="inline-flex items-center gap-1.5"><Avatar name={owner} size="xs" />{owner}</span>}
+                  <span className="inline-flex items-center gap-1"><Clock className="size-3.5" aria-hidden />Updated {timeAgo(String(row.updatedAt))}</span>
+                </div>
+              </div>
             </div>
-            <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              {features.actions}
+              {actions.has('convert') && !converted && meta.can.edit && (
+                <Button onClick={() => setConverting(true)}><Repeat className="size-4" /> Convert</Button>
+              )}
+              {actions.has('convertToSalesOrder') && (
+                <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'SALES_ORDER'} onClick={() => convertDoc.mutate('SALES_ORDER')}>
+                  <FileOutput className="size-4" /> Convert to sales order
+                </Button>
+              )}
+              {actions.has('convertToInvoice') && (
+                <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'INVOICE'} onClick={() => convertDoc.mutate('INVOICE')}>
+                  <FileOutput className="size-4" /> Convert to invoice
+                </Button>
+              )}
+              {actions.has('issue') && !issued && meta.can.edit && (
+                <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> Issue invoice</Button>
+              )}
+              {meta.can.edit && !converted && (
+                <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>
+              )}
+              {meta.can.delete && !issued && (
+                <Menu button={(t) => <Button variant="outline" size="icon" onClick={t} aria-label="More actions"><MoreHorizontal className="size-4" /></Button>}>
+                  {(close) => <MenuItem danger icon={<Trash2 />} onClick={() => { close(); remove.reset(); setConfirmDelete(true); }}>Delete</MenuItem>}
+                </Menu>
+              )}
+            </div>
           </div>
+
+          {highlights.length > 0 && (
+            <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200/80 bg-slate-200/60 md:grid-cols-4">
+              {highlights.map((f) => (
+                <div key={f.name} className="bg-slate-50/60 px-4 py-3">
+                  <dt className="text-xs text-slate-500">{f.label}</dt>
+                  <dd className={cn('mt-0.5 truncate text-sm font-medium text-slate-900', f.type === 'currency' && 'text-base font-semibold tabular')}>
+                    {renderValue(f, row, link) || <span className="font-normal text-slate-300">—</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {meta.module === 'DEAL' && <div className="mt-5"><StagePath meta={meta} row={row} /></div>}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {actions.has('convert') && !converted && meta.can.edit && (
-            <Button onClick={() => setConverting(true)}><Repeat className="size-4" /> Convert</Button>
-          )}
-          {actions.has('convertToSalesOrder') && (
-            <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'SALES_ORDER'} onClick={() => convertDoc.mutate('SALES_ORDER')}>
-              <FileOutput className="size-4" /> Convert to sales order
-            </Button>
-          )}
-          {actions.has('convertToInvoice') && (
-            <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'INVOICE'} onClick={() => convertDoc.mutate('INVOICE')}>
-              <FileOutput className="size-4" /> Convert to invoice
-            </Button>
-          )}
-          {actions.has('issue') && !issued && meta.can.edit && (
-            <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> Issue invoice</Button>
-          )}
-          {meta.can.edit && !converted && (
-            <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>
-          )}
-          {meta.can.delete && !issued && (
-            <Button variant="outline" className="text-red-700" onClick={() => { remove.reset(); setConfirmDelete(true); }}><Trash2 className="size-4" /> Delete</Button>
-          )}
+        <div className="mx-auto max-w-[1400px] px-6">
+          {tabs.length > 1 && <Tabs value={tab} onChange={setTab} items={tabs} className="border-b-0" />}
         </div>
       </div>
 
-      {converted && (
-        <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          Converted {timeAgo(String(row.convertedAt))}:{' '}
-          {!!row.convertedAccountId && <Link className="underline" to={`/accounts/${String(row.convertedAccountId)}`}>account</Link>}
-          {!!row.convertedContactId && <>{' · '}<Link className="underline" to={`/contacts/${String(row.convertedContactId)}`}>contact</Link></>}
-          {!!row.convertedDealId && <>{' · '}<Link className="underline" to={`/deals/${String(row.convertedDealId)}`}>deal</Link></>}
-        </div>
-      )}
-      {meta.module === 'DEAL' && <StagePath meta={meta} row={row} />}
-
-      <div className="grid gap-5 lg:grid-cols-[11rem_1fr]">
-        <nav aria-label="On this page" className="hidden lg:block">
-          <ul className="sticky top-4 space-y-0.5 text-sm">
-            {nav.map((n) => <li key={n.href}><a href={n.href} className="block rounded px-2 py-1.5 text-slate-600 hover:bg-white hover:text-slate-900">{n.label}</a></li>)}
-          </ul>
-        </nav>
+      <div className="mx-auto grid max-w-[1400px] gap-6 p-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-5">
-          <div id="overview" className="scroll-mt-4 space-y-5">
-            {sections.filter((s) => !(meta.features.lines && s === 'Totals')).map((s) => (
-              <Card key={s}>
-                <CardHeader title={s} />
-                <dl className="grid gap-x-8 px-5 py-3 sm:grid-cols-2">
-                  {meta.fields.filter((f) => f.section === s).map((f) => {
-                    const v = renderValue(f, row, (path, id, text) => <Link to={`/${path}/${id}`} className="text-brand-700 hover:underline">{text}</Link>);
-                    return (
-                      <Item key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'}>
-                        {f.type === 'url' && row[f.name] ? <a href={String(row[f.name])} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">{String(row[f.name])}</a>
-                          : f.type === 'email' && row[f.name] ? <a href={`mailto:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
-                          : STATUS_FIELDS.has(f.name) && v ? <Badge tone={statusTone(v)}>{v}</Badge> : v}
-                      </Item>
-                    );
-                  })}
-                </dl>
-              </Card>
-            ))}
-            {!!meta.customFields.length && (
-              <Card>
-                <CardHeader title="Additional information" />
-                <dl className="grid gap-x-8 px-5 py-3 sm:grid-cols-2">
-                  {meta.customFields.map((c) => <Item key={c.apiName} label={c.label}>{formatCustom(c, row)}</Item>)}
-                </dl>
-              </Card>
-            )}
-          </div>
-          {meta.features.lines && <LinesTable row={row} />}
-          {meta.related.map((r) => (
-            <RelatedList key={r.module} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} />
+          {converted && (
+            <Notice tone="green" icon={<Check />} title={`Converted ${timeAgo(String(row.convertedAt))}`}>
+              {!!row.convertedAccountId && <Link className="underline" to={`/accounts/${String(row.convertedAccountId)}`}>Account</Link>}
+              {!!row.convertedContactId && <>{' · '}<Link className="underline" to={`/contacts/${String(row.convertedContactId)}`}>Contact</Link></>}
+              {!!row.convertedDealId && <>{' · '}<Link className="underline" to={`/deals/${String(row.convertedDealId)}`}>Deal</Link></>}
+            </Notice>
+          )}
+          {features.banner}
+          {tab === 'overview' && (
+            <>
+              {features.panels}
+              {sectionCards}
+            </>
+          )}
+          {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
+          {tab === 'related' && meta.related.map((r) => (
+            <RelatedList key={r.module + r.field} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} />
           ))}
-          <Timeline path={meta.path} id={row.id} />
         </div>
+        <aside className="min-w-0 space-y-5">
+          <Timeline path={meta.path} id={row.id} labels={labels} />
+        </aside>
       </div>
 
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
 
-      <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?">
+      <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?"
+        footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} onClick={() => issue.mutate()}>Issue</Button></>}>
         <div className="space-y-4 px-5 py-4">
           <p className="text-sm text-slate-600">
             Issuing gives the invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change;
@@ -332,21 +404,14 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           </p>
           <Field label="Invoice date">{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
           <ErrorAlert error={issue.error} />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button>
-            <Button loading={issue.isPending} onClick={() => issue.mutate()}>Issue</Button>
-          </div>
         </div>
       </Dialog>
 
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Delete ${meta.label.toLowerCase()}?`}>
+      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Delete ${meta.label.toLowerCase()}?`}
+        footer={<><Button variant="outline" onClick={() => setConfirmDelete(false)}>Cancel</Button><Button variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>Delete</Button></>}>
         <div className="space-y-4 px-5 py-4">
           <p className="text-sm text-slate-600"><strong>{title}</strong> will be moved out of lists and search. An administrator can restore it later.</p>
           <ErrorAlert error={remove.error} />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-            <Button variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>Delete</Button>
-          </div>
         </div>
       </Dialog>
     </div>

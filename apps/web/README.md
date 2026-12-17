@@ -30,12 +30,18 @@ lists and actions the API declares, with the caller's field permissions applied.
 
 | Route | What |
 | --- | --- |
-| `/login` | Email + password, then the authenticator code when the account has 2FA |
-| `/:module` (`/leads`, `/contacts`, `/accounts`, `/deals`, `/products`, `/quotes`, `/sales-orders`, `/invoices`) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
+| `/login` | Email + password (no workspace field), Google / Microsoft / Zoho buttons for whichever the API has keys for, workspace picker when an email belongs to several organisations, then the authenticator code when the account has 2FA |
+| `/signup` | Create a workspace on a free trial; `?ticket=` continues a social sign-up without a password |
+| `/forgot-password`, `/reset-password?token=`, `/verify-email?token=` | Links from the account emails |
+| `/auth/callback` | Where a social sign-in returns; the refresh cookie is already set |
+| `/` | Dashboard: KPI tiles, pipeline by stage, invoiced revenue, leads by status, deals closing, renewals due, inventory, setup checklist |
+| `/inventory` | Stock on hand by warehouse, stock ledger, adjustments, licence billing run |
+| `/:module` (leads, contacts, accounts, deals, products, quotes, sales-orders, invoices, subscriptions, vendors, purchase-orders, serial-numbers) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
 | `/:module/new`, `/:module/:id/edit` | Form by section; custom fields; line items with a live GST estimate on documents |
-| `/:module/:id` | Details, stage path (deals), line items and totals, related lists, change history; convert lead, quote → sales order → invoice, issue invoice |
+| `/:module/:id` | Header with key values, stage path (deals), tabs for overview, line items and related lists, activity timeline; convert lead, quote → sales order → invoice, issue invoice; add licences pro-rata, deliver with serial numbers and create a purchase order from a sales order; receive goods on a purchase order; billing schedule and licence history on a subscription; stock and adjustments on a product |
 | `/settings/custom-fields` | Modules and fields: standard fields and custom fields per module |
 | `/settings/pipelines` | Deal stages, probabilities and fields required to enter a stage |
+| `/settings/warehouses` | Warehouses and the default one |
 | `/settings/entities` | Company GSTINs and which users may issue documents from each |
 | `/settings/users`, `/settings/profiles` | Users, roles, profiles and their permissions |
 
@@ -44,6 +50,8 @@ Settings appear only to users with `settings.manage`, `users.manage` or `profile
 same module pages.
 
 Ctrl+K (⌘K) opens global search from anywhere.
+
+The product name comes from `VITE_APP_NAME` (default “Relay CRM”). Design tokens (brand colours, sidebar ink, canvas, chart colour, shadows) are in `src/index.css`; shared components in `src/components/ui`; charts in `src/components/charts.tsx`.
 
 ## Checks
 

@@ -23,7 +23,7 @@ export function RelatedList({
 
   return (
     <Card id={`related-${module}`} className="scroll-mt-4">
-      <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3">
+      <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-3.5">
         <h2 className="text-sm font-semibold text-slate-900">
           {label} <span className="font-normal text-slate-500">{rows.data?.total !== undefined ? `(${rows.data.total})` : ''}</span>
         </h2>
@@ -41,19 +41,19 @@ export function RelatedList({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs text-slate-600">
+            <thead className="bg-slate-50/70 text-xs text-slate-500">
               <tr>
-                <th className="px-4 py-2 text-left font-medium">{meta.data.fields.find((f) => f.name === titleField)?.label ?? 'Name'}</th>
-                {cols.filter((c) => c.name !== titleField).map((c) => <th key={c.name} className="px-4 py-2 text-left font-medium">{c.label}</th>)}
+                <th className="px-5 py-2 text-left font-medium">{meta.data.fields.find((f) => f.name === titleField)?.label ?? 'Name'}</th>
+                {cols.filter((c) => c.name !== titleField).map((c) => <th key={c.name} className="px-5 py-2 text-left font-medium">{c.label}</th>)}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.data.items.map((r) => (
-                <tr key={r.id}>
-                  <td className="px-4 py-2"><Link to={`/${path}/${r.id}`} className="font-medium text-brand-700 hover:underline">{recordTitle(meta.data!, r)}</Link></td>
+                <tr key={r.id} className="hover:bg-slate-50/70">
+                  <td className="px-5 py-2.5"><Link to={`/${path}/${r.id}`} className="font-medium text-slate-900 hover:text-brand-700">{recordTitle(meta.data!, r)}</Link></td>
                   {cols.filter((c) => c.name !== titleField).map((c) => {
                     const v = renderValue(c, r);
-                    return <td key={c.name} className="px-4 py-2 text-slate-700">{STATUS_FIELDS.has(c.name) && v ? <Badge tone={statusTone(v)}>{v}</Badge> : v}</td>;
+                    return <td key={c.name} className="px-5 py-2.5 text-slate-700">{STATUS_FIELDS.has(c.name) && v ? <Badge tone={statusTone(v)}>{v}</Badge> : v}</td>;
                   })}
                 </tr>
               ))}

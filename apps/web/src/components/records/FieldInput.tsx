@@ -2,6 +2,7 @@ import { Checkbox, Input, Select, Textarea } from '@/components/ui';
 import { LookupInput } from '@/components/records/LookupInput';
 import { STATE_OPTIONS } from '@/lib/format';
 import { lookupText } from '@/lib/fields';
+import { useWarehouses } from '@/components/records/features';
 import { useMyEntities, usePipelines } from '@/lib/meta';
 import type { Address, FieldMeta } from '@/lib/types';
 
@@ -66,6 +67,7 @@ export function FieldInput({
   const needsPipelines = field.type === 'lookup' && (field.lookup?.module === 'PIPELINE' || field.lookup?.module === 'PIPELINE_STAGE');
   const pipelines = usePipelines(needsPipelines);
   const entities = useMyEntities(field.type === 'lookup' && field.lookup?.module === 'ISSUING_ENTITY');
+  const warehouses = useWarehouses(field.type === 'lookup' && field.lookup?.module === 'WAREHOUSE');
 
   switch (field.type) {
     case 'textarea':
@@ -133,6 +135,14 @@ export function FieldInput({
           <Select {...control} disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))}>
             <option value="">Choose…</option>
             {(entities.data ?? []).map((en) => <option key={en.id} value={en.id}>{en.code} · {en.gstin} · {en.legalName}</option>)}
+          </Select>
+        );
+      }
+      if (lk.module === 'WAREHOUSE') {
+        return (
+          <Select {...control} disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))}>
+            <option value="">Default warehouse</option>
+            {(warehouses.data ?? []).map((w) => <option key={w.id} value={w.id}>{w.name}{w.code ? ` (${w.code})` : ''}</option>)}
           </Select>
         );
       }

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
 import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
-import { Button, Card, CardHeader, ErrorAlert, Field, Spinner } from '@/components/ui';
+import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton, Spinner } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
 import { recordTitle } from '@/lib/fields';
@@ -84,7 +84,7 @@ export function RecordFormPage() {
   if (record.error instanceof ApiError && record.error.status === 404) return <NotFoundPage />;
   if (!meta.data || (id && !record.data)) {
     const err = meta.error ?? record.error;
-    return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <Spinner className="m-8" />;
+    return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <PageSkeleton />;
   }
   return <RecordForm key={`${meta.data.module}:${id ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} />;
 }
@@ -190,11 +190,11 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
   const errorsFor = (name: string) => Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith(`${name}.`)).map(([k, v]) => [k.slice(name.length + 1), v]));
 
   return (
-    <div className="mx-auto max-w-5xl p-5">
+    <div className="mx-auto max-w-5xl p-6">
       <Link to={isEdit ? `/${meta.path}/${record.id}` : `/${meta.path}`} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" aria-hidden /> {isEdit ? recordTitle(meta, record) : meta.plural}
       </Link>
-      <h1 className="mb-5 text-xl font-semibold text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : `Create ${meta.label}`}</h1>
+      <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : `New ${meta.label.toLowerCase()}`}</h1>
 
       <form onSubmit={submit} noValidate className="space-y-5">
         {sections.map((section) => {
@@ -271,7 +271,7 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
           <p role="alert" className="text-sm text-red-700">Please fix the highlighted fields.</p>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-200 bg-slate-50/95 px-5 py-3 backdrop-blur">
+        <div className="sticky bottom-0 -mx-6 flex justify-end gap-2 border-t border-slate-200/80 bg-white/90 px-6 py-3 backdrop-blur">
           <Button variant="outline" onClick={() => navigate(-1)}>Cancel</Button>
           <Button type="submit" loading={save.isPending}>Save</Button>
         </div>

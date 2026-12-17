@@ -47,3 +47,26 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   Filtering on a hidden field is refused.
 - **Search** reads `SearchDocument`, which per-module triggers keep current. To make a module searchable,
   add a `search_index_generic` trigger in a migration and an entry in `SEARCHABLE` (`core/search`).
+
+## Inventory and licences
+
+- **Stock** moves only through goods receipts (`POST /purchase-orders/:id/receive`), deliveries (`POST /sales-orders/:id/deliver`)
+  and adjustments (`POST /inventory/adjustments`). Each writes an append-only `StockMovement` with the running balance;
+  CHECK constraints keep stock from going negative. Products with `trackSerial` need one serial number per unit,
+  stored as `Asset` rows (`/serial-numbers`).
+- **Licences** (`Subscription`) are created when a sales order with recurring lines is confirmed. Add-ons
+  (`POST /subscriptions/add-on`, preview at `/add-on/preview`) bill pro-rata, actual days, from the start date to
+  the end of the current period at the same price and end on the same date. `POST /subscriptions/:id/bill-next` and
+  `POST /subscriptions/billing-run` create draft invoices; both are safe to repeat.
+- `GET /dashboard` summarises leads, pipeline, quotes, invoices, licences and stock within the caller's scope.
+
+## Sign-up and sign-in
+
+- `POST /auth/signup` creates an organisation on a trial (`TRIAL_DAYS`) with the person as administrator and sends a
+  verification email. `SIGNUP_ENABLED=false` turns it off. `POST /auth/login` needs no workspace: an email in several
+  organisations gets `409 CHOOSE_WORKSPACE`.
+- **Google / Microsoft / Zoho**: set `GOOGLE_CLIENT_ID`/`_SECRET`, `MICROSOFT_CLIENT_ID`/`_SECRET` (`MICROSOFT_TENANT`,
+  default `common`), `ZOHO_CLIENT_ID`/`_SECRET` (`ZOHO_ACCOUNTS_URL`). Register the redirect URI
+  `<WEB_URL>/api/v1/auth/oauth/<google|microsoft|zoho>/callback` with each provider. A provider without keys is hidden.
+- **Email**: with `SMTP_HOST` unset, emails are written to the log. Locally, point it at Mailpit
+  (`SMTP_HOST=localhost`, `SMTP_PORT=1025`, inbox at http://localhost:8025).

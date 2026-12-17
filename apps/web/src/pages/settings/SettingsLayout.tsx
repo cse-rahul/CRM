@@ -1,4 +1,4 @@
-import { Building, GitBranch, KeyRound, SlidersHorizontal, Users } from 'lucide-react';
+import { Building, GitBranch, KeyRound, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,7 @@ export const SETTINGS_NAV = [
     group: 'Setup',
     items: [
       { to: '/settings/entities', label: 'Company GSTINs', icon: Building, permission: 'settings.manage' },
+      { to: '/settings/warehouses', label: 'Warehouses', icon: Warehouse, permission: 'settings.manage' },
       { to: '/settings/users', label: 'Users', icon: Users, permission: 'users.manage' },
       { to: '/settings/profiles', label: 'Profiles and roles', icon: KeyRound, permission: 'profiles.manage' },
     ],
@@ -31,15 +32,15 @@ export function SettingsLayout() {
 
   return (
     <div className="flex h-full">
-      <aside className="w-60 shrink-0 border-r border-slate-200 bg-white px-3 py-4">
-        <h1 className="mb-4 px-3 text-base font-semibold text-slate-900">Settings</h1>
+      <aside className="w-60 shrink-0 border-r border-slate-200/80 bg-white px-3 py-5">
+        <h1 className="mb-5 px-3 text-base font-semibold tracking-tight text-slate-900">Settings</h1>
         <nav aria-label="Settings" className="space-y-5">
           {groups.map((g) => (
             <div key={g.group}>
               <p className="mb-1 px-3 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">{g.group}</p>
               {g.items.map((i) => (
                 <NavLink key={i.to} to={i.to} className={({ isActive }) => cn(
-                  'flex items-center gap-2.5 rounded-md px-3 py-2 text-sm',
+                  'flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors',
                   isActive ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-50',
                 )}>
                   <i.icon className="size-4" aria-hidden /> {i.label}
@@ -49,7 +50,7 @@ export function SettingsLayout() {
           ))}
         </nav>
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto p-6">
+      <div className="min-w-0 flex-1 overflow-y-auto p-6 lg:p-8">
         <Outlet />
       </div>
     </div>
