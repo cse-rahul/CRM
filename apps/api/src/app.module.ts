@@ -27,7 +27,8 @@ import {
 import { DocumentsController, DocumentsService } from './modules/documents/documents.service';
 import { InventoryController, InventoryService } from './modules/inventory/inventory.service';
 import { DashboardController, DashboardService } from './modules/dashboard/dashboard.service';
-import { SubscriptionsController, SubscriptionsService } from './modules/subscriptions/subscriptions.service';
+import { LicencesController, LicencesService } from './modules/licences/licences.service';
+import { OrgController, OrgService } from './modules/org/org.service';
 import {
   DocumentSeriesController, IssuingEntitiesController,
 } from './modules/issuing-entities/issuing-entities.controller';
@@ -48,11 +49,11 @@ export class CoreModule {}
     CustomFieldsAdminController, CustomFieldsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, DocumentsController, SubscriptionsController, InventoryController, DashboardController, PipelinesController, DirectoryController,
+    LeadConversionController, DocumentsController, LicencesController, InventoryController, DashboardController, OrgController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, DocumentsService, LeadConversionService, SubscriptionsService, InventoryService, DashboardService,
+    CrmHooks, DocumentsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.

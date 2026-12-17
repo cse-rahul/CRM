@@ -1,10 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Boxes, CalendarClock, PackageOpen, Plus, Receipt, ScanBarcode, Search, ShoppingCart, SlidersHorizontal, Wallet } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Boxes, PackageOpen, Plus, Receipt, ScanBarcode, Search, ShoppingCart, SlidersHorizontal, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AdjustStockDialog, MOVE_LABEL, useWarehouses } from '@/components/records/features';
-import { useToast } from '@/components/Toast';
-import { Badge, Button, buttonVariants, Card, CardHeader, Checkbox, EmptyState, ErrorAlert, Field, Input, Notice, PageHeader, Select, Spinner, StatCard, Tabs } from '@/components/ui';
+import { Badge, Button, buttonVariants, Card, Checkbox, EmptyState, ErrorAlert, Input, PageHeader, Select, Spinner, StatCard, Tabs } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -23,9 +22,8 @@ interface Movement {
   id: string; kind: string; quantity: string; balance: string; movementDate: string; reason: string | null; serials: string[];
   refType: string | null; refId: string | null; refNumber: string | null; product: { id: string; name: string }; warehouse: { id: string; name: string };
 }
-interface BillingResult { asOf: string; invoiced: number; results: { subscriptionId: string; invoiceId?: string; error?: string }[] }
 
-type Tab = 'stock' | 'ledger' | 'billing';
+type Tab = 'stock' | 'ledger';
 
 function StockTab({ low, setLow }: { low: boolean; setLow: (v: boolean) => void }) {
   const [q, setQ] = useState('');
@@ -155,47 +153,6 @@ function LedgerTab({ productId }: { productId?: string }) {
   );
 }
 
-function BillingTab() {
-  const toast = useToast();
-  const queryClient = useQueryClient();
-  const { can } = useAuth();
-  const [asOf, setAsOf] = useState(new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10));
-  const run = useMutation({
-    mutationFn: () => api<BillingResult>('/subscriptions/billing-run', { method: 'POST', body: { asOf } }),
-    onSuccess: async (r) => {
-      await queryClient.invalidateQueries({ queryKey: ['records'] });
-      await queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      toast(r.invoiced ? `${r.invoiced} draft invoice${r.invoiced === 1 ? '' : 's'} created` : 'Nothing was due');
-    },
-  });
-  return (
-    <Card>
-      <CardHeader title="Licence billing run" icon={<CalendarClock />} description="Creates draft invoices for every active licence whose next period starts on or before the date." />
-      <div className="space-y-4 px-5 py-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field label="Bill periods starting on or before">{(p) => <Input {...p} type="date" className="w-48" value={asOf} onChange={(e) => setAsOf(e.target.value)} />}</Field>
-          <Button loading={run.isPending} disabled={!can('INVOICE', 'create')} onClick={() => run.mutate()}><Receipt className="size-4" /> Run billing</Button>
-        </div>
-        <Notice tone="slate">Running it twice is safe: a period that already has an invoice is skipped. Invoices are created as drafts for you to check and issue.</Notice>
-        <ErrorAlert error={run.error} />
-        {run.data && (
-          <div className="rounded-xl border border-slate-200">
-            <p className="border-b border-slate-100 px-4 py-2.5 text-sm font-medium text-slate-900">{run.data.invoiced} invoice{run.data.invoiced === 1 ? '' : 's'} created up to {formatCalendarDate(run.data.asOf)}</p>
-            <ul className="divide-y divide-slate-100 text-sm">
-              {run.data.results.map((r) => (
-                <li key={r.subscriptionId} className="flex items-center justify-between gap-3 px-4 py-2">
-                  <Link to={`/subscriptions/${r.subscriptionId}`} className="text-slate-700 hover:text-brand-700">Licence</Link>
-                  {r.invoiceId ? <Link to={`/invoices/${r.invoiceId}`} className="text-xs font-medium text-brand-600 hover:underline">Open invoice</Link> : <span className="text-xs text-red-600">{r.error}</span>}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
 export function InventoryPage() {
   const { can } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -212,7 +169,7 @@ export function InventoryPage() {
 
   return (
     <div className="mx-auto max-w-[1400px] p-6">
-      <PageHeader title="Stock" icon={<Boxes />} description="Stock on hand across warehouses, every movement, and licence billing."
+      <PageHeader title="Stock" icon={<Boxes />} description="Stock on hand across warehouses, and every movement."
         actions={(
           <>
             {can('PURCHASE_ORDER', 'create') && <Link to="/purchase-orders/new" className={buttonVariants({ variant: 'outline' })}><ShoppingCart className="size-4" /> New purchase order</Link>}
@@ -226,10 +183,9 @@ export function InventoryPage() {
         <StatCard label="Orders to deliver" value={s ? s.ordersToDeliver : '…'} hint={s ? `${s.serialsInStock} serial numbers in stock` : undefined} icon={<PackageOpen />} tone="violet" to="/sales-orders" />
       </div>
       <Tabs className="mb-5" value={tab} onChange={(t) => set({ tab: t === 'stock' ? null : t, product: null })}
-        items={[{ id: 'stock', label: 'Stock on hand' }, { id: 'ledger', label: 'Stock ledger' }, ...(can('SUBSCRIPTION', 'view') ? [{ id: 'billing' as const, label: 'Licence billing' }] : [])]} />
+        items={[{ id: 'stock', label: 'Stock on hand' }, { id: 'ledger', label: 'Stock ledger' }]} />
       {tab === 'stock' && <StockTab low={low} setLow={(v) => set({ low: v ? '1' : null })} />}
       {tab === 'ledger' && <LedgerTab productId={params.get('product') ?? undefined} />}
-      {tab === 'billing' && <BillingTab />}
       <p className="mt-6 flex items-center gap-1.5 text-xs text-slate-500"><ScanBarcode className="size-3.5" aria-hidden />Serial numbers live under <Link to="/serial-numbers" className="font-medium text-brand-600 hover:underline">Serial numbers</Link>.</p>
     </div>
   );

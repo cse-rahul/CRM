@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
 import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
-import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton, Spinner } from '@/components/ui';
+import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
 import { recordTitle } from '@/lib/fields';

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowRight, Boxes, CalendarClock, FileClock, History, PackageCheck, Plus, Receipt, Repeat, ShoppingCart, SlidersHorizontal, Truck,
+  Boxes, FileClock, PackageCheck, Plus, Repeat, ShoppingCart, SlidersHorizontal, Truck,
 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -33,14 +33,17 @@ interface Receipt {
   id: string; number: string; receivedDate?: string; deliveryDate?: string; notes: string | null; warehouse: { id: string; name: string };
   lines: { id: string; quantity: string; serials: string[]; product: { id: string; name: string } | null }[];
 }
-interface Subscription {
-  id: string; name: string; status: string; quantity: string; unitPrice: string; billingFrequency: string; termStart: string; termEnd: string;
-  currentPeriodStart: string; currentPeriodEnd: string; nextBillingDate: string | null; product?: { id: string; name: string } | null;
+interface LicenceAddOn { lineId: string; quantity: string; serviceStart: string | null; serviceEnd: string | null; amount: string; order: { id: string; number: string | null; status: string } }
+interface LicencePosition {
+  lineId: string; description: string; unit: string | null; product: { id: string; name: string; billingFrequency: string | null } | null;
+  billingFrequency: string | null; quantity: string; added: string; pending: string; current: string; unitPrice: string;
+  serviceStart: string | null; serviceEnd: string | null; termEnd: string | null; addOns: LicenceAddOn[];
 }
+interface OrderLicences { order: { id: string; number: string | null; status: string; accountId: string }; lines: LicencePosition[] }
 interface PreviewItem {
-  subscriptionId: string; name: string; product: string; currentQuantity: string; addQuantity: string; newQuantity: string; unitPrice: string;
+  lineId: string; description: string; product: string; currentQuantity: string; addQuantity: string; newQuantity: string; unitPrice: string;
   billingFrequency: string; termEnd: string; periodStart: string; periodEnd: string; serviceStart: string; days: number; periodDays: number;
-  factor: string; amount: string; laterPeriods: number;
+  factor: string; amount: string;
 }
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -89,33 +92,45 @@ function useRefresh() {
 
 // ───────────── Licence add-on (pro-rata, co-terminous) ─────────────
 
-export function AddLicencesDialog({ open, onClose, subscriptions, salesOrderId }: {
-  open: boolean; onClose: () => void; subscriptions: Subscription[]; salesOrderId?: string;
+const lineName = (l: LicencePosition) => l.product?.name ?? l.description;
+
+export function useOrderLicences(orderId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['feature', 'order-licences', orderId],
+    queryFn: ({ signal }) => api<OrderLicences>(`/sales-orders/${orderId}/licences`, { signal }),
+    enabled,
+  });
+}
+
+/** Add licences to lines of a confirmed order: a new add-on order, same price, same end date, billed pro-rata. */
+export function AddLicencesDialog({ open, onClose, orderId, positions }: {
+  open: boolean; onClose: () => void; orderId: string; positions: LicencePosition[];
 }) {
   const navigate = useNavigate();
   const toast = useToast();
   const refresh = useRefresh();
-  const active = subscriptions.filter((s) => s.status === 'Active');
-  const [effectiveDate, setEffectiveDate] = useState(todayIst());
-  const [quantities, setQuantities] = useState<Record<string, string>>(() => (active.length === 1 ? { [active[0]!.id]: '1' } : {}));
+  const today = todayIst();
+  const live = positions.filter((p) => !p.termEnd || p.termEnd >= today);
+  const [effectiveDate, setEffectiveDate] = useState(today);
+  const [quantities, setQuantities] = useState<Record<string, string>>(() => (live.length === 1 ? { [live[0]!.lineId]: '1' } : {}));
   const [customerPo, setCustomerPo] = useState('');
   const [confirm, setConfirm] = useState(true);
-  const items = Object.entries(quantities).filter(([, q]) => Number(q) > 0).map(([subscriptionId, quantity]) => ({ subscriptionId, quantity }));
-  const key = JSON.stringify({ items, effectiveDate });
+  const items = Object.entries(quantities).filter(([, q]) => Number(q) > 0).map(([lineId, quantity]) => ({ lineId, quantity }));
+  const key = JSON.stringify({ orderId, items, effectiveDate });
   const preview = useQuery({
     queryKey: ['feature', 'add-on-preview', key],
-    queryFn: ({ signal }) => api<{ effectiveDate: string; items: PreviewItem[] }>('/subscriptions/add-on/preview', { method: 'POST', body: { items, effectiveDate }, signal }),
+    queryFn: ({ signal }) => api<{ effectiveDate: string; items: PreviewItem[] }>(`/sales-orders/${orderId}/add-on/preview`, { method: 'POST', body: { items, effectiveDate }, signal }),
     enabled: open && items.length > 0 && /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate),
     retry: false,
   });
   const create = useMutation({
-    mutationFn: () => api<RecordRow>('/subscriptions/add-on', {
+    mutationFn: () => api<RecordRow>(`/sales-orders/${orderId}/add-on`, {
       method: 'POST',
-      body: { items, effectiveDate, ...(salesOrderId ? { salesOrderId } : {}), ...(customerPo ? { customerPoNumber: customerPo } : {}), confirm },
+      body: { items, effectiveDate, ...(customerPo ? { customerPoNumber: customerPo } : {}), confirm },
     }),
     onSuccess: async (order) => {
       await refresh();
-      toast(confirm ? 'Add-on order confirmed and licences added' : 'Draft add-on order created');
+      toast(confirm ? 'Add-on order confirmed' : 'Draft add-on order created');
       onClose();
       navigate(`/sales-orders/${order.id}`);
     },
@@ -124,7 +139,7 @@ export function AddLicencesDialog({ open, onClose, subscriptions, salesOrderId }
 
   return (
     <Dialog open={open} onClose={onClose} className="max-w-3xl" title="Add licences"
-      description="Same price, same end date. The add-on is billed pro-rata from the start date to the end of the current billing period; later periods bill the new total."
+      description="Creates an add-on sales order at the same price, ending on the same date. The new licences are billed pro-rata from the start date to the end of the current billing period."
       footer={(
         <>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -135,7 +150,7 @@ export function AddLicencesDialog({ open, onClose, subscriptions, salesOrderId }
       )}
     >
       <div className="space-y-5 px-5 py-4">
-        {!active.length ? <Notice tone="amber">No active licences to add to.</Notice> : (
+        {!live.length ? <Notice tone="amber">This order has no recurring lines that are still running.</Notice> : (
           <>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label="Start date" hint="Licences are added from this day">{(p) => <Input {...p} type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />}</Field>
@@ -146,26 +161,29 @@ export function AddLicencesDialog({ open, onClose, subscriptions, salesOrderId }
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-xs text-slate-500">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">Licence</th>
+                    <th className="px-3 py-2 text-left font-medium">Product</th>
                     <th className="px-3 py-2 text-right font-medium">Current</th>
                     <th className="px-3 py-2 text-right font-medium">Add</th>
                     <th className="px-3 py-2 text-left font-medium">Ends</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {active.map((s) => (
-                    <tr key={s.id}>
+                  {live.map((s) => (
+                    <tr key={s.lineId}>
                       <td className="px-3 py-2">
-                        <p className="font-medium text-slate-900">{s.name}</p>
-                        <p className="text-xs text-slate-500">{inr(s.unitPrice)} · {s.billingFrequency}</p>
+                        <p className="font-medium text-slate-900">{lineName(s)}</p>
+                        <p className="text-xs text-slate-500">{inr(s.unitPrice)} · {s.billingFrequency ?? 'One-time'}</p>
                       </td>
-                      <td className="px-3 py-2 text-right tabular">{qty(s.quantity)}</td>
+                      <td className="px-3 py-2 text-right tabular">
+                        {qty(s.current)}
+                        {qty(s.pending) > 0 && <span className="block text-[11px] text-amber-700">+{qty(s.pending)} in draft</span>}
+                      </td>
                       <td className="px-3 py-2 text-right">
-                        <Input aria-label={`Licences to add to ${s.name}`} inputMode="decimal" className="ml-auto h-8 w-24 text-right"
-                          value={quantities[s.id] ?? ''} placeholder="0"
-                          onChange={(e) => setQuantities((q) => ({ ...q, [s.id]: e.target.value.replace(/[^\d.]/g, '') }))} />
+                        <Input aria-label={`Licences to add to ${lineName(s)}`} inputMode="decimal" className="ml-auto h-8 w-24 text-right"
+                          value={quantities[s.lineId] ?? ''} placeholder="0"
+                          onChange={(e) => setQuantities((q) => ({ ...q, [s.lineId]: e.target.value.replace(/[^\d.]/g, '') }))} />
                       </td>
-                      <td className="px-3 py-2 text-slate-600">{formatCalendarDate(s.termEnd)}</td>
+                      <td className="px-3 py-2 text-slate-600">{s.termEnd ? formatCalendarDate(s.termEnd) : '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -178,13 +196,13 @@ export function AddLicencesDialog({ open, onClose, subscriptions, salesOrderId }
                 <p className="mb-3 text-xs font-semibold tracking-wide text-brand-700 uppercase">Pro-rata preview</p>
                 <ul className="space-y-3">
                   {preview.data.items.map((i) => (
-                    <li key={i.subscriptionId} className="flex flex-wrap items-start justify-between gap-3 text-sm">
+                    <li key={i.lineId} className="flex flex-wrap items-start justify-between gap-3 text-sm">
                       <div>
-                        <p className="font-medium text-slate-900">{i.name}: {qty(i.currentQuantity)} → {qty(i.newQuantity)}</p>
+                        <p className="font-medium text-slate-900">{i.product}: {qty(i.currentQuantity)} → {qty(i.newQuantity)}</p>
                         <p className="text-xs text-slate-600">
                           {qty(i.addQuantity)} × {inr(i.unitPrice)} × {i.days}/{i.periodDays} days ({formatCalendarDate(i.serviceStart)} to {formatCalendarDate(i.periodEnd)})
                         </p>
-                        {i.laterPeriods > 0 && <p className="text-xs text-slate-500">Then {i.laterPeriods} more period{i.laterPeriods === 1 ? '' : 's'} at the new total, ending {formatCalendarDate(i.termEnd)}</p>}
+                        {i.periodEnd < i.termEnd && <p className="text-xs text-slate-500">Later periods bill the new total, until {formatCalendarDate(i.termEnd)}</p>}
                       </div>
                       <p className="font-semibold text-slate-900 tabular">{inr(i.amount)}</p>
                     </li>
@@ -450,65 +468,42 @@ function DocumentsPanel({ title, icon, items, dateKey, empty }: { title: string;
   );
 }
 
-function ScheduleRow({ p }: { p: { start: string; end: string; state: string; invoice: { id: string; number: string | null; status: string } | null } }) {
+function OrderLicencesPanel({ data, isRoot }: { data: OrderLicences; isRoot: boolean }) {
   return (
-    <tr className={cn(p.state === 'Current' && 'bg-brand-50/50')}>
-      <td className="px-5 py-2 text-slate-700">{formatCalendarDate(p.start)} – {formatCalendarDate(p.end)}</td>
-      <td className="px-3 py-2"><Badge tone={p.state === 'Billed' ? 'green' : p.state === 'Current' ? 'brand' : 'slate'}>{p.state}</Badge></td>
-      <td className="px-5 py-2 text-right">
-        {p.invoice ? <Link to={`/invoices/${p.invoice.id}`} className="font-mono text-xs text-brand-700 hover:underline">{p.invoice.number ?? 'Draft invoice'}</Link> : <span className="text-xs text-slate-400">—</span>}
-      </td>
-    </tr>
+    <Card>
+      <CardHeader title="Licences" icon={<Repeat />}
+        description={isRoot ? 'Recurring lines on this order and the licences added since' : `From order ${data.order.number ?? ''}`}
+        actions={!isRoot ? <Link to={`/sales-orders/${data.order.id}`} className="text-xs font-medium text-brand-600 hover:underline">Original order</Link> : undefined} />
+      <ul className="divide-y divide-slate-100">
+        {data.lines.map((l) => (
+          <li key={l.lineId} className="px-5 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-sm font-medium text-slate-900">{lineName(l)}</p>
+              <p className="text-sm text-slate-900 tabular"><span className="font-semibold">{qty(l.current)}</span> <span className="text-xs text-slate-500">{l.unit ?? 'licences'}</span></p>
+            </div>
+            <p className="text-xs text-slate-500">
+              {qty(l.quantity)} ordered{qty(l.added) > 0 && ` + ${qty(l.added)} added`}{qty(l.pending) > 0 && ` · ${qty(l.pending)} in draft`}
+              {' · '}{inr(l.unitPrice)} {l.billingFrequency?.toLowerCase() ?? ''}{l.termEnd && ` · ends ${formatCalendarDate(l.termEnd)}`}
+            </p>
+            {!!l.addOns.length && (
+              <ul className="mt-2 space-y-1 border-l-2 border-brand-100 pl-3">
+                {l.addOns.map((a) => (
+                  <li key={a.lineId} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-slate-700">+{qty(a.quantity)} from {a.serviceStart ? formatCalendarDate(a.serviceStart) : '—'}</span>
+                    <Link to={`/sales-orders/${a.order.id}`} className="font-mono text-brand-700 hover:underline">{a.order.number ?? 'Draft order'}</Link>
+                    <Badge tone={a.order.status === 'Draft' ? 'amber' : 'green'}>{a.order.status}</Badge>
+                    <span className="ml-auto text-slate-500 tabular">{inr(a.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
-function SubscriptionPanels({ row }: { row: RecordRow }) {
-  const schedule = (row.schedule as Parameters<typeof ScheduleRow>[0]['p'][] | undefined) ?? [];
-  const changes = (row.changes as {
-    id: string; kind: string; effectiveDate: string; qtyBefore: string; qtyChange: string; qtyAfter: string; amount: string | null;
-    salesOrder: { id: string; number: string | null; orderType: string; status: string } | null;
-  }[] | undefined) ?? [];
-  const [all, setAll] = useState(false);
-  const billed = schedule.filter((p) => p.state === 'Billed').length;
-  const shown = all ? schedule : schedule.slice(Math.max(0, billed - 1), Math.max(0, billed - 1) + 6);
-  return (
-    <>
-      <Card>
-        <CardHeader title="Licence history" icon={<History />} description="Every change to the number of licences" />
-        {!changes.length ? <p className="px-5 py-6 text-sm text-slate-500">No changes yet.</p> : (
-          <ol className="relative space-y-4 px-5 py-4">
-            {changes.map((c) => (
-              <li key={c.id} className="flex gap-3">
-                <span className={cn('mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold', c.kind === 'NEW' ? 'bg-emerald-100 text-emerald-700' : 'bg-brand-100 text-brand-700')}>
-                  {c.kind === 'NEW' ? 'N' : '+'}
-                </span>
-                <div className="min-w-0 flex-1 text-sm">
-                  <p className="text-slate-900">
-                    {c.kind === 'NEW' ? `Started with ${qty(c.qtyAfter)}` : `Added ${qty(c.qtyChange)}: ${qty(c.qtyBefore)} → ${qty(c.qtyAfter)}`}
-                    <span className="ml-2 text-xs text-slate-500">from {formatCalendarDate(c.effectiveDate)}</span>
-                  </p>
-                  {c.salesOrder && (
-                    <Link to={`/sales-orders/${c.salesOrder.id}`} className="text-xs text-brand-700 hover:underline">
-                      {c.salesOrder.orderType} order {c.salesOrder.number ?? ''}
-                    </Link>
-                  )}
-                  {c.amount && Number(c.amount) > 0 && <span className="ml-2 text-xs text-slate-500">pro-rata {inr(c.amount)}</span>}
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </Card>
-      <Card>
-        <CardHeader title="Billing schedule" icon={<CalendarClock />} description={`${billed} of ${schedule.length} periods billed`}
-          actions={schedule.length > 6 ? <Button variant="ghost" size="xs" onClick={() => setAll((a) => !a)}>{all ? 'Show fewer' : 'Show all'}</Button> : undefined} />
-        <table className="w-full text-sm">
-          <tbody className="divide-y divide-slate-100">{shown.map((p) => <ScheduleRow key={p.start} p={p} />)}</tbody>
-        </table>
-      </Card>
-    </>
-  );
-}
 
 function ProductStockPanel({ row }: { row: RecordRow }) {
   const stock = useQuery({ queryKey: ['inventory', 'stock', row.id], queryFn: ({ signal }) => api<StockRow[]>('/inventory/stock', { query: { productId: row.id }, signal }) });
@@ -561,11 +556,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
   const m = meta.module;
   const lines = (row.lines as DocLineRow[] | undefined) ?? [];
 
-  const orderSubs = useQuery({
-    queryKey: ['feature', 'order-subscriptions', row.id],
-    queryFn: ({ signal }) => api<Subscription[]>(`/sales-orders/${row.id}/subscriptions`, { signal }),
-    enabled: m === 'SALES_ORDER',
-  });
+  const licences = useOrderLicences(row.id, m === 'SALES_ORDER' && row.status !== 'Cancelled');
   const receipts = useQuery({
     queryKey: ['feature', 'receipts', row.id],
     queryFn: ({ signal }) => api<Receipt[]>(`/purchase-orders/${row.id}/receipts`, { signal }),
@@ -581,11 +572,6 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     onSuccess: async (po) => { await refresh(); toast('Draft purchase order created'); navigate(`/purchase-orders/${po.id}`); },
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not create the purchase order', 'error'),
   });
-  const billNext = useMutation({
-    mutationFn: () => api<RecordRow>(`/subscriptions/${row.id}/bill-next`, { method: 'POST' }),
-    onSuccess: async (inv) => { await refresh(); toast('Invoice for the next period created'); navigate(`/invoices/${inv.id}`); },
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not bill the period', 'error'),
-  });
 
   const close = () => setDialog(null);
   const btns: ReactNode[] = [];
@@ -594,8 +580,10 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
 
   if (m === 'SALES_ORDER') {
     const confirmed = row.status === 'Confirmed' || row.status === 'Delivered';
-    const subs = orderSubs.data ?? [];
-    if (actionSet.has('addLicences') && confirmed && subs.some((s) => s.status === 'Active') && can('SALES_ORDER', 'create')) {
+    const lic = licences.data;
+    const isRoot = !lic || lic.order.id === row.id;
+    const rootConfirmed = lic ? ['Confirmed', 'Delivered'].includes(lic.order.status) : confirmed;
+    if (actionSet.has('addLicences') && rootConfirmed && lic?.lines.length && can('SALES_ORDER', 'create')) {
       btns.push(<Button key="lic" onClick={() => setDialog('licences')}><Repeat className="size-4" /> Add licences</Button>);
     }
     const undelivered = lines.some((l) => l.productId && !l.isService && qty(l.quantity) > qty(l.deliveredQty));
@@ -613,29 +601,9 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
         </Notice>
       );
     }
-    if (subs.length) {
-      panels.push(
-        <Card key="subs">
-          <CardHeader title="Licences from this order" icon={<Repeat />} description={`${subs.length} subscription${subs.length === 1 ? '' : 's'}`} />
-          <ul className="divide-y divide-slate-100">
-            {subs.map((s) => (
-              <li key={s.id}>
-                <Link to={`/subscriptions/${s.id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-slate-900">{s.name}</p>
-                    <p className="text-xs text-slate-500">{qty(s.quantity)} × {inr(s.unitPrice)} · {s.billingFrequency} · ends {formatCalendarDate(s.termEnd)}</p>
-                  </div>
-                  <Badge tone={s.status === 'Active' ? 'green' : 'slate'}>{s.status}</Badge>
-                  <ArrowRight className="size-4 text-slate-300" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Card>,
-      );
-    }
+    if (lic?.lines.length) panels.push(<OrderLicencesPanel key="lic" data={lic} isRoot={isRoot} />);
     if (deliveries.data?.length) panels.push(<DocumentsPanel key="dc" title="Deliveries" icon={<Truck />} items={deliveries.data} dateKey="deliveryDate" empty="" />);
-    if (dialog === 'licences') panels.push(<AddLicencesDialog key="d-lic" open onClose={close} subscriptions={subs} salesOrderId={row.id} />);
+    if (dialog === 'licences') panels.push(<AddLicencesDialog key="d-lic" open onClose={close} orderId={lic?.order.id ?? row.id} positions={lic?.lines ?? []} />);
     if (dialog === 'deliver') panels.push(<DeliverDialog key="d-del" open onClose={close} row={row} />);
   }
 
@@ -646,17 +614,6 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     }
     panels.push(<DocumentsPanel key="grn" title="Goods receipts" icon={<PackageCheck />} items={receipts.data} dateKey="receivedDate" empty="Nothing received yet." />);
     if (dialog === 'receive') panels.push(<ReceiveDialog key="d-rcv" open onClose={close} row={row} />);
-  }
-
-  if (m === 'SUBSCRIPTION') {
-    if (row.status === 'Active' && actionSet.has('addLicences') && can('SALES_ORDER', 'create')) {
-      btns.push(<Button key="lic" onClick={() => setDialog('licences')}><Repeat className="size-4" /> Add licences</Button>);
-    }
-    if (row.status === 'Active' && actionSet.has('billNext') && row.nextBillingDate && can('INVOICE', 'create')) {
-      btns.push(<Button key="bill" variant="outline" loading={billNext.isPending} onClick={() => billNext.mutate()}><Receipt className="size-4" /> Bill next period</Button>);
-    }
-    panels.push(<SubscriptionPanels key="sub" row={row} />);
-    if (dialog === 'licences') panels.push(<AddLicencesDialog key="d-lic" open onClose={close} subscriptions={[row as unknown as Subscription]} />);
   }
 
   if (m === 'PRODUCT' && row.trackInventory) {

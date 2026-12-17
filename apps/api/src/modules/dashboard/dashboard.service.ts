@@ -4,6 +4,7 @@ import { AccessService } from '../../core/access/access.service';
 import type { ModuleName } from '../../core/access/catalog';
 import { DatabaseService } from '../../core/database/database.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { LicencesService } from '../licences/licences.service';
 import { todayIst } from '../documents/documents.service';
 
 const OWNED = { ownerField: 'ownerId', ownerRelation: 'owner', territoryField: 'territoryId' };
@@ -25,6 +26,7 @@ export class DashboardService {
     private readonly db: DatabaseService,
     private readonly access: AccessService,
     private readonly inventory: InventoryService,
+    private readonly licences: LicencesService,
   ) {}
 
   private async scope(module: ModuleName) {
@@ -36,8 +38,8 @@ export class DashboardService {
     const today = todayIst();
     const { from, to } = monthBounds(today);
     const in90 = new Date(Date.parse(today) + 90 * 86400_000);
-    const [leadW, dealW, quoteW, invW, subW] = await Promise.all(
-      (['LEAD', 'DEAL', 'QUOTE', 'INVOICE', 'SUBSCRIPTION'] as const).map((m) => this.scope(m)),
+    const [leadW, dealW, quoteW, invW, orderW] = await Promise.all(
+      (['LEAD', 'DEAL', 'QUOTE', 'INVOICE', 'SALES_ORDER'] as const).map((m) => this.scope(m)),
     );
     const canInventory = await this.access.can('INVENTORY', 'view');
 
@@ -108,25 +110,10 @@ export class DashboardService {
         };
       }
 
-      if (subW) {
-        const active = { ...subW, status: 'Active' };
-        const renewals = await tx.subscription.findMany({
-          where: { ...active, termEnd: { lte: in90 } },
-          select: {
-            id: true, name: true, termEnd: true, quantity: true, unitPrice: true, autoRenew: true,
-            account: { select: { id: true, name: true } }, product: { select: { id: true, name: true } },
-          },
-          orderBy: { termEnd: 'asc' }, take: 8,
-        });
-        r.subscriptions = {
-          active: await tx.subscription.count({ where: active }),
-          billingDue: await tx.subscription.count({ where: { ...active, nextBillingDate: { lte: new Date(Date.parse(today)) } } }),
-          renewalsDue90: await tx.subscription.count({ where: { ...active, termEnd: { lte: in90 } } }),
-          renewals: renewals.map((s) => ({
-            ...s, termEnd: s.termEnd.toISOString().slice(0, 10), quantity: Number(s.quantity), unitPrice: money(s.unitPrice),
-            daysLeft: Math.round((s.termEnd.getTime() - Date.parse(today)) / 86400_000),
-          })),
-        };
+      if (orderW) {
+        const { deletedAt: _d, ...scope } = orderW;
+        const r90 = await this.licences.renewals(tx, scope, in90);
+        r.licences = { renewalsDue90: r90.count, renewals: r90.items };
       }
 
       const [entities, products, users, accounts] = await Promise.all([

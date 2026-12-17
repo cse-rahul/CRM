@@ -17,8 +17,8 @@ import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import type { LineInput } from '../defs';
-import { SubscriptionsService } from '../subscriptions/subscriptions.service';
-import { billLine, frequencyMonths, termEndFor, type ProrataBreakdown } from '../subscriptions/schedule';
+import { LicencesService, LineProblem } from '../licences/licences.service';
+import { billLine, frequencyMonths, termEndFor, type ProrataBreakdown } from '../licences/schedule';
 
 export type DocModule = 'QUOTE' | 'SALES_ORDER' | 'INVOICE' | 'PURCHASE_ORDER';
 type Row = Record<string, unknown>;
@@ -84,7 +84,7 @@ export class DocumentsService implements OnModuleInit {
     private readonly access: AccessService,
     private readonly records: RecordsService,
     private readonly numbering: NumberingService,
-    private readonly subscriptions: SubscriptionsService,
+    private readonly licences: LicencesService,
   ) {}
 
   onModuleInit(): void {
@@ -93,10 +93,6 @@ export class DocumentsService implements OnModuleInit {
         beforeWrite: (ctx) => this.prepare(m, ctx),
         afterWrite: async (ctx) => {
           await this.writeLines(m, ctx.tx, ctx.id, this.computed.get(ctx.input));
-          if (m === 'SALES_ORDER') {
-            const status = 'status' in ctx.data ? ctx.data.status : ctx.existing?.status;
-            if (status === 'Confirmed' && ctx.existing?.status !== 'Confirmed') await this.subscriptions.applyOrder(ctx.tx, ctx.id);
-          }
         },
         detail: async (tx, row) => ({ lines: await this.lines(m, tx, row.id as string) }),
         beforeDelete: async (tx, row) => {
@@ -124,13 +120,10 @@ export class DocumentsService implements OnModuleInit {
       orderBy: { sortOrder: 'asc' },
       include: {
         product: { select: { id: true, name: true, trackInventory: true, trackSerial: true, billingType: true } },
-        ...(m === 'PURCHASE_ORDER' ? {} : { subscription: { select: { id: true, name: true, termEnd: true } } }),
       },
     });
     return rows.map((r) => {
       const { tenantId: _t, [DOCS[m].parentKey]: _p, ...rest } = serialize(LINE_FIELDS, r);
-      const sub = rest.subscription as { termEnd?: unknown } | null | undefined;
-      if (sub?.termEnd) sub.termEnd = ymd(sub.termEnd);
       return rest;
     });
   }
@@ -221,7 +214,7 @@ export class DocumentsService implements OnModuleInit {
         isService: r.isService as boolean, quantity: String(r.quantity), unit: r.unit as string | null, unitPrice: String(r.unitPrice),
         discountPercent: String(r.discountPercent), taxRate: String(r.taxRate),
         ...(m === 'PURCHASE_ORDER' ? {} : {
-          subscriptionId: r.subscriptionId as string | null, serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
+          ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
         }),
       }));
     } else {
@@ -280,16 +273,16 @@ export class DocumentsService implements OnModuleInit {
       if (await tx.delivery.count({ where: { salesOrderId: id } })) {
         throw AppError.conflict('LINES_LOCKED', 'Goods were delivered against this order, so its lines cannot change');
       }
-      if (await tx.subscriptionChange.count({ where: { salesOrderId: id } })) {
-        throw AppError.conflict('LINES_LOCKED', 'This order has started or added licences, so its lines cannot change');
+      if (await tx.salesOrderLine.count({ where: { parentLine: { salesOrderId: id }, salesOrder: { deletedAt: null, status: { not: 'Cancelled' } } } })) {
+        throw AppError.conflict('LINES_LOCKED', 'Licences were added to this order, so its lines cannot change');
       }
     }
   }
 
   /**
    * Pre-discount amount per line. One-time lines: quantity × price. New licences: one full billing period,
-   * term defaulted from the product. Lines on an existing licence (add-ons, period invoices): the licence's
-   * price, pro rata from the service start to the end of that billing period.
+   * term defaulted from the product. Add-on lines (parentLineId): the original line's price, pro rata from the
+   * add-on date to the end of that line's billing period, ending on the same date.
    */
   private async priceLines(m: DocModule, tx: Tx, lines: LineInput[], date: string, accountId: string | null) {
     const productIds = [...new Set(lines.map((l) => l.productId).filter((p): p is string => !!p))];
@@ -299,24 +292,19 @@ export class DocumentsService implements OnModuleInit {
     for (const [i, l] of lines.entries()) {
       const plain = () => round(new Decimal(l.quantity).times(l.unitPrice), 2);
       if (m === 'PURCHASE_ORDER') {
-        if (l.subscriptionId || l.serviceStart || l.termEnd) throw lineError(i, 'subscriptionId', 'Purchase order lines cannot bill licences');
+        if (l.parentLineId || l.serviceStart || l.termEnd) throw lineError(i, 'serviceStart', 'Purchase order lines cannot bill licences');
         out.push({ ...l, gross: plain() });
         continue;
       }
-      if (l.subscriptionId) {
-        const sub = await tx.subscription.findFirst({ where: { id: l.subscriptionId, deletedAt: null } });
-        if (!sub || !(await this.records.isVisible('SUBSCRIPTION', sub.id))) throw lineError(i, 'subscriptionId', 'Unknown subscription');
-        if (sub.accountId !== accountId) throw lineError(i, 'subscriptionId', 'This subscription belongs to another account');
-        if (!l.id && sub.status !== 'Active') throw AppError.unprocessable('SUBSCRIPTION_NOT_ACTIVE', `${sub.name} is ${sub.status.toLowerCase()}`);
-        const schedule = { termStart: ymd(sub.termStart)!, termEnd: ymd(sub.termEnd)!, billingFrequency: sub.billingFrequency };
-        const start = l.serviceStart ?? date;
-        const unitPrice = sub.unitPrice.toFixed(2);
-        const b = billLine(schedule, start, unitPrice, l.quantity);
-        if (!b) throw lineError(i, 'serviceStart', `The service date must fall within the licence term (${schedule.termStart} to ${schedule.termEnd})`);
-        out.push({
-          ...l, productId: sub.productId, unitPrice, taxRate: sub.taxRate.toFixed(2), hsnSac: l.hsnSac ?? sub.hsnSac,
-          serviceStart: start, serviceEnd: b.periodEnd, termEnd: null, prorata: b, gross: new Decimal(b.amount),
-        });
+      if (l.parentLineId) {
+        if (m === 'QUOTE') throw lineError(i, 'parentLineId', 'Add licences on a sales order, not a quote');
+        try {
+          const p = await this.licences.priceAddOn(tx, { parentLineId: l.parentLineId, quantity: l.quantity, serviceStart: l.serviceStart, isNew: !l.id }, date, accountId);
+          out.push({ ...l, ...p });
+        } catch (e) {
+          if (e instanceof LineProblem) throw lineError(i, e.field, e.message);
+          throw e;
+        }
         continue;
       }
       const product = l.productId ? products.get(l.productId) : undefined;
@@ -352,7 +340,7 @@ export class DocumentsService implements OnModuleInit {
       };
       if (m !== 'PURCHASE_ORDER') {
         Object.assign(data, {
-          subscriptionId: l.subscriptionId ?? null, serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
+          ...(m === 'QUOTE' ? {} : { parentLineId: l.parentLineId ?? null }), serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
           termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         });
       }
@@ -377,7 +365,7 @@ export class DocumentsService implements OnModuleInit {
     const lines = (src.lines as Row[]).map((l) => ({
       productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
       quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
-      subscriptionId: l.subscriptionId ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
+      ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const body: Row = {

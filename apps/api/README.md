@@ -54,11 +54,40 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   and adjustments (`POST /inventory/adjustments`). Each writes an append-only `StockMovement` with the running balance;
   CHECK constraints keep stock from going negative. Products with `trackSerial` need one serial number per unit,
   stored as `Asset` rows (`/serial-numbers`).
-- **Licences** (`Subscription`) are created when a sales order with recurring lines is confirmed. Add-ons
-  (`POST /subscriptions/add-on`, preview at `/add-on/preview`) bill pro-rata, actual days, from the start date to
-  the end of the current period at the same price and end on the same date. `POST /subscriptions/:id/bill-next` and
-  `POST /subscriptions/billing-run` create draft invoices; both are safe to repeat.
-- `GET /dashboard` summarises leads, pipeline, quotes, invoices, licences and stock within the caller's scope.
+- **Licences sold to customers** are ordinary products with `billingType: Recurring`, sold through lead → deal →
+  quote → sales order → invoice. A recurring line carries `serviceStart`, `serviceEnd` (end of its first billing
+  period) and `termEnd`. There is no separate subscription record: `GET /sales-orders/:id/licences` lists each
+  recurring line with the licences added since.
+- **Add-ons** (`POST /sales-orders/:id/add-on`, preview at `/add-on/preview`, items `{ lineId, quantity }`) create a
+  new sales order of type `Add-on` whose lines point at the original line (`parentLineId`). They are priced at the
+  same unit price, end on the same `termEnd`, and are billed pro-rata on actual days from the start date to the end
+  of the current billing period. The original order must be confirmed; once add-ons exist its lines are locked.
+  Converting the add-on order to an invoice keeps the pro-rata amount.
+- `GET /dashboard` summarises leads, pipeline, quotes, invoices, stock and customer licence renewals due in 90
+  days, within the caller's scope.
+
+## Organisation subscription and users
+
+Each organisation (tenant) has its own Nimit360 plan: `plan` (TRIAL, STARTER, GROWTH, ENTERPRISE), `seats`
+(licences bought), `subscriptionStartsAt`/`subscriptionEndsAt` and `trialEndsAt`. Active and invited users each take
+a licence; deactivated users do not. All routes need `users.manage`:
+
+- `GET /admin/subscription`: plan, status (Trial, Active, Expired, Suspended), dates, days left, licences total/used/available.
+- `GET /admin/users`, `POST /admin/users` (invite: emails a link to choose a password; 409 `NO_FREE_LICENCE` when all
+  are taken), `PATCH /admin/users/:id`, `POST /admin/users/:id/resend-invite`.
+- `GET /admin/users/:id/ownership`, then `POST /admin/users/:id/deactivate` with optional `transferTo` to hand the
+  user's records to a colleague. Sessions and API keys are revoked; the licence is freed.
+- `POST /admin/users/:id/activate` takes a free licence again.
+
+Plans and licence counts are not bought inside the CRM. The platform operator sets them with:
+
+```sh
+pnpm --filter @crm/api tenant:plan -- --tenant acme --plan GROWTH --seats 25 --starts 2027-01-01 --ends 2027-12-31
+pnpm --filter @crm/api tenant:plan -- --tenant acme --trial-ends 2027-01-31   # extend a trial
+pnpm --filter @crm/api tenant:plan -- --tenant acme                           # show the current plan
+```
+
+It needs `MIGRATION_DATABASE_URL`.
 
 ## Sign-up and sign-in
 

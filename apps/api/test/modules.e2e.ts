@@ -29,7 +29,7 @@ const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(pa
 describe('metadata', () => {
   it('lists the modules a user can open, in sidebar order', async () => {
     const r = await get(admin, '/meta/modules').expect(200);
-    expect(r.body.map((m: { module: string }) => m.module)).toEqual(['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'SUBSCRIPTION', 'VENDOR', 'PURCHASE_ORDER', 'ASSET']);
+    expect(r.body.map((m: { module: string }) => m.module)).toEqual(['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET']);
   });
 
   it('describes fields, leaving out the ones the profile hides', async () => {
@@ -38,7 +38,7 @@ describe('metadata', () => {
     const names = (b: { fields: { name: string }[] }) => b.fields.map((f) => f.name);
     expect(names(adminMeta.body)).toContain('creditLimit');
     expect(names(execMeta.body)).not.toContain('creditLimit');
-    expect(adminMeta.body.related.map((r: { module: string }) => r.module)).toEqual(['CONTACT', 'DEAL', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'SUBSCRIPTION', 'ASSET']);
+    expect(adminMeta.body.related.map((r: { module: string }) => r.module)).toEqual(['CONTACT', 'DEAL', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'ASSET']);
     expect(adminMeta.body.fields.find((f: { name: string }) => f.name === 'ownerId')).toMatchObject({ type: 'lookup', lookup: { module: 'USER' } });
   });
 });

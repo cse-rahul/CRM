@@ -1,7 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import {
   Boxes, Building2, ChevronDown, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Package,
-  PanelLeftClose, PanelLeftOpen, Plus, Receipt, Repeat, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
+  PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   Warehouse, X, type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 export const MODULE_ICONS: Record<string, LucideIcon> = {
   LEAD: Target, CONTACT: UserRound, ACCOUNT: Building2, DEAL: Handshake, PRODUCT: Package,
   QUOTE: FileText, SALES_ORDER: ClipboardList, INVOICE: Receipt,
-  SUBSCRIPTION: Repeat, VENDOR: Truck, PURCHASE_ORDER: ShoppingCart, ASSET: ScanBarcode, INVENTORY: Warehouse,
+  VENDOR: Truck, PURCHASE_ORDER: ShoppingCart, ASSET: ScanBarcode, INVENTORY: Warehouse,
 };
 
 /** Sidebar sections. `page` entries are app pages that are not record modules. */
@@ -26,7 +26,6 @@ type NavEntry = { module: string } | { page: string; label: string; icon: Lucide
 const GROUPS: { label: string; items: NavEntry[] }[] = [
   { label: 'Sales', items: [{ module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' }] },
   { label: 'Billing', items: [{ module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' }] },
-  { label: 'Licences', items: [{ module: 'SUBSCRIPTION' }] },
   {
     label: 'Inventory',
     items: [
@@ -61,18 +60,25 @@ function NavItem({ to, icon: Icon, label, collapsed, end }: { to: string; icon: 
   );
 }
 
+/** Trial days left, or a paid plan close to its renewal date; links admins to the subscription page. */
 function TrialBadge() {
-  const { user } = useAuth();
+  const { user, hasSystem } = useAuth();
   const t = user?.tenant;
-  if (!t || t.plan !== 'TRIAL' || !t.trialEndsAt) return null;
-  const days = Math.max(0, Math.ceil((new Date(t.trialEndsAt).getTime() - Date.now()) / 86_400_000));
-  return (
-    <span className={cn('hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset sm:inline-flex',
-      days <= 3 ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-brand-50 text-brand-700 ring-brand-200/70')}>
-      <Crown className="size-3.5" aria-hidden />
-      {days === 0 ? 'Trial ends today' : `${days} day${days === 1 ? '' : 's'} left in trial`}
-    </span>
-  );
+  if (!t) return null;
+  const trial = t.plan === 'TRIAL';
+  const end = trial ? t.trialEndsAt : t.subscriptionEndsAt;
+  if (!end) return null;
+  const days = Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / 86_400_000));
+  if (!trial && days > 15) return null;
+  const text = trial
+    ? (days === 0 ? 'Trial ends today' : `${days} day${days === 1 ? '' : 's'} left in trial`)
+    : (days === 0 ? 'Subscription ends today' : `Renews in ${days} day${days === 1 ? '' : 's'}`);
+  const cls = cn('hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset sm:inline-flex',
+    days <= 3 ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-brand-50 text-brand-700 ring-brand-200/70');
+  const body = <><Crown className="size-3.5" aria-hidden />{text}</>;
+  return hasSystem('users.manage')
+    ? <Link to="/settings/subscription" className={cn(cls, 'hover:brightness-95')}>{body}</Link>
+    : <span className={cls}>{body}</span>;
 }
 
 function VerifyBanner() {

@@ -35,15 +35,17 @@ lists and actions the API declares, with the caller's field permissions applied.
 | `/forgot-password`, `/reset-password?token=`, `/verify-email?token=` | Links from the account emails |
 | `/auth/callback` | Where a social sign-in returns; the refresh cookie is already set |
 | `/` | Dashboard: KPI tiles, pipeline by stage, invoiced revenue, leads by status, deals closing, renewals due, inventory, setup checklist |
-| `/inventory` | Stock on hand by warehouse, stock ledger, adjustments, licence billing run |
-| `/:module` (leads, contacts, accounts, deals, products, quotes, sales-orders, invoices, subscriptions, vendors, purchase-orders, serial-numbers) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
+| `/inventory` | Stock on hand by warehouse, stock ledger, adjustments |
+| `/:module` (leads, contacts, accounts, deals, products, quotes, sales-orders, invoices, vendors, purchase-orders, serial-numbers) | List: views (All, My, …), filter panel, column chooser, sort, page size; deals also as a kanban board |
 | `/:module/new`, `/:module/:id/edit` | Form by section; custom fields; line items with a live GST estimate on documents |
-| `/:module/:id` | Header with key values, stage path (deals), tabs for overview, line items and related lists, activity timeline; convert lead, quote → sales order → invoice, issue invoice; add licences pro-rata, deliver with serial numbers and create a purchase order from a sales order; receive goods on a purchase order; billing schedule and licence history on a subscription; stock and adjustments on a product |
+| `/:module/:id` | Header with key values, stage path (deals), tabs for overview, line items and related lists, activity timeline; convert lead, quote → sales order → invoice, issue invoice; add licences pro-rata on a confirmed order (an add-on order at the same price and end date), see the licences on an order, deliver with serial numbers and create a purchase order from a sales order; receive goods on a purchase order; stock and adjustments on a product |
+| `/settings/subscription` | The organisation's own Nimit360 plan (trial or paid), start and renewal dates, licences bought, used and available |
 | `/settings/custom-fields` | Modules and fields: standard fields and custom fields per module |
 | `/settings/pipelines` | Deal stages, probabilities and fields required to enter a stage |
 | `/settings/warehouses` | Warehouses and the default one |
 | `/settings/entities` | Company GSTINs and which users may issue documents from each |
-| `/settings/users`, `/settings/profiles` | Users, roles, profiles and their permissions |
+| `/settings/users` | Invite users (each takes a licence), change role and profile, resend invitations, deactivate a leaver and hand their records to a colleague (frees the licence), reactivate |
+| `/settings/profiles` | Roles, profiles and their permissions |
 
 The list's filter, sort, view, page and mode are kept in the URL, so a filtered list can be bookmarked or shared.
 Settings appear only to users with `settings.manage`, `users.manage` or `profiles.manage`; everyone else sees the

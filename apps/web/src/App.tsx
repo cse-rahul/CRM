@@ -19,6 +19,7 @@ import { CustomFieldsPage } from '@/pages/settings/CustomFieldsPage';
 import { EntitiesPage } from '@/pages/settings/EntitiesPage';
 import { PipelinesPage } from '@/pages/settings/PipelinesPage';
 import { SettingsLayout } from '@/pages/settings/SettingsLayout';
+import { SubscriptionPage } from '@/pages/settings/SubscriptionPage';
 import { ProfilesPage, UsersPage } from '@/pages/settings/UsersPage';
 import { ToastProvider } from '@/components/Toast';
 
@@ -61,6 +62,7 @@ export function AppRoutes() {
         <Route index element={<DashboardPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/settings" element={<SettingsLayout />}>
+          <Route path="subscription" element={<RequireSystem permission="users.manage"><SubscriptionPage /></RequireSystem>} />
           <Route path="custom-fields" element={<RequireSystem permission="settings.manage"><CustomFieldsPage /></RequireSystem>} />
           <Route path="pipelines" element={<RequireSystem permission="settings.manage"><PipelinesPage /></RequireSystem>} />
           <Route path="warehouses" element={<RequireSystem permission="settings.manage"><WarehousesPage /></RequireSystem>} />

@@ -29,13 +29,13 @@ beforeAll(async () => {
 afterAll(async () => { await w.close(); });
 
 describe('modules', () => {
-  it('adds subscriptions, vendors, purchase orders and serial numbers to the sidebar', async () => {
+  it('adds vendors, purchase orders and serial numbers to the sidebar', async () => {
     const r = await get(admin, '/meta/modules').expect(200);
     expect(r.body.map((m: { module: string }) => m.module)).toEqual([
-      'LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'SUBSCRIPTION', 'VENDOR', 'PURCHASE_ORDER', 'ASSET',
+      'LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET',
     ]);
     const execMods = (await get(exec, '/meta/modules').expect(200)).body.map((m: { module: string }) => m.module);
-    expect(execMods).toContain('SUBSCRIPTION');
+    expect(execMods).toContain('ASSET');
     expect(execMods).not.toContain('PURCHASE_ORDER');
   });
 
@@ -179,7 +179,7 @@ describe('purchasing and stock', () => {
 describe('licences', () => {
   let annual: string;
   let order: { id: string; lines: { id: string }[] };
-  let subId: string;
+  let lineId: string;
 
   beforeAll(async () => {
     annual = (await post(admin, '/products', {
@@ -188,7 +188,7 @@ describe('licences', () => {
     }).expect(201)).body.id;
   });
 
-  it('starts a subscription per recurring line when the order is confirmed', async () => {
+  it('sells licences as an order line with a service period and end date', async () => {
     const r = await post(exec, '/sales-orders', {
       subject: 'M365 for Pune', entityId, accountId: (await post(exec, '/accounts', { name: 'Exec Co', billingStateCode: '27' }).expect(201)).body.id,
       orderDate: '2026-03-26',
@@ -196,59 +196,67 @@ describe('licences', () => {
     }).expect(201);
     expect(r.body.lines[0]).toMatchObject({ serviceStart: '2026-03-26', serviceEnd: '2027-03-25', termEnd: '2027-03-25', taxable: '120000.00' });
     order = r.body;
+    lineId = order.lines[0]!.id;
+    // Not before the order is confirmed.
+    const early = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }] }).expect(422);
+    expect(early.body.code).toBe('ORDER_NOT_CONFIRMED');
     await patch(exec, `/sales-orders/${order.id}`, { status: 'Confirmed' }).expect(200);
-    const subs = (await get(exec, `/sales-orders/${order.id}/subscriptions`).expect(200)).body;
-    expect(subs).toHaveLength(1);
-    expect(subs[0]).toMatchObject({
-      quantity: '10.000', unitPrice: '12000.00', billingFrequency: 'Yearly', termStart: '2026-03-26', termEnd: '2027-03-25',
-      nextBillingDate: null, owner: { id: exec.id }, salesOrder: { id: order.id },
-    });
-    subId = subs[0].id;
-    expect((await patch(exec, `/sales-orders/${order.id}`, { lines: [] }).expect(409)).body.code).toBe('LINES_LOCKED');
+    const pos = (await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body;
+    expect(pos.lines).toHaveLength(1);
+    expect(pos.lines[0]).toMatchObject({ lineId, quantity: '10.000', added: '0.000', current: '10.000', unitPrice: '12000.00', termEnd: '2027-03-25', billingFrequency: 'Yearly' });
   });
 
   it('previews 5 more licences, 100 of 365 days, at the same price (design pack acceptance test)', async () => {
-    const r = await post(exec, '/subscriptions/add-on/preview', { effectiveDate: '2026-12-16', items: [{ subscriptionId: subId, quantity: '5' }] }).expect(200);
+    const r = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }] }).expect(200);
     expect(r.body.items[0]).toMatchObject({
       currentQuantity: '10.000', newQuantity: '15.000', unitPrice: '12000.00', periodStart: '2026-03-26', periodEnd: '2027-03-25',
-      days: 100, periodDays: 365, amount: '16438.36', laterPeriods: 0,
+      days: 100, periodDays: 365, amount: '16438.36', termEnd: '2027-03-25',
     });
-    const out = await post(exec, '/subscriptions/add-on/preview', { effectiveDate: '2027-04-01', items: [{ subscriptionId: subId, quantity: '5' }] }).expect(422);
-    expect(out.body.code).toBe('SERVICE_OUTSIDE_TERM');
+    const out = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2027-04-01', items: [{ lineId, quantity: '5' }] }).expect(400);
+    expect(out.body.code).toBe('VALIDATION_FAILED');
   });
 
-  it('creates a co-terminus add-on order and adds the licences when confirmed', async () => {
-    const r = await post(exec, '/subscriptions/add-on', {
-      effectiveDate: '2026-12-16', salesOrderId: order.id, items: [{ subscriptionId: subId, quantity: '5' }], confirm: true,
-    }).expect(201);
+  it('creates a co-terminous add-on order from the same sales order and invoices it pro rata', async () => {
+    const r = await post(exec, `/sales-orders/${order.id}/add-on`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }], confirm: true }).expect(201);
     expect(r.body).toMatchObject({
       orderType: 'Add-on', parentOrder: { id: order.id }, status: 'Confirmed', taxMode: 'INTRA',
       taxableTotal: '16438.36', cgstTotal: '1479.45', sgstTotal: '1479.45', grandTotal: '19397.26',
     });
     expect(r.body.lines[0]).toMatchObject({
-      subscriptionId: subId, unitPrice: '12000.00', quantity: '5.000', serviceStart: '2026-12-16', serviceEnd: '2027-03-25',
+      parentLineId: lineId, unitPrice: '12000.00', quantity: '5.000', serviceStart: '2026-12-16', serviceEnd: '2027-03-25', termEnd: '2027-03-25',
       prorata: { days: 100, periodDays: 365, amount: '16438.36' },
     });
-    const sub = (await get(exec, `/subscriptions/${subId}`).expect(200)).body;
-    expect(sub.quantity).toBe('15.000');
-    expect(sub.changes.map((c: { kind: string; qtyAfter: string }) => `${c.kind} ${c.qtyAfter}`)).toEqual(['NEW 10.000', 'ADD 15.000']);
-    expect(sub.schedule).toHaveLength(1);
+    const pos = (await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body.lines[0];
+    expect(pos).toMatchObject({ added: '5.000', current: '15.000' });
+    expect(pos.addOns[0]).toMatchObject({ quantity: '5.000', amount: '16438.36', order: { id: r.body.id, status: 'Confirmed' } });
+    // The same view from the add-on order shows the original licence.
+    expect((await get(exec, `/sales-orders/${r.body.id}/licences`).expect(200)).body.order.id).toBe(order.id);
+    // The original lines are locked now.
+    expect((await patch(exec, `/sales-orders/${order.id}`, { lines: [] }).expect(409)).body.code).toBe('LINES_LOCKED');
 
-    // Confirming again does not add twice; the invoice keeps the pro-rata amount.
-    await patch(exec, `/sales-orders/${r.body.id}`, { status: 'Draft' }).expect(200);
-    await patch(exec, `/sales-orders/${r.body.id}`, { status: 'Confirmed' }).expect(200);
-    expect((await get(exec, `/subscriptions/${subId}`).expect(200)).body.quantity).toBe('15.000');
     const inv = await post(admin, `/sales-orders/${r.body.id}/convert`, { to: 'INVOICE' }).expect(201);
     expect(inv.body).toMatchObject({ taxableTotal: '16438.36', grandTotal: '19397.26' });
+    expect(inv.body.lines[0]).toMatchObject({ parentLineId: lineId, serviceStart: '2026-12-16', serviceEnd: '2027-03-25' });
+
+    // A draft add-on counts as pending, not as licences.
+    await post(exec, `/sales-orders/${order.id}/add-on`, { effectiveDate: '2027-01-10', items: [{ lineId, quantity: '2' }] }).expect(201);
+    expect((await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body.lines[0]).toMatchObject({ current: '15.000', pending: '2.000' });
   });
 
-  it('keeps price and terms fixed after the start', async () => {
-    const r = await patch(admin, `/subscriptions/${subId}`, { quantity: '20' }).expect(409);
-    expect(r.body).toMatchObject({ code: 'SUBSCRIPTION_TERMS_FIXED', details: { fields: ['quantity'] } });
-    await patch(admin, `/subscriptions/${subId}`, { notes: 'Renewal due in March' }).expect(200);
+  it('refuses add-on lines on quotes and for another account', async () => {
+    const q = await post(admin, '/quotes', {
+      subject: 'x', entityId, accountId, quoteDate: '2026-12-16',
+      lines: [{ parentLineId: lineId, description: 'more', quantity: '1', unitPrice: '1', taxRate: '18' }],
+    }).expect(400);
+    expect(q.body.details[0].path).toBe('lines.0.parentLineId');
+    const so = await post(admin, '/sales-orders', {
+      subject: 'x', entityId, accountId, orderDate: '2026-12-16',
+      lines: [{ parentLineId: lineId, description: 'more', quantity: '1', unitPrice: '1', taxRate: '18' }],
+    }).expect(400);
+    expect(so.body.details[0].message).toMatch(/another account/);
   });
 
-  it('bills monthly licences per period and pro-rates add-ons to the month end', async () => {
+  it('pro-rates monthly licences to the month end', async () => {
     const monthly = (await post(admin, '/products', {
       name: 'Backup seat', unitPrice: '1000', hsnSac: '997331', taxRate: '18', billingType: 'Recurring', billingFrequency: 'Monthly', termMonths: 12,
     }).expect(201)).body.id;
@@ -257,21 +265,7 @@ describe('licences', () => {
       lines: [{ productId: monthly, description: 'Backup seat', quantity: '4', unitPrice: '1000', taxRate: '18', serviceStart: '2026-12-01' }],
     }).expect(201);
     expect(so.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', termEnd: '2027-11-30', taxable: '4000.00' });
-    const sub = (await get(admin, `/sales-orders/${so.body.id}/subscriptions`).expect(200)).body[0];
-    expect(sub).toMatchObject({ currentPeriodStart: '2026-12-01', currentPeriodEnd: '2026-12-31', nextBillingDate: '2027-01-01' });
-
-    const addOn = await post(admin, '/subscriptions/add-on', { effectiveDate: '2026-12-16', items: [{ subscriptionId: sub.id, quantity: '2' }], confirm: true }).expect(201);
-    expect(addOn.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', taxable: '1032.26', prorata: { days: 16, periodDays: 31 } });
-
-    const jan = await post(admin, `/subscriptions/${sub.id}/bill-next`, {}).expect(201);
-    expect(jan.body).toMatchObject({ status: 'Draft', taxableTotal: '6000.00', subject: expect.stringContaining('2027-01-01 to 2027-01-31') });
-    const after = (await get(admin, `/subscriptions/${sub.id}`).expect(200)).body;
-    expect(after).toMatchObject({ currentPeriodStart: '2027-01-01', nextBillingDate: '2027-02-01' });
-    expect(after.schedule.slice(0, 3).map((p: { state: string }) => p.state)).toEqual(['Billed', 'Current', 'Upcoming']);
-    expect(after.schedule[1].invoice.id).toBe(jan.body.id);
-
-    const run = await post(admin, '/subscriptions/billing-run', { asOf: '2027-02-01' }).expect(200);
-    expect(run.body.invoiced).toBe(1);
-    expect((await post(admin, '/subscriptions/billing-run', { asOf: '2027-02-01' }).expect(200)).body.invoiced).toBe(0);
+    const addOn = await post(admin, `/sales-orders/${so.body.id}/add-on`, { effectiveDate: '2026-12-16', items: [{ lineId: so.body.lines[0].id, quantity: '2' }], confirm: true }).expect(201);
+    expect(addOn.body.lines[0]).toMatchObject({ serviceEnd: '2026-12-31', termEnd: '2027-11-30', taxable: '1032.26', prorata: { days: 16, periodDays: 31 } });
   });
 });

@@ -35,17 +35,18 @@ export function ResetPasswordPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const token = params.get('token') ?? '';
+  const invite = params.get('invite') === '1';
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const reset = useMutation({
     mutationFn: () => api('/auth/reset-password', { method: 'POST', body: { token, password } }),
-    onSuccess: () => navigate('/login?notice=password-reset', { replace: true }),
+    onSuccess: () => navigate(`/login?notice=${invite ? 'invite-accepted' : 'password-reset'}`, { replace: true }),
   });
   const ok = passwordChecks(password).every((c) => c.ok) && password === confirm;
   const submit = (e: FormEvent) => { e.preventDefault(); reset.mutate(); };
   if (!token) return <Navigate to="/forgot-password" replace />;
   return (
-    <AuthLayout title="Choose a new password" subtitle="You will be signed out everywhere else.">
+    <AuthLayout title={invite ? 'Accept your invitation' : 'Choose a new password'} subtitle={invite ? 'Choose a password to start using your workspace.' : 'You will be signed out everywhere else.'}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div>
           <Field label="New password">{(p) => <Input {...p} type="password" autoFocus autoComplete="new-password" className="h-10" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
@@ -55,7 +56,7 @@ export function ResetPasswordPage() {
           {(p) => <Input {...p} type="password" autoComplete="new-password" className="h-10" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}
         </Field>
         <ErrorAlert error={reset.error} />
-        <Button type="submit" size="lg" className="w-full" loading={reset.isPending} disabled={!ok}>Change password</Button>
+        <Button type="submit" size="lg" className="w-full" loading={reset.isPending} disabled={!ok}>{invite ? 'Join workspace' : 'Change password'}</Button>
       </form>
     </AuthLayout>
   );

@@ -283,7 +283,7 @@ export class AuthService {
       for (const fp of fields) (fieldAccess[fp.module] ??= {})[fp.field] = fp.access;
       return {
         id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled, emailVerified: !!u.emailVerifiedAt,
-        tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true } }),
+        tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true, seats: true, subscriptionEndsAt: true } }),
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
         modules, fieldAccess,
       };

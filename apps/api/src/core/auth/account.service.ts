@@ -136,13 +136,14 @@ export class AccountService {
       const settings = await tx.orgSettings.findUniqueOrThrow({ where: { tenantId: t.tid } });
       await assertPasswordStrength(password, settings.passwordMinLength);
       const u = await tx.user.findUnique({ where: { id: t.uid } });
-      if (!u || u.status !== 'ACTIVE' || (u.passwordChangedAt?.getTime() ?? 0) !== t.pwd) {
+      // Invited users set their first password with the same kind of link, which also activates them.
+      if (!u || (u.status !== 'ACTIVE' && u.status !== 'INVITED') || (u.passwordChangedAt?.getTime() ?? 0) !== t.pwd) {
         throw AppError.badRequest('INVALID_TICKET', 'This link has already been used or has expired. Ask for a new one');
       }
       await tx.user.update({
         where: { id: u.id },
         data: {
-          passwordHash: await hashPassword(password), passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null,
+          status: 'ACTIVE', passwordHash: await hashPassword(password), passwordChangedAt: new Date(), failedLoginCount: 0, lockedUntil: null,
           emailVerifiedAt: u.emailVerifiedAt ?? new Date(),
         },
       });

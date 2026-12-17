@@ -57,7 +57,7 @@ export function periodContaining(s: Schedule, date: LocalDate): Period | null {
   }
 }
 
-/** Every billing period of the term, for the subscription's schedule view. */
+/** Every billing period of the term. */
 export function allPeriods(s: Schedule): Period[] {
   const out: Period[] = [];
   for (let i = 0; i < 1000; i++) {

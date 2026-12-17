@@ -10,6 +10,7 @@
     "prisma:generate": "prisma generate",
     "db:migrate": "node scripts/with-env.js prisma migrate deploy",
     "db:seed": "node scripts/with-env.js node dist/seed.js",
+    "tenant:plan": "node scripts/tenant-plan.js",
     "test": "jest --runInBand"
   },
   "dependencies": {

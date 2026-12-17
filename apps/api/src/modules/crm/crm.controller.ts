@@ -198,20 +198,6 @@ export class DirectoryController {
     );
   }
 
-  @Get('admin/users')
-  @RequireSystemPermission('users.manage')
-  users() {
-    return this.db.tx((tx) =>
-      tx.user.findMany({
-        select: {
-          id: true, name: true, email: true, status: true, totpEnabled: true, lastLoginAt: true, createdAt: true,
-          role: { select: { id: true, name: true } }, profile: { select: { id: true, name: true } },
-        },
-        orderBy: { name: 'asc' },
-      }),
-    );
-  }
-
   @Get('admin/roles')
   @RequireSystemPermission('users.manage')
   roles() {

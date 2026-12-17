@@ -1,7 +1,7 @@
 /** Business modules that profiles grant access to. Later phases add theirs here. */
 export const MODULES = [
   'ACCOUNT', 'CONTACT', 'LEAD', 'DEAL', 'TASK', 'CALL', 'MEETING', 'NOTE', 'CAMPAIGN',
-  'PRODUCT', 'PRICE_BOOK', 'QUOTE', 'SALES_ORDER', 'SUBSCRIPTION', 'ASSET',
+  'PRODUCT', 'PRICE_BOOK', 'QUOTE', 'SALES_ORDER', 'ASSET',
   'VENDOR', 'PURCHASE_ORDER', 'INVENTORY',
   'INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'DOCUMENT', 'REPORT', 'DASHBOARD',
 ] as const;

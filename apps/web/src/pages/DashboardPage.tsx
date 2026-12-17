@@ -23,9 +23,12 @@ interface Dashboard {
   };
   quotes?: { pendingCount: number; pendingValue: string };
   invoices?: { issuedThisMonth: { count: number; value: string }; drafts: number; byMonth: { month: string; value: string; count: number }[] };
-  subscriptions?: {
-    active: number; billingDue: number; renewalsDue90: number;
-    renewals: { id: string; name: string; termEnd: string; daysLeft: number; quantity: number; unitPrice: string; autoRenew: boolean; account: { id: string; name: string }; product: { id: string; name: string } | null }[];
+  licences?: {
+    renewalsDue90: number;
+    renewals: {
+      count: number;
+      items: { lineId: string; description: string; product: { id: string; name: string } | null; order: { id: string; number: string | null }; account: { id: string; name: string } | null; quantity: string; unitPrice: string; termEnd: string; daysLeft: number }[];
+    };
   };
   inventory?: {
     trackedProducts: number; unitsOnHand: string; stockValue: string; lowStock: number; outOfStock: number; serialsInStock: number;
@@ -157,8 +160,7 @@ export function DashboardPage() {
         {d.invoices && <StatCard label="Invoiced this month" value={inrCompact(d.invoices.issuedThisMonth.value)} hint={`${d.invoices.issuedThisMonth.count} issued · ${d.invoices.drafts} draft${d.invoices.drafts === 1 ? '' : 's'}`} icon={<Receipt />} tone="sky" to="/invoices" />}
         {d.quotes && <StatCard label="Quotes awaiting answer" value={d.quotes.pendingCount} hint={`${inrCompact(d.quotes.pendingValue)} in draft or sent`} icon={<FileText />} tone="violet" to="/quotes" />}
         {d.leads && <StatCard label="New leads this month" value={d.leads.newThisMonth} hint={`${d.leads.total} leads in all`} icon={<Target />} tone="amber" to="/leads" />}
-        {d.subscriptions && <StatCard label="Active licences" value={d.subscriptions.active} hint={`${d.subscriptions.renewalsDue90} renewing in 90 days`} icon={<Repeat />} tone="brand" to="/subscriptions" />}
-        {d.subscriptions && d.subscriptions.billingDue > 0 && <StatCard label="Billing due" value={d.subscriptions.billingDue} hint="Periods ready to invoice" icon={<CalendarClock />} tone="rose" to="/inventory?tab=billing" />}
+        {d.licences && <StatCard label="Licence renewals" value={d.licences.renewalsDue90} hint="Customer licences ending in 90 days" icon={<Repeat />} tone="brand" />}
         {d.inventory && <StatCard label="Stock value" value={inrCompact(d.inventory.stockValue)} hint={`${Number(d.inventory.unitsOnHand)} units · ${d.inventory.lowStock} low`} icon={<Boxes />} tone="green" to="/inventory" />}
       </div>
 
@@ -209,16 +211,15 @@ export function DashboardPage() {
       </div>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
-        {d.subscriptions && (
+        {d.licences && (
           <Card className="xl:col-span-2">
-            <CardHeader title="Renewals due" description="Active licences ending in the next 90 days" icon={<Repeat />}
-              actions={<Link to="/subscriptions" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">All licences <ArrowUpRight className="size-3" /></Link>} />
-            {d.subscriptions.renewals.length ? (
+            <CardHeader title="Renewals due" description="Customer licences on confirmed orders ending in the next 90 days" icon={<Repeat />} />
+            {d.licences.renewals.items.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-xs text-slate-500">
                     <tr className="border-b border-slate-100">
-                      <th className="px-5 py-2 text-left font-medium">Licence</th>
+                      <th className="px-5 py-2 text-left font-medium">Product</th>
                       <th className="px-3 py-2 text-left font-medium">Customer</th>
                       <th className="px-3 py-2 text-right font-medium">Qty</th>
                       <th className="px-3 py-2 text-left font-medium">Ends</th>
@@ -226,11 +227,14 @@ export function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {d.subscriptions.renewals.map((s) => (
-                      <tr key={s.id} className="hover:bg-slate-50">
-                        <td className="px-5 py-2.5"><Link to={`/subscriptions/${s.id}`} className="font-medium text-slate-900 hover:text-brand-700">{s.name}</Link></td>
-                        <td className="px-3 py-2.5"><Link to={`/accounts/${s.account.id}`} className="text-slate-600 hover:text-brand-700">{s.account.name}</Link></td>
-                        <td className="px-3 py-2.5 text-right tabular">{s.quantity}</td>
+                    {d.licences.renewals.items.map((s) => (
+                      <tr key={s.lineId} className="hover:bg-slate-50">
+                        <td className="px-5 py-2.5">
+                          <Link to={`/sales-orders/${s.order.id}`} className="font-medium text-slate-900 hover:text-brand-700">{s.product?.name ?? s.description}</Link>
+                          <span className="ml-2 font-mono text-xs text-slate-400">{s.order.number}</span>
+                        </td>
+                        <td className="px-3 py-2.5">{s.account ? <Link to={`/accounts/${s.account.id}`} className="text-slate-600 hover:text-brand-700">{s.account.name}</Link> : '—'}</td>
+                        <td className="px-3 py-2.5 text-right tabular">{Number(s.quantity)}</td>
                         <td className="px-3 py-2.5 text-slate-600">{formatCalendarDate(s.termEnd)}</td>
                         <td className="px-5 py-2.5 text-right">
                           <Badge tone={s.daysLeft < 0 ? 'red' : s.daysLeft <= 30 ? 'amber' : 'slate'}>{s.daysLeft < 0 ? `${-s.daysLeft}d overdue` : `in ${s.daysLeft}d`}</Badge>

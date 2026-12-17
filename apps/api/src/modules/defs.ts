@@ -33,7 +33,6 @@ export const ORDER_TYPES = ['New', 'Add-on', 'Renewal'] as const;
 export const BILLING_TYPES = ['One-time', 'Recurring'] as const;
 export const BILLING_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const;
 export const REDUCTION_POLICIES = ['ANYTIME_WITH_CREDIT', 'WINDOW_THEN_RENEWAL', 'RENEWAL_ONLY'] as const;
-export const SUBSCRIPTION_STATUSES = ['Active', 'Cancelled', 'Expired'] as const;
 export const PO_STATUSES = ['Draft', 'Issued', 'Partially received', 'Received', 'Cancelled'] as const;
 export const ASSET_STATUSES = ['In stock', 'Delivered', 'Returned', 'Damaged'] as const;
 
@@ -98,7 +97,6 @@ const ACCOUNT: ModuleDef = {
     { module: 'QUOTE', field: 'accountId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'accountId', label: 'Sales orders' },
     { module: 'INVOICE', field: 'accountId', label: 'Invoices' },
-    { module: 'SUBSCRIPTION', field: 'accountId', label: 'Subscriptions' },
     { module: 'ASSET', field: 'accountId', label: 'Serial numbers' },
   ],
   fields: [
@@ -193,9 +191,8 @@ const DEAL: ModuleDef = {
 const PRODUCT: ModuleDef = {
   module: 'PRODUCT', path: 'products', label: 'Product', plural: 'Products', delegate: 'product',
   titleFields: ['name'], searchFields: ['name', 'code', 'hsnSac'],
-  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Subscription billing', 'Description', 'System'],
+  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Licence billing', 'Description', 'System'],
   related: [
-    { module: 'SUBSCRIPTION', field: 'productId', label: 'Subscriptions' },
     { module: 'ASSET', field: 'productId', label: 'Serial numbers' },
   ],
   features: { actions: ['adjustStock'] },
@@ -221,12 +218,12 @@ const PRODUCT: ModuleDef = {
       hint: 'Every unit received or delivered needs a serial number.' },
     { name: 'stockOnHand', label: 'Stock on hand', type: 'quantity', readOnly: true, section: 'Inventory', list: true },
     { name: 'reorderLevel', label: 'Reorder level', type: 'quantity', section: 'Inventory' },
-    { name: 'billingType', label: 'Billing', type: 'picklist', options: BILLING_TYPES, section: 'Subscription billing', defaultValue: 'One-time', list: true,
-      hint: 'Recurring products (licences, AMCs) become subscriptions when their sales order is confirmed.' },
-    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, section: 'Subscription billing',
+    { name: 'billingType', label: 'Billing', type: 'picklist', options: BILLING_TYPES, section: 'Licence billing', defaultValue: 'One-time', list: true,
+      hint: 'Recurring products (licences, AMCs) carry a service period and an end date on each order line. Add licences later from the sales order, pro rata.' },
+    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, section: 'Licence billing',
       hint: 'The unit price is the price per billing period.' },
-    { name: 'termMonths', label: 'Term (months)', type: 'integer', section: 'Subscription billing', hint: 'Licence term, e.g. 12 or 36.' },
-    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Subscription billing' },
+    { name: 'termMonths', label: 'Term (months)', type: 'integer', section: 'Licence billing', hint: 'Licence term, e.g. 12 or 36.' },
+    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Licence billing' },
     { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
     ...SYSTEM,
   ],
@@ -277,8 +274,8 @@ export const LineInput = z.object({
   unitPrice: z.preprocess((v) => (typeof v === 'number' ? v.toFixed(2) : v), zAmount).refine((v) => !v.startsWith('-'), 'Price cannot be negative'),
   discountPercent: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,3}(\.\d{1,2})?$/)).refine((v) => Number(v) <= 100, 'At most 100').default('0'),
   taxRate: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'Use a GST rate like 18')),
-  /** Add-on or renewal billing of an existing licence: billed pro rata from serviceStart to the period end. */
-  subscriptionId: zUuid.nullable().optional(),
+  /** Add-on lines: the original sales order line whose licences this adds to. Same price and end date, billed pro rata. */
+  parentLineId: zUuid.nullable().optional(),
   /** First service day of a recurring line (defaults to the document date). */
   serviceStart: zLocalDate.nullable().optional(),
   /** New licences: last day of the term (defaults to start + the product's term). */
@@ -317,7 +314,6 @@ const SALES_ORDER: ModuleDef = {
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
   related: [
     { module: 'INVOICE', field: 'salesOrderId', label: 'Invoices' },
-    { module: 'SUBSCRIPTION', field: 'salesOrderId', label: 'Subscriptions' },
     { module: 'SALES_ORDER', field: 'parentOrderId', label: 'Add-on orders' },
     { module: 'PURCHASE_ORDER', field: 'salesOrderId', label: 'Purchase orders' },
     { module: 'ASSET', field: 'salesOrderId', label: 'Serial numbers' },
@@ -364,41 +360,6 @@ const INVOICE: ModuleDef = {
   ],
 };
 
-// ─────────────── Subscriptions (licences) ───────────────
-
-const SUBSCRIPTION: ModuleDef = {
-  module: 'SUBSCRIPTION', path: 'subscriptions', label: 'Subscription', plural: 'Subscriptions', delegate: 'subscription',
-  titleFields: ['name'], searchFields: ['name'], defaultSort: 'termEnd',
-  territory: true, sections: ['Subscription', 'Billing', 'Notes', 'System'],
-  features: { actions: ['addLicences', 'billNext'] },
-  fields: [
-    { name: 'name', label: 'Subscription name', type: 'text', maxLength: 200, required: true, section: 'Subscription', list: true },
-    { name: 'status', label: 'Status', type: 'picklist', options: SUBSCRIPTION_STATUSES, section: 'Subscription', list: true, defaultValue: 'Active' },
-    { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, required: true, section: 'Subscription', list: true },
-    { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section: 'Subscription' },
-    { name: 'productId', label: 'Product', type: 'lookup', lookup: { module: 'PRODUCT', relation: 'product' }, required: true, section: 'Subscription', list: true },
-    { name: 'entityId', label: 'Issuing GSTIN', type: 'lookup', lookup: { module: 'ISSUING_ENTITY', relation: 'entity' }, required: true, section: 'Subscription' },
-    { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, readOnly: true, section: 'Subscription' },
-    owner('Subscription'),
-    territory('Subscription'),
-    { name: 'quantity', label: 'Licences', type: 'quantity', required: true, section: 'Billing', list: true,
-      hint: 'After the start, add licences from the subscription or its sales order (billed pro rata).' },
-    { name: 'unitPrice', label: 'Price per licence per period', type: 'currency', required: true, section: 'Billing', list: true },
-    { name: 'discountPercent', label: 'Discount (%)', type: 'percent', section: 'Billing', defaultValue: '0' },
-    { name: 'taxRate', label: 'GST rate (%)', type: 'percent', required: true, section: 'Billing', defaultValue: '18' },
-    { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Billing' },
-    { name: 'billingFrequency', label: 'Billing frequency', type: 'picklist', options: BILLING_FREQUENCIES, required: true, section: 'Billing', list: true, defaultValue: 'Yearly' },
-    { name: 'termStart', label: 'Start date', type: 'date', required: true, section: 'Billing' },
-    { name: 'termEnd', label: 'Licence end date', type: 'date', required: true, section: 'Billing', list: true },
-    { name: 'currentPeriodStart', label: 'Current period from', type: 'date', readOnly: true, section: 'Billing' },
-    { name: 'currentPeriodEnd', label: 'Current period to', type: 'date', readOnly: true, section: 'Billing' },
-    { name: 'nextBillingDate', label: 'Next billing', type: 'date', readOnly: true, section: 'Billing', list: true },
-    { name: 'autoRenew', label: 'Auto-renew', type: 'boolean', section: 'Billing', defaultValue: true },
-    { name: 'reductionPolicy', label: 'Reduction policy', type: 'picklist', options: REDUCTION_POLICIES, section: 'Billing' },
-    { name: 'notes', label: 'Notes', type: 'textarea', section: 'Notes' },
-    ...SYSTEM,
-  ],
-};
 
 // ─────────────── Vendors and purchase orders ───────────────
 
@@ -485,7 +446,7 @@ const ASSET: ModuleDef = {
 
 /** Sidebar order. */
 export const MODULE_DEFS: ModuleDef[] = [
-  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, SUBSCRIPTION, VENDOR, PURCHASE_ORDER, ASSET,
+  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, VENDOR, PURCHASE_ORDER, ASSET,
 ];
 
 const NUMERIC = ['integer', 'currency', 'percent', 'quantity'];

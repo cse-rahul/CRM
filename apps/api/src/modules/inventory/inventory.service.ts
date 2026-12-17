@@ -12,7 +12,7 @@ import { NumberingService } from '../../core/numbering/numbering.service';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
-import { FREQUENCY_MONTHS } from '../subscriptions/schedule';
+import { FREQUENCY_MONTHS } from '../licences/schedule';
 
 const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);

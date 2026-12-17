@@ -45,7 +45,7 @@ describe('sign-up', () => {
     });
     expect(new Date(profile.tenant.trialEndsAt).getTime()).toBeGreaterThan(Date.now() + 13 * 86_400_000);
     const mods = (await w.http().get(api('/meta/modules')).set('Authorization', `Bearer ${r.body.accessToken}`).expect(200)).body;
-    expect(mods).toHaveLength(12);
+    expect(mods).toHaveLength(11);
     expect((await w.http().get(api('/warehouses')).set('Authorization', `Bearer ${r.body.accessToken}`).expect(200)).body[0].name).toBe('Main warehouse');
 
     const mail = lastMailTo(email);

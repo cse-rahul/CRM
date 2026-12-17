@@ -1,6 +1,6 @@
 # CRM
 
-System of record for quotes, subscriptions and GST invoicing across multiple GSTINs.
+System of record for quotes, licence sales and GST invoicing across multiple GSTINs.
 NestJS + React modular monolith on PostgreSQL, built in 6 phases from the CRM design pack.
 
 ## Layout

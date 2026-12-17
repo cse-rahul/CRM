@@ -133,6 +133,7 @@ export function LoginPage() {
     >
       {oauthError && <Notice tone="red" className="mb-5">{oauthError}</Notice>}
       {notice === 'password-reset' && <Notice tone="green" className="mb-5">Your password has been changed. Sign in with the new one.</Notice>}
+      {notice === 'invite-accepted' && <Notice tone="green" className="mb-5">You're in. Sign in with your email and the password you just chose.</Notice>}
       {!needTotp && <SocialButtons intent="login" next={from !== '/' ? from : undefined} />}
       <form onSubmit={submit} className="space-y-4" noValidate>
         {!needTotp ? (

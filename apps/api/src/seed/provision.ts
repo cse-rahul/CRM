@@ -4,7 +4,7 @@ import { hashPassword } from '../core/crypto/crypto';
 import type { DatabaseService, Tx } from '../core/database/database.service';
 
 const SALES: ModuleName[] = ['ACCOUNT', 'CONTACT', 'LEAD', 'DEAL', 'TASK', 'CALL', 'MEETING', 'NOTE', 'CAMPAIGN', 'QUOTE', 'SALES_ORDER', 'DOCUMENT'];
-const FINANCE: ModuleName[] = ['INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'SUBSCRIPTION', 'ASSET', 'VENDOR', 'PURCHASE_ORDER', 'INVENTORY'];
+const FINANCE: ModuleName[] = ['INVOICE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'PAYMENT', 'ASSET', 'VENDOR', 'PURCHASE_ORDER', 'INVENTORY'];
 
 interface ModuleGrant {
   view?: boolean; create?: boolean; edit?: boolean; delete?: boolean; import?: boolean; export?: boolean;
@@ -40,7 +40,7 @@ export const STARTER_PROFILES: ProfileSpec[] = [
     systemPermissions: [],
     modules: {
       ...each(SALES, crud('SUBORDINATES')), PRODUCT: viewOnly('ALL'), PRICE_BOOK: viewOnly('ALL'),
-      SUBSCRIPTION: viewOnly('SUBORDINATES'), ASSET: viewOnly('ALL'), INVENTORY: viewOnly('ALL'), VENDOR: viewOnly('ALL'),
+      ASSET: viewOnly('ALL'), INVENTORY: viewOnly('ALL'), VENDOR: viewOnly('ALL'),
     },
   },
   {
@@ -49,7 +49,7 @@ export const STARTER_PROFILES: ProfileSpec[] = [
     systemPermissions: [],
     modules: {
       ...each(SALES, crud('OWN', false)), PRODUCT: viewOnly('ALL'), PRICE_BOOK: viewOnly('ALL'),
-      SUBSCRIPTION: viewOnly('OWN'), ASSET: viewOnly('ALL'), INVENTORY: viewOnly('ALL'),
+      ASSET: viewOnly('ALL'), INVENTORY: viewOnly('ALL'),
     },
     hiddenFields: { ACCOUNT: ['creditLimit'] },
   },

@@ -18,7 +18,6 @@ export const SEARCHABLE: Partial<Record<ModuleName, { subtitle: string[]; territ
   INVOICE: { subtitle: ['status', 'customerGstin'], territory: true },
   VENDOR: { subtitle: ['code', 'gstin', 'email', 'phone', 'contactPerson'], territory: false },
   PURCHASE_ORDER: { subtitle: ['status', 'vendorReference', 'vendorGstin'], territory: false },
-  SUBSCRIPTION: { subtitle: ['status', 'billingFrequency'], territory: true },
   ASSET: { subtitle: ['status'], territory: false },
 };
 
