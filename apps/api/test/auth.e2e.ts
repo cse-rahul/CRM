@@ -11,6 +11,8 @@ describe('login', () => {
     const u = await w.user({ role: 'ceo/sales', profile: 'Sales Manager', name: 'Asha' });
     const me = await w.http().get('/api/v1/auth/me').set(bearer(u)).expect(200);
     expect(me.body).toMatchObject({ email: u.email, name: 'Asha', profile: { name: 'Sales Manager' }, role: { path: 'ceo/sales' } });
+    expect(me.body.modules.ACCOUNT).toEqual({ view: true, create: true, edit: true, delete: true, import: true, export: true });
+    expect(me.body.modules).not.toHaveProperty('INVOICE');
   });
 
   it('refuses a wrong password and an unknown tenant with the same error', async () => {
@@ -136,5 +138,31 @@ describe('IP allow-list', () => {
     } finally {
       await w.db.tx((tx) => tx.orgSettings.update({ where: { tenantId: w.tenant.tenantId }, data: { ipAllowlistEnabled: false } }), { tenantId: w.tenant.tenantId });
     }
+  });
+});
+
+describe('browser cookie transport', () => {
+  it('keeps the refresh token in an httpOnly cookie, never in the body', async () => {
+    const u = await w.user({ role: 'ceo/sales', profile: 'Sales Manager' });
+    const res = await w.http().post('/api/v1/auth/login').set('X-Token-Transport', 'cookie')
+      .send({ tenant: w.tenant.slug, email: u.email, password: PASSWORD }).expect(200);
+    expect(res.body.accessToken).toBeTruthy();
+    expect(res.body).not.toHaveProperty('refreshToken');
+    const cookie = res.headers['set-cookie']![0]!;
+    expect(cookie).toMatch(/^crm_rt=/);
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).toMatch(/Path=\/api\/v1\/auth/);
+
+    const pair = cookie.split(';')[0]!;
+    const r = await w.http().post('/api/v1/auth/refresh').set('X-Token-Transport', 'cookie').set('Cookie', pair).send({}).expect(200);
+    expect(r.body).not.toHaveProperty('refreshToken');
+    const rotated = (r.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    expect(rotated).not.toBe(pair);
+
+    // Reusing the old cookie ends the session and clears the cookie.
+    const reuse = await w.http().post('/api/v1/auth/refresh').set('X-Token-Transport', 'cookie').set('Cookie', pair).send({}).expect(401);
+    expect((reuse.headers['set-cookie'] as unknown as string[])[0]).toMatch(/^crm_rt=;/);
+    await w.http().post('/api/v1/auth/refresh').send({}).expect(401);
   });
 });

@@ -58,7 +58,7 @@ describe('view', () => {
     for (let i = 0; i < 3; i++) await w.http().post(api('')).set(bearer(admin)).send({ name: `Page test ${i}` }).expect(201);
     const first = await w.http().get(api('?limit=2&q=page test&fields=name')).set(bearer(admin)).expect(200);
     expect(first.body.items).toHaveLength(2);
-    expect(Object.keys(first.body.items[0]).sort()).toEqual(['id', 'name', 'version']);
+    expect(Object.keys(first.body.items[0]).sort()).toEqual(['id', 'name', 'owner', 'version']);
     const second = await w.http().get(api(`?limit=2&q=page test&cursor=${first.body.nextCursor}`)).set(bearer(admin)).expect(200);
     expect(second.body.items).toHaveLength(1);
     expect(second.body.nextCursor).toBeNull();

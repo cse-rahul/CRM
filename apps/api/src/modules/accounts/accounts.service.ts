@@ -17,6 +17,8 @@ const FIELDS = [
   'creditLimit', 'ownerId', 'territoryId', 'customFields', 'createdAt', 'updatedAt',
 ] as const;
 const SORTABLE = ['name', 'createdAt', 'updatedAt'] as const;
+/** Every response carries the owner's name, so lists can show it without a second request. */
+const OWNER = { owner: { select: { id: true, name: true } } } as const;
 const FILTERABLE: Record<string, FieldKind> = {
   name: 'string', gstin: 'string', pan: 'string', industry: 'string', phone: 'string', website: 'string',
   billingStateCode: 'string', creditLimit: 'number', ownerId: 'uuid', territoryId: 'uuid', createdAt: 'date', updatedAt: 'date',
@@ -68,16 +70,15 @@ export class AccountsService {
     const where: Prisma.AccountWhereInput = {
       AND: [scope, { deletedAt: null }, q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}, ...filters],
     };
-    const rows = await this.db.tx((tx) =>
-      tx.account.findMany({
-        where,
-        select: selectFields(q.fields, FIELDS),
-        orderBy: orderBy(q.sort, SORTABLE),
-        take: q.limit + 1,
-        ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
-      }),
-    );
-    const page = toPage(rows as Account[], q.limit);
+    const args: Prisma.AccountFindManyArgs = {
+      where,
+      ...(q.fields ? { select: { ...selectFields(q.fields, FIELDS), ...OWNER } } : { include: OWNER }),
+      orderBy: orderBy(q.sort, SORTABLE),
+      take: q.limit + 1,
+      ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+    };
+    const rows = (await this.db.tx((tx) => tx.account.findMany(args))) as unknown as Account[];
+    const page = toPage(rows, q.limit);
     return { ...page, items: await Promise.all(page.items.map((r) => this.out(r))) };
   }
 
@@ -98,6 +99,7 @@ export class AccountsService {
           ownerId: input.ownerId ?? p.userId,
           createdBy: p.userId,
         },
+        include: OWNER,
       }),
     );
     return this.out(row);
@@ -117,7 +119,7 @@ export class AccountsService {
         data: { ...toData({ ...input, customFields }), version: { increment: 1 } },
       });
       if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this record. Reload and try again');
-      return tx.account.findUniqueOrThrow({ where: { id } });
+      return tx.account.findUniqueOrThrow({ where: { id }, include: OWNER });
     });
     return this.out(row);
   }
@@ -138,7 +140,7 @@ export class AccountsService {
   /** Out-of-scope and missing records both return 404, so existence is not revealed. */
   private async findVisible(id: string, mode: 'view' | 'edit'): Promise<Account> {
     const scope = await this.access.scopeWhere(MODULE, mode, SCOPE);
-    const row = await this.db.tx((tx) => tx.account.findFirst({ where: { AND: [{ id, deletedAt: null }, scope] } }));
+    const row = await this.db.tx((tx) => tx.account.findFirst({ where: { AND: [{ id, deletedAt: null }, scope] }, include: OWNER }));
     if (!row) {
       if (mode === 'edit' && (await this.isVisible(id))) {
         throw AppError.forbidden('READ_ONLY_RECORD', 'You can view this record but not change it');

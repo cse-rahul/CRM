@@ -16,6 +16,8 @@ export interface TokenPair {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
+  /** Seconds until the refresh token expires. */
+  refreshExpiresIn: number;
   tokenType: 'Bearer';
 }
 
@@ -107,6 +109,7 @@ export class AuthService {
       accessToken: signAccessToken({ sub: user.id, tid: user.tenantId, sid: sessionId }, settings.accessTokenMinutes),
       refreshToken,
       expiresIn: settings.accessTokenMinutes * 60,
+      refreshExpiresIn: settings.refreshTokenDays * 86_400,
       tokenType: 'Bearer',
     };
   }
@@ -218,9 +221,20 @@ export class AuthService {
         where: { id: p.userId },
         include: { role: { select: { id: true, name: true, path: true } }, profile: { select: { id: true, name: true } } },
       });
+      // What the UI may offer. The server still checks every request; this only hides what it would refuse.
+      const [mods, fields] = await Promise.all([
+        tx.profileModulePermission.findMany({ where: { profileId: p.profileId } }),
+        tx.profileFieldPermission.findMany({ where: { profileId: p.profileId } }),
+      ]);
+      const modules = Object.fromEntries(mods.map((m) => [m.module, {
+        view: m.canView, create: m.canCreate, edit: m.canEdit, delete: m.canDelete, import: m.canImport, export: m.canExport,
+      }]));
+      const fieldAccess: Record<string, Record<string, string>> = {};
+      for (const fp of fields) (fieldAccess[fp.module] ??= {})[fp.field] = fp.access;
       return {
         id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled,
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
+        modules, fieldAccess,
       };
     });
   }
