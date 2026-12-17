@@ -74,7 +74,17 @@ export interface ProvisionResult {
   profiles: Record<string, string>; // name → id
 }
 
-/** Create a tenant with settings, roles and starter profiles. Idempotent on the slug. */
+/** Deal stages every new organisation starts with; admins change them in Settings → Pipelines. */
+const STARTER_STAGES = [
+  { name: 'Qualification', kind: 'OPEN', probability: 10 },
+  { name: 'Needs analysis', kind: 'OPEN', probability: 20 },
+  { name: 'Proposal / price quote', kind: 'OPEN', probability: 50 },
+  { name: 'Negotiation / review', kind: 'OPEN', probability: 75 },
+  { name: 'Closed won', kind: 'WON', probability: 100 },
+  { name: 'Closed lost', kind: 'LOST', probability: 0 },
+];
+
+/** Create a tenant with settings, roles, starter profiles and a sales pipeline. Idempotent on the slug. */
 export async function provisionTenant(db: DatabaseService, slug: string, name: string): Promise<ProvisionResult> {
   const tenant =
     (await db.client.tenant.findUnique({ where: { slug } })) ?? (await db.client.tenant.create({ data: { slug, name } }));
@@ -95,6 +105,13 @@ export async function provisionTenant(db: DatabaseService, slug: string, name: s
 
     const profiles: Record<string, string> = {};
     for (const spec of STARTER_PROFILES) profiles[spec.name] = await upsertProfile(tx, tenant.id, spec);
+
+    if (!(await tx.pipeline.count())) {
+      const pipeline = await tx.pipeline.create({ data: { tenantId: tenant.id, name: 'Sales pipeline', isDefault: true } });
+      await tx.pipelineStage.createMany({
+        data: STARTER_STAGES.map((st, i) => ({ ...st, tenantId: tenant.id, pipelineId: pipeline.id, sortOrder: i + 1 })),
+      });
+    }
     return { tenantId: tenant.id, roles, profiles };
   }, { tenantId: tenant.id });
 }

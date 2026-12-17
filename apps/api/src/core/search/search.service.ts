@@ -8,7 +8,14 @@ import { ZodPipe } from '../validation/zod';
 
 /** Modules in the search index, and which fields make a result's subtitle (first visible non-empty one). */
 export const SEARCHABLE: Partial<Record<ModuleName, { subtitle: string[]; territory: boolean }>> = {
+  LEAD: { subtitle: ['company', 'email', 'phone', 'mobile'], territory: true },
+  CONTACT: { subtitle: ['email', 'phone', 'mobile', 'title'], territory: true },
   ACCOUNT: { subtitle: ['gstin', 'industry', 'phone', 'website'], territory: true },
+  DEAL: { subtitle: ['dealType', 'nextStep'], territory: true },
+  PRODUCT: { subtitle: ['code', 'hsnSac', 'vendorName'], territory: true },
+  QUOTE: { subtitle: ['status', 'customerGstin'], territory: true },
+  SALES_ORDER: { subtitle: ['status', 'customerPoNumber', 'customerGstin'], territory: true },
+  INVOICE: { subtitle: ['status', 'customerGstin'], territory: true },
 };
 
 export interface SearchHit {

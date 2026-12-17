@@ -1,0 +1,138 @@
+import {
+  Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, type Type,
+} from '@nestjs/common';
+import { z } from 'zod';
+import { AccessService } from '../access/access.service';
+import { MODULES, type ModuleName } from '../access/catalog';
+import { RequirePermission } from '../access/decorators';
+import { TimelineQuery } from '../audit/audit.controller';
+import { ListQuery } from '../crud/list-query';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
+import { AppError } from '../errors/app-error';
+import { ZodPipe } from '../validation/zod';
+import { filterKind, inputSchema, isSortable } from './fields';
+import { allModuleDefs, moduleDef, type ModuleDef } from './module-def';
+import { RecordsService } from './records.service';
+
+export function parseIfMatch(header: string | undefined): number | undefined {
+  if (!header) return undefined;
+  const v = Number(header.replace(/^W\//, '').replace(/"/g, ''));
+  if (!Number.isInteger(v) || v < 1) throw AppError.badRequest('INVALID_IF_MATCH', 'If-Match must be the record version, e.g. "3"');
+  return v;
+}
+
+/**
+ * One REST controller per module, built from its definition:
+ * GET /<path>, POST /<path>, GET|PATCH|DELETE /<path>/:id, GET /<path>/:id/timeline.
+ */
+export function recordController(def: ModuleDef): Type<unknown> {
+  const m = def.module;
+  const Create = inputSchema(def.fields, 'create', def.extraInput);
+  const Update = inputSchema(def.fields, 'update', def.extraInput);
+
+  @Controller(def.path)
+  class RecordController {
+    constructor(readonly records: RecordsService) {}
+
+    @Get()
+    @RequirePermission(m, 'view')
+    list(@Query(new ZodPipe(ListQuery)) q: ListQuery) {
+      return this.records.list(m, q);
+    }
+
+    @Post()
+    @RequirePermission(m, 'create')
+    create(@Body(new ZodPipe(Create)) body: Record<string, unknown>) {
+      return this.records.create(m, body);
+    }
+
+    @Get(':id')
+    @RequirePermission(m, 'view')
+    get(@Param('id', ParseUUIDPipe) id: string) {
+      return this.records.get(m, id);
+    }
+
+    @Patch(':id')
+    @RequirePermission(m, 'edit')
+    update(
+      @Param('id', ParseUUIDPipe) id: string,
+      @Body(new ZodPipe(Update)) body: Record<string, unknown>,
+      @Headers('if-match') ifMatch?: string,
+    ) {
+      return this.records.update(m, id, body, parseIfMatch(ifMatch));
+    }
+
+    @Delete(':id')
+    @HttpCode(204)
+    @RequirePermission(m, 'delete')
+    remove(@Param('id', ParseUUIDPipe) id: string) {
+      return this.records.remove(m, id);
+    }
+
+    @Get(':id/timeline')
+    @RequirePermission(m, 'view')
+    timeline(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(TimelineQuery)) q: z.infer<typeof TimelineQuery>) {
+      return this.records.timeline(m, id, { ...q, actions: q.action });
+    }
+  }
+  Object.defineProperty(RecordController, 'name', { value: `${def.plural.replace(/\s+/g, '')}Controller` });
+  return RecordController;
+}
+
+/**
+ * Metadata the web app builds lists, filters, forms and detail pages from. Only modules and fields the
+ * caller may see are described; read-only access is reported per field.
+ */
+@Controller('meta')
+export class MetaController {
+  constructor(private readonly access: AccessService, private readonly customFields: CustomFieldsService) {}
+
+  @Get('modules')
+  async modules() {
+    const out = [];
+    for (const def of allModuleDefs()) {
+      if (!(await this.access.can(def.module, 'view'))) continue;
+      out.push({ module: def.module, path: def.path, label: def.label, plural: def.plural });
+    }
+    return out;
+  }
+
+  @Get('modules/:module')
+  async module(@Param('module') module: string) {
+    const m = z.enum(MODULES).parse(module.toUpperCase()) as ModuleName;
+    const def = moduleDef(m);
+    if (!def) throw AppError.notFound();
+    await this.access.assertCan(m, 'view');
+    const fa = await this.access.fieldAccess(m);
+    const access = (name: string) => fa.get(name) ?? 'WRITE';
+    const fields = def.fields
+      .filter((f) => access(f.name) !== 'HIDDEN')
+      .map((f) => ({
+        name: f.name, label: f.label, type: f.type, section: f.section,
+        required: !!f.required, readOnly: !!f.readOnly || access(f.name) === 'READ',
+        options: f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue,
+        lookup: f.lookup ? { module: f.lookup.module, path: moduleDef(f.lookup.module as ModuleName)?.path ?? null, relation: f.lookup.relation } : undefined,
+        list: !!f.list, filterable: !!filterKind(f), sortable: isSortable(f),
+      }));
+    const customFields = (await this.customFields.definitions(m))
+      .filter((d) => access(`customFields.${d.apiName}`) !== 'HIDDEN')
+      .map((d) => ({
+        id: d.id, apiName: d.apiName, label: d.label, type: d.type, required: d.required, unique: d.unique,
+        options: d.options, sortOrder: d.sortOrder,
+        readOnly: d.type === 'FORMULA' || access(`customFields.${d.apiName}`) === 'READ',
+      }));
+    const can = Object.fromEntries(
+      await Promise.all((['view', 'create', 'edit', 'delete', 'import', 'export'] as const).map(async (a) => [a, await this.access.can(m, a)])),
+    );
+    const related = [];
+    for (const r of def.related ?? []) {
+      const rd = moduleDef(r.module);
+      if (rd && (await this.access.can(r.module, 'view'))) related.push({ ...r, path: rd.path, plural: rd.plural });
+    }
+    return {
+      module: m, path: def.path, label: def.label, plural: def.plural,
+      titleFields: def.titleFields, sections: def.sections, defaultSort: def.defaultSort ?? '-createdAt',
+      fields, customFields, related, features: def.features ?? {}, can,
+    };
+  }
+}

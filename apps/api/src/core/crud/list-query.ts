@@ -9,6 +9,10 @@ export const ListQuery = z.object({
   sort: z.string().regex(/^-?[A-Za-z]+$/).optional(), // 'name' or '-createdAt'
   fields: z.string().regex(/^[A-Za-z,]+$/).optional(), // 'name,gstin,ownerId'
   filter: FilterParam.optional(), // JSON array, see filter.ts
+  /** Page by position (page numbers in the UI); cursor stays the fast way for long scrolls and exports. */
+  offset: z.coerce.number().int().min(0).max(100_000).optional(),
+  /** count=true adds the total number of matching records. */
+  count: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
 });
 export type ListQuery = z.infer<typeof ListQuery>;
 

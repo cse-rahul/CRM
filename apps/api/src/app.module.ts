@@ -1,3 +1,5 @@
+// Registers the business modules with the record engine; must load before anything reads the registry.
+import { MODULE_DEFS } from './modules/defs';
 import { Global, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { AccessService } from './core/access/access.service';
@@ -14,8 +16,13 @@ import { DatabaseService } from './core/database/database.service';
 import { AllExceptionsFilter } from './core/errors/exception.filter';
 import { HealthController } from './core/health/health.controller';
 import { NumberingService } from './core/numbering/numbering.service';
-import { AccountsController } from './modules/accounts/accounts.controller';
-import { AccountsService } from './modules/accounts/accounts.service';
+import { MetaController, recordController } from './core/records/records.controller';
+import { RecordsService } from './core/records/records.service';
+import { CrmHooks } from './modules/crm/crm.hooks';
+import {
+  DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
+} from './modules/crm/crm.controller';
+import { DocumentsController, DocumentsService } from './modules/documents/documents.service';
 import {
   DocumentSeriesController, IssuingEntitiesController,
 } from './modules/issuing-entities/issuing-entities.controller';
@@ -24,8 +31,8 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, RecordsService],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, RecordsService],
 })
 export class CoreModule {}
 
@@ -34,10 +41,13 @@ export class CoreModule {}
   controllers: [
     HealthController, AuthController, ApiKeysController, AuditController, SearchController,
     CustomFieldsAdminController, CustomFieldsController,
-    IssuingEntitiesController, DocumentSeriesController, AccountsController,
+    IssuingEntitiesController, DocumentSeriesController, MetaController,
+    // Specific routes (convert, issue) before the generic /:id ones.
+    LeadConversionController, DocumentsController, PipelinesController, DirectoryController,
+    ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    AccountsService,
+    CrmHooks, DocumentsService, LeadConversionService,
     CustomFieldsAdminService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.

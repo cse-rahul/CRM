@@ -50,7 +50,7 @@ describe('definitions', () => {
     expect((await defineField({ apiName: 'f1', label: 'F', type: 'FORMULA', options: { expression: 'seats *' } }).expect(422)).body.code).toBe('INVALID_FORMULA');
     expect((await defineField({ apiName: 'f2', label: 'F', type: 'FORMULA', options: { expression: 'region * 2' } }).expect(422)).body.code).toBe('INVALID_FORMULA');
     expect((await defineField({ apiName: 'u1', label: 'U', type: 'DATE', unique: true }).expect(422)).body.code).toBe('INVALID_FIELD');
-    expect((await w.http().post('/api/v1/admin/custom-fields').set(bearer(admin)).send({ module: 'INVOICE', apiName: 'xx', label: 'X', type: 'TEXT' }).expect(422)).body.code)
+    expect((await w.http().post('/api/v1/admin/custom-fields').set(bearer(admin)).send({ module: 'CAMPAIGN', apiName: 'xx', label: 'X', type: 'TEXT' }).expect(422)).body.code)
       .toBe('MODULE_NOT_CUSTOMISABLE');
   });
 

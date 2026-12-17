@@ -79,6 +79,13 @@ model User {
   issuingEntities UserIssuingEntity[]
   apiKeys         ApiKey[]
   ownedAccounts   Account[]           @relation("AccountOwner")
+  ownedLeads      Lead[]              @relation("LeadOwner")
+  ownedContacts   Contact[]           @relation("ContactOwner")
+  ownedDeals      Deal[]              @relation("DealOwner")
+  ownedProducts   Product[]           @relation("ProductOwner")
+  ownedQuotes     Quote[]             @relation("QuoteOwner")
+  ownedOrders     SalesOrder[]        @relation("SalesOrderOwner")
+  ownedInvoices   Invoice[]           @relation("InvoiceOwner")
   searchDocuments SearchDocument[]    @relation("SearchDocumentOwner")
 
   @@unique([tenantId, email])
@@ -182,11 +189,18 @@ model TeamMember {
 }
 
 model Territory {
-  id       String          @id @default(uuid()) @db.Uuid
-  tenantId String          @db.Uuid
-  name     String
-  users    UserTerritory[]
-  accounts Account[]
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  name        String
+  users       UserTerritory[]
+  accounts    Account[]
+  leads       Lead[]
+  contacts    Contact[]
+  deals       Deal[]
+  quotes      Quote[]
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
+  products    Product[]
 
   @@unique([tenantId, name])
 }
@@ -434,8 +448,11 @@ model IssuingEntity {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  users  UserIssuingEntity[]
-  series DocumentSeries[]
+  users       UserIssuingEntity[]
+  series      DocumentSeries[]
+  quotes      Quote[]
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
 
   @@unique([tenantId, code])
   @@unique([tenantId, gstin])
@@ -500,9 +517,16 @@ model Account {
   id               String     @id @default(uuid()) @db.Uuid
   tenantId         String     @db.Uuid
   name             String
+  accountType      String?
+  /// REGULAR, SEZ or OVERSEAS: decides tax on quotes and invoices.
+  customerKind     String     @default("REGULAR")
   gstin            String?
   pan              String?
   industry         String?
+  email            String?
+  annualRevenue    Decimal?   @db.Decimal(16, 2)
+  employees        Int?
+  description      String?
   website          String?
   phone            String?
   billingStateCode String?
@@ -521,6 +545,12 @@ model Account {
   createdBy        String?    @db.Uuid
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
+
+  contacts    Contact[]
+  deals       Deal[]
+  quotes      Quote[]
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
 
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
@@ -547,4 +577,450 @@ model SearchDocument {
   @@id([module, recordId])
   @@index([tenantId, module])
   @@index([ownerId])
+}
+
+model Lead {
+  id                 String     @id @default(uuid()) @db.Uuid
+  tenantId           String     @db.Uuid
+  salutation         String?
+  firstName          String?
+  lastName           String
+  /// First and last name, kept by the app for lists, search and lookups.
+  name               String
+  company            String?
+  title              String?
+  email              String?
+  phone              String?
+  mobile             String?
+  website            String?
+  leadSource         String?
+  leadStatus         String     @default("New")
+  industry           String?
+  annualRevenue      Decimal?   @db.Decimal(16, 2)
+  employees          Int?
+  rating             String?
+  gstin              String?
+  address            Json?
+  description        String?
+  convertedAt        DateTime?
+  convertedAccountId String?    @db.Uuid
+  convertedContactId String?    @db.Uuid
+  convertedDealId    String?    @db.Uuid
+  ownerId            String     @db.Uuid
+  owner              User       @relation("LeadOwner", fields: [ownerId], references: [id])
+  territoryId        String?    @db.Uuid
+  territory          Territory? @relation(fields: [territoryId], references: [id])
+  customFields       Json       @default("{}")
+  version            Int        @default(1)
+  deletedAt          DateTime?
+  deletedBy          String?    @db.Uuid
+  createdBy          String?    @db.Uuid
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+}
+
+model Contact {
+  id             String     @id @default(uuid()) @db.Uuid
+  tenantId       String     @db.Uuid
+  salutation     String?
+  firstName      String?
+  lastName       String
+  name           String
+  accountId      String?    @db.Uuid
+  account        Account?   @relation(fields: [accountId], references: [id])
+  title          String?
+  department     String?
+  email          String?
+  phone          String?
+  mobile         String?
+  dateOfBirth    DateTime?  @db.Date
+  leadSource     String?
+  mailingAddress Json?
+  description    String?
+  ownerId        String     @db.Uuid
+  owner          User       @relation("ContactOwner", fields: [ownerId], references: [id])
+  territoryId    String?    @db.Uuid
+  territory      Territory? @relation(fields: [territoryId], references: [id])
+  customFields   Json       @default("{}")
+  version        Int        @default(1)
+  deletedAt      DateTime?
+  deletedBy      String?    @db.Uuid
+  createdBy      String?    @db.Uuid
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  deals       Deal[]
+  quotes      Quote[]
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([accountId])
+}
+
+model Pipeline {
+  id        String          @id @default(uuid()) @db.Uuid
+  tenantId  String          @db.Uuid
+  name      String
+  isDefault Boolean         @default(false)
+  sortOrder Int             @default(0)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  stages    PipelineStage[]
+  deals     Deal[]
+
+  @@unique([tenantId, name])
+}
+
+model PipelineStage {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  pipelineId     String   @db.Uuid
+  pipeline       Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  name           String
+  /// OPEN, WON or LOST.
+  kind           String   @default("OPEN")
+  probability    Int      @default(0)
+  sortOrder      Int      @default(0)
+  /// Stage gate: a deal cannot enter this stage while any of these fields is empty.
+  requiredFields String[] @default([])
+  deals          Deal[]
+
+  @@unique([pipelineId, name])
+}
+
+model Deal {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @db.Uuid
+  name         String
+  accountId    String?       @db.Uuid
+  account      Account?      @relation(fields: [accountId], references: [id])
+  contactId    String?       @db.Uuid
+  contact      Contact?      @relation(fields: [contactId], references: [id])
+  pipelineId   String        @db.Uuid
+  pipeline     Pipeline      @relation(fields: [pipelineId], references: [id])
+  stageId      String        @db.Uuid
+  stage        PipelineStage @relation(fields: [stageId], references: [id])
+  amount       Decimal?      @db.Decimal(16, 2)
+  closingDate  DateTime?     @db.Date
+  probability  Int?
+  dealType     String?
+  leadSource   String?
+  nextStep     String?
+  description  String?
+  ownerId      String        @db.Uuid
+  owner        User          @relation("DealOwner", fields: [ownerId], references: [id])
+  territoryId  String?       @db.Uuid
+  territory    Territory?    @relation(fields: [territoryId], references: [id])
+  customFields Json          @default("{}")
+  version      Int           @default(1)
+  deletedAt    DateTime?
+  deletedBy    String?       @db.Uuid
+  createdBy    String?       @db.Uuid
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  quotes      Quote[]
+  salesOrders SalesOrder[]
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([accountId])
+  @@index([stageId])
+}
+
+model Product {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @db.Uuid
+  name         String
+  code         String?
+  /// GOODS or SERVICE: goods follow the shipping state for place of supply.
+  productType  String     @default("SERVICE")
+  hsnSac       String?
+  unit         String?
+  unitPrice    Decimal    @db.Decimal(14, 2)
+  taxRate      Decimal    @default(18) @db.Decimal(5, 2)
+  vendorName   String?
+  isActive     Boolean    @default(true)
+  description  String?
+  ownerId      String     @db.Uuid
+  owner        User       @relation("ProductOwner", fields: [ownerId], references: [id])
+  territoryId  String?    @db.Uuid
+  territory    Territory? @relation(fields: [territoryId], references: [id])
+  customFields Json       @default("{}")
+  version      Int        @default(1)
+  deletedAt    DateTime?
+  deletedBy    String?    @db.Uuid
+  createdBy    String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  quoteLines      QuoteLine[]
+  salesOrderLines SalesOrderLine[]
+  invoiceLines    InvoiceLine[]
+
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+}
+
+model Quote {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  number            String?
+  subject           String
+  status            String        @default("Draft")
+  entityId          String        @db.Uuid
+  entity            IssuingEntity @relation(fields: [entityId], references: [id])
+  accountId         String        @db.Uuid
+  account           Account       @relation(fields: [accountId], references: [id])
+  contactId         String?       @db.Uuid
+  contact           Contact?      @relation(fields: [contactId], references: [id])
+  dealId            String?       @db.Uuid
+  deal              Deal?         @relation(fields: [dealId], references: [id])
+  quoteDate         DateTime      @db.Date
+  validUntil        DateTime?     @db.Date
+  customerGstin     String?
+  billingAddress    Json?
+  shippingAddress   Json?
+  billingStateCode  String?
+  shippingStateCode String?
+  /// Set from determineTax() whenever lines or tax inputs change.
+  placeOfSupply     String?
+  taxMode           String?
+  supplyType        String?
+  subTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  discountTotal     Decimal       @default(0) @db.Decimal(16, 2)
+  taxableTotal      Decimal       @default(0) @db.Decimal(16, 2)
+  cgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  sgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  igstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  taxTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  grandTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  terms             String?
+  notes             String?
+  ownerId           String        @db.Uuid
+  owner             User          @relation("QuoteOwner", fields: [ownerId], references: [id])
+  territoryId       String?       @db.Uuid
+  territory         Territory?    @relation(fields: [territoryId], references: [id])
+  customFields      Json          @default("{}")
+  version           Int           @default(1)
+  deletedAt         DateTime?
+  deletedBy         String?       @db.Uuid
+  createdBy         String?       @db.Uuid
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  lines       QuoteLine[]
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
+
+  @@unique([entityId, number])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([accountId])
+}
+
+model QuoteLine {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  quoteId         String   @db.Uuid
+  quote           Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  sortOrder       Int      @default(0)
+  productId       String?  @db.Uuid
+  product         Product? @relation(fields: [productId], references: [id])
+  description     String
+  hsnSac          String?
+  isService       Boolean  @default(true)
+  quantity        Decimal  @db.Decimal(14, 3)
+  unit            String?
+  unitPrice       Decimal  @db.Decimal(14, 2)
+  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal  @db.Decimal(5, 2)
+  taxable         Decimal  @db.Decimal(16, 2)
+  cgst            Decimal  @db.Decimal(16, 2)
+  sgst            Decimal  @db.Decimal(16, 2)
+  igst            Decimal  @db.Decimal(16, 2)
+  total           Decimal  @db.Decimal(16, 2)
+
+  @@index([quoteId])
+}
+
+model SalesOrder {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  number            String?
+  subject           String
+  status            String        @default("Draft")
+  entityId          String        @db.Uuid
+  entity            IssuingEntity @relation(fields: [entityId], references: [id])
+  accountId         String        @db.Uuid
+  account           Account       @relation(fields: [accountId], references: [id])
+  contactId         String?       @db.Uuid
+  contact           Contact?      @relation(fields: [contactId], references: [id])
+  dealId            String?       @db.Uuid
+  deal              Deal?         @relation(fields: [dealId], references: [id])
+  quoteId           String?       @db.Uuid
+  quote             Quote?        @relation(fields: [quoteId], references: [id])
+  orderDate         DateTime      @db.Date
+  expectedDelivery  DateTime?     @db.Date
+  customerPoNumber  String?
+  customerGstin     String?
+  billingAddress    Json?
+  shippingAddress   Json?
+  billingStateCode  String?
+  shippingStateCode String?
+  /// Set from determineTax() whenever lines or tax inputs change.
+  placeOfSupply     String?
+  taxMode           String?
+  supplyType        String?
+  subTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  discountTotal     Decimal       @default(0) @db.Decimal(16, 2)
+  taxableTotal      Decimal       @default(0) @db.Decimal(16, 2)
+  cgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  sgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  igstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  taxTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  grandTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  terms             String?
+  notes             String?
+  ownerId           String        @db.Uuid
+  owner             User          @relation("SalesOrderOwner", fields: [ownerId], references: [id])
+  territoryId       String?       @db.Uuid
+  territory         Territory?    @relation(fields: [territoryId], references: [id])
+  customFields      Json          @default("{}")
+  version           Int           @default(1)
+  deletedAt         DateTime?
+  deletedBy         String?       @db.Uuid
+  createdBy         String?       @db.Uuid
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  lines    SalesOrderLine[]
+  invoices Invoice[]
+
+  @@unique([entityId, number])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([accountId])
+}
+
+model SalesOrderLine {
+  id              String     @id @default(uuid()) @db.Uuid
+  tenantId        String     @db.Uuid
+  salesOrderId    String     @db.Uuid
+  salesOrder      SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  sortOrder       Int        @default(0)
+  productId       String?    @db.Uuid
+  product         Product?   @relation(fields: [productId], references: [id])
+  description     String
+  hsnSac          String?
+  isService       Boolean    @default(true)
+  quantity        Decimal    @db.Decimal(14, 3)
+  unit            String?
+  unitPrice       Decimal    @db.Decimal(14, 2)
+  discountPercent Decimal    @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal    @db.Decimal(5, 2)
+  taxable         Decimal    @db.Decimal(16, 2)
+  cgst            Decimal    @db.Decimal(16, 2)
+  sgst            Decimal    @db.Decimal(16, 2)
+  igst            Decimal    @db.Decimal(16, 2)
+  total           Decimal    @db.Decimal(16, 2)
+
+  @@index([salesOrderId])
+}
+
+model Invoice {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @db.Uuid
+  number            String?
+  subject           String
+  status            String        @default("Draft")
+  entityId          String        @db.Uuid
+  entity            IssuingEntity @relation(fields: [entityId], references: [id])
+  accountId         String        @db.Uuid
+  account           Account       @relation(fields: [accountId], references: [id])
+  contactId         String?       @db.Uuid
+  contact           Contact?      @relation(fields: [contactId], references: [id])
+  quoteId           String?       @db.Uuid
+  quote             Quote?        @relation(fields: [quoteId], references: [id])
+  salesOrderId      String?       @db.Uuid
+  salesOrder        SalesOrder?   @relation(fields: [salesOrderId], references: [id])
+  /// Drafts carry the planned date; issue() fixes it and allocates the number.
+  invoiceDate       DateTime      @db.Date
+  dueDate           DateTime?     @db.Date
+  issuedAt          DateTime?
+  amountPaid        Decimal       @default(0) @db.Decimal(16, 2)
+  customerGstin     String?
+  billingAddress    Json?
+  shippingAddress   Json?
+  billingStateCode  String?
+  shippingStateCode String?
+  /// Set from determineTax() whenever lines or tax inputs change.
+  placeOfSupply     String?
+  taxMode           String?
+  supplyType        String?
+  subTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  discountTotal     Decimal       @default(0) @db.Decimal(16, 2)
+  taxableTotal      Decimal       @default(0) @db.Decimal(16, 2)
+  cgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  sgstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  igstTotal         Decimal       @default(0) @db.Decimal(16, 2)
+  taxTotal          Decimal       @default(0) @db.Decimal(16, 2)
+  grandTotal        Decimal       @default(0) @db.Decimal(16, 2)
+  terms             String?
+  notes             String?
+  ownerId           String        @db.Uuid
+  owner             User          @relation("InvoiceOwner", fields: [ownerId], references: [id])
+  territoryId       String?       @db.Uuid
+  territory         Territory?    @relation(fields: [territoryId], references: [id])
+  customFields      Json          @default("{}")
+  version           Int           @default(1)
+  deletedAt         DateTime?
+  deletedBy         String?       @db.Uuid
+  createdBy         String?       @db.Uuid
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  lines InvoiceLine[]
+
+  @@unique([entityId, number])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([accountId])
+}
+
+model InvoiceLine {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  invoiceId       String   @db.Uuid
+  invoice         Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sortOrder       Int      @default(0)
+  productId       String?  @db.Uuid
+  product         Product? @relation(fields: [productId], references: [id])
+  description     String
+  hsnSac          String?
+  isService       Boolean  @default(true)
+  quantity        Decimal  @db.Decimal(14, 3)
+  unit            String?
+  unitPrice       Decimal  @db.Decimal(14, 2)
+  discountPercent Decimal  @default(0) @db.Decimal(5, 2)
+  taxRate         Decimal  @db.Decimal(5, 2)
+  taxable         Decimal  @db.Decimal(16, 2)
+  cgst            Decimal  @db.Decimal(16, 2)
+  sgst            Decimal  @db.Decimal(16, 2)
+  igst            Decimal  @db.Decimal(16, 2)
+  total           Decimal  @db.Decimal(16, 2)
+
+  @@index([invoiceId])
 }
