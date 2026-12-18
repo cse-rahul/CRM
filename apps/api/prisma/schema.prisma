@@ -68,6 +68,8 @@ model OrgSettings {
   accessTokenMinutes    Int      @default(15)
   refreshTokenDays      Int      @default(14)
   discountApprovalLimit Decimal? @db.Decimal(5, 2) // empty = approvals off
+  /// When licences sold on an invoice reach the customer's subscription: INVOICE_ISSUED or PAYMENT_CONFIRMED.
+  seatApplyOn           String   @default("INVOICE_ISSUED")
   updatedAt             DateTime @updatedAt
 }
 
@@ -617,6 +619,7 @@ model Account {
   salesOrders SalesOrder[]
   invoices    Invoice[]
   assets      Asset[]
+  subscriptions Subscription[]
 
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
@@ -792,14 +795,28 @@ model Deal {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  quotes      Quote[]
-  salesOrders SalesOrder[]
+  /// NEW, UPSELL (more users on a subscription), CROSS_SELL (another product) or RENEWAL.
+  kind           String        @default("NEW")
+  parentDealId   String?       @db.Uuid
+  parentDeal     Deal?         @relation("DealParent", fields: [parentDealId], references: [id])
+  childDeals     Deal[]        @relation("DealParent")
+  /// Upsells and renewals: the subscription they change.
+  subscriptionId String?       @db.Uuid
+  subscription   Subscription? @relation("DealSubscription", fields: [subscriptionId], references: [id])
+  /// Client key of the upsell / cross-sell request that created the deal, so a double submit returns the same deal.
+  requestKey     String?
 
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  subscriptions Subscription[] @relation("SubscriptionOrigin")
+
+  @@unique([tenantId, requestKey])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
   @@index([stageId])
+  @@index([parentDealId])
 }
 
 model Product {
@@ -859,6 +876,7 @@ model Product {
   goodsReceiptLines  GoodsReceiptLine[]
   deliveryLines      DeliveryLine[]
 
+  subscriptions      Subscription[]
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
@@ -915,6 +933,7 @@ model Quote {
   updatedAt         DateTime      @updatedAt
 
   lines       QuoteLine[]
+  versions          QuoteVersion[]
   salesOrders SalesOrder[]
   invoices    Invoice[]
 
@@ -955,6 +974,12 @@ model QuoteLine {
   termEnd         DateTime? @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
   prorata         Json?
+  /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
+  subscriptionId     String?       @db.Uuid
+  subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
+  subscriptionAction String?
+  /// Frozen pricing facts (list price, prorated price, days, end date, cycle), so later changes never alter this line.
+  snapshot           Json?
 
   @@index([quoteId])
 }
@@ -1065,6 +1090,13 @@ model SalesOrderLine {
   termEnd         DateTime?        @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
   prorata         Json?
+  /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
+  subscriptionId     String?       @db.Uuid
+  subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
+  subscriptionAction String?
+  /// Frozen pricing facts (list price, prorated price, days, end date, cycle), so later changes never alter this line.
+  snapshot           Json?
+  originOf           Subscription? @relation("SubscriptionLine")
   /// Goods delivered against this line so far.
   deliveredQty    Decimal          @default(0) @db.Decimal(14, 3)
   deliveryLines   DeliveryLine[]
@@ -1170,6 +1202,14 @@ model InvoiceLine {
   termEnd         DateTime?       @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
   prorata         Json?
+  /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
+  subscriptionId     String?       @db.Uuid
+  subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
+  subscriptionAction String?
+  /// Frozen pricing facts (list price, prorated price, days, end date, cycle), so later changes never alter this line.
+  snapshot           Json?
+  /// The sales order line this invoice line bills, when converted from an order.
+  orderLineId        String?       @db.Uuid
 
   @@index([invoiceId])
   @@index([parentLineId])
@@ -1493,4 +1533,96 @@ model UserIdentity {
 
   @@unique([tenantId, provider, subject])
   @@index([provider, subject])
+}
+
+// ─────────────────────────── Customer subscriptions ───────────────────────────
+
+/// Licences a customer holds: created when the invoice for a new licence line is issued, then changed only through
+/// SubscriptionChange rows (users added, renewals).
+model Subscription {
+  id               String         @id @default(uuid()) @db.Uuid
+  tenantId         String         @db.Uuid
+  accountId        String         @db.Uuid
+  account          Account        @relation(fields: [accountId], references: [id])
+  productId        String?        @db.Uuid
+  product          Product?       @relation(fields: [productId], references: [id])
+  /// The deal that sold it (deal kind NEW or CROSS_SELL).
+  dealId           String?        @db.Uuid
+  deal             Deal?          @relation("SubscriptionOrigin", fields: [dealId], references: [id])
+  /// The sales order line it came from, when there was one.
+  salesOrderLineId String?        @unique @db.Uuid
+  salesOrderLine   SalesOrderLine? @relation("SubscriptionLine", fields: [salesOrderLineId], references: [id])
+  name             String
+  /// MONTHLY or ANNUAL.
+  billingCycle     String
+  /// Price per user per billing cycle, before discount.
+  unitPrice        Decimal        @db.Decimal(14, 2)
+  discountPercent  Decimal        @default(0) @db.Decimal(5, 2)
+  taxRate          Decimal        @db.Decimal(5, 2)
+  hsnSac           String?
+  seats            Int
+  startDate        DateTime       @db.Date
+  endDate          DateTime       @db.Date
+  /// ACTIVE or CANCELLED; an ACTIVE subscription past its end date reads as EXPIRED.
+  status           String         @default("ACTIVE")
+  version          Int            @default(1)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  changes    SubscriptionChange[]
+  deals      Deal[]               @relation("DealSubscription")
+  quoteLines QuoteLine[]
+  orderLines SalesOrderLine[]
+  invoiceLines InvoiceLine[]
+
+  @@index([tenantId, accountId])
+  @@index([dealId])
+  @@index([tenantId, endDate])
+}
+
+/// Append-only ledger of seat and term changes. A row is applied once (appliedAt), inside a transaction that holds a
+/// row lock on the subscription.
+model SubscriptionChange {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @db.Uuid
+  subscriptionId String       @db.Uuid
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  /// NEW, ADD_SEATS or RENEWAL.
+  type           String
+  seatsDelta     Int
+  seatsAfter     Int?
+  effectiveDate  DateTime     @db.Date
+  /// RENEWAL: the new end date.
+  endDateAfter   DateTime?    @db.Date
+  prorationDays  Int?
+  cycleDays      Int?
+  /// Taxable amount billed for the change.
+  amount         Decimal      @db.Decimal(16, 2)
+  dealId         String?      @db.Uuid
+  invoiceId      String?      @db.Uuid
+  invoiceLineId  String?      @unique @db.Uuid
+  /// The sales order line the change came from, so invoicing an order that was already counted adds nothing twice.
+  orderLineId    String?      @db.Uuid
+  appliedAt      DateTime?
+  createdBy      String?      @db.Uuid
+  createdAt      DateTime     @default(now())
+
+  @@index([subscriptionId, createdAt])
+  @@index([invoiceId])
+  @@index([orderLineId])
+}
+
+/// A frozen copy of a quote (header, lines, totals) with its PDF, numbered 1, 2, 3… per quote.
+model QuoteVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  quoteId   String   @db.Uuid
+  quote     Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  revision  Int
+  snapshot  Json
+  pdf       Bytes
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([quoteId, revision])
 }

@@ -12,11 +12,12 @@ import { RequestContext } from '../../core/context/request-context';
 import { DatabaseService, type Tx } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
 import { NumberingService } from '../../core/numbering/numbering.service';
-import { serialize, type FieldDef } from '../../core/records/fields';
+import { serialize, toData, type FieldDef } from '../../core/records/fields';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
-import { RECURRING_CATEGORIES, type LineInput } from '../defs';
+import { RECURRING_CATEGORIES, type LineInput, type LineSnapshot } from '../defs';
+import { addSeatsSnapshot, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
 import { LicencesService, LineProblem } from '../licences/licences.service';
 import { billLine, termEndFor, type ProrataBreakdown } from '../licences/schedule';
 
@@ -54,7 +55,7 @@ const TAX_ERRORS: Record<string, string> = {
   SEZ_NEEDS_GSTIN: 'An SEZ customer needs a GSTIN',
 };
 
-interface ComputedLine extends LineInput {
+export interface ComputedLine extends LineInput {
   gross: Decimal;
   tax: LineTax;
   serviceEnd?: string | null;
@@ -78,6 +79,7 @@ const lineError = (i: number, field: string, message: string) =>
 @Injectable()
 export class DocumentsService implements OnModuleInit {
   private readonly computed = new WeakMap<object, ComputedLine[]>();
+  private readonly issueListeners: ((tx: Tx, invoiceId: string) => Promise<void>)[] = [];
 
   constructor(
     private readonly db: DatabaseService,
@@ -129,7 +131,7 @@ export class DocumentsService implements OnModuleInit {
   }
 
   /** Copy party details, work out GST and the totals, and number new quotes, orders and purchase orders. */
-  private async prepare(m: DocModule, ctx: WriteContext): Promise<void> {
+  private async prepare(m: DocModule, ctx: WriteContext, opts: { dryRun?: boolean } = {}): Promise<void> {
     const { tx, input, existing, data } = ctx;
     const cfg = DOCS[m];
     const merged = (k: string) => (k in data ? data[k] : existing?.[k]);
@@ -236,6 +238,8 @@ export class DocumentsService implements OnModuleInit {
         discountPercent: String(r.discountPercent), taxRate: String(r.taxRate),
         ...(m === 'PURCHASE_ORDER' ? {} : {
           ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), billingTerm: r.billingTerm as LineInput['billingTerm'], serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
+          subscriptionId: r.subscriptionId as string | null, subscriptionAction: r.subscriptionAction as LineInput['subscriptionAction'],
+          snapshot: (r.snapshot as LineSnapshot | null) ?? null, ...(m === 'INVOICE' ? { orderLineId: r.orderLineId as string | null } : {}),
         }),
       }));
     } else {
@@ -275,7 +279,7 @@ export class DocumentsService implements OnModuleInit {
 
     if (ctx.mode === 'create') {
       if (m === 'INVOICE') data.status = 'Draft';
-      if (cfg.numberOnCreate) {
+      if (cfg.numberOnCreate && !opts.dryRun) {
         const id = randomUUID();
         const alloc = await this.numbering.allocate({ entityId: entity.id, docType: cfg.docType, documentDate: date, recordId: id });
         data.id = id;
@@ -313,10 +317,25 @@ export class DocumentsService implements OnModuleInit {
     for (const [i, l] of lines.entries()) {
       const plain = () => round(new Decimal(l.quantity).times(l.unitPrice), 2);
       if (m === 'PURCHASE_ORDER') {
-        if (l.parentLineId || l.serviceStart || l.termEnd) throw lineError(i, 'serviceStart', 'Purchase order lines cannot bill licences');
+        if (l.parentLineId || l.serviceStart || l.termEnd || l.subscriptionId || l.snapshot) throw lineError(i, 'serviceStart', 'Purchase order lines cannot bill licences');
         out.push({ ...l, gross: plain() });
         continue;
       }
+      if (l.orderLineId && m !== 'INVOICE') throw lineError(i, 'orderLineId', 'Only invoice lines point at an order line');
+      if (l.subscriptionId || l.subscriptionAction) {
+        out.push(await this.priceSubscriptionLine(tx, i, l, date, accountId));
+        continue;
+      }
+      if (l.snapshot?.kind === 'CO_TERM') {
+        // A new product sold to end with another subscription: the price for the days left, frozen at sale.
+        const s = l.snapshot;
+        out.push({
+          ...l, billingTerm: termOf(s.billingCycle), unitPrice: s.unitPrice, serviceStart: s.effectiveDate, serviceEnd: s.periodEnd, termEnd: s.endDate,
+          prorata: null, gross: round(new Decimal(l.quantity).times(s.unitPrice), 2),
+        });
+        continue;
+      }
+      if (l.snapshot) throw lineError(i, 'snapshot', 'This kind of line needs a subscription');
       if (l.parentLineId) {
         if (m === 'QUOTE') throw lineError(i, 'parentLineId', 'Add licences on a sales order, not a quote');
         try {
@@ -345,6 +364,38 @@ export class DocumentsService implements OnModuleInit {
     return out;
   }
 
+  /**
+   * A line that adds users to a customer subscription (ADD_SEATS) or renews it (RENEWAL). The price comes from the
+   * subscription, frozen in the line's snapshot: a line converted from a quote keeps its snapshot, a new line is
+   * priced now. Added users are charged per user for the days left in the period; renewals at the full price.
+   */
+  private async priceSubscriptionLine(tx: Tx, i: number, l: LineInput, date: string, accountId: string | null) {
+    if (!l.subscriptionId || !l.subscriptionAction) throw lineError(i, 'subscriptionId', 'Choose the subscription and whether the line adds users or renews it');
+    if (l.parentLineId) throw lineError(i, 'parentLineId', 'A line adds licences to an order line or to a subscription, not both');
+    const sub = await tx.subscription.findUnique({ where: { id: l.subscriptionId } });
+    if (!sub) throw lineError(i, 'subscriptionId', 'Unknown subscription');
+    if (sub.accountId !== accountId) throw lineError(i, 'subscriptionId', 'That subscription belongs to another account');
+    if (!/^\d+(\.0+)?$/.test(l.quantity)) throw lineError(i, 'quantity', 'Use a whole number of users');
+    const kind = l.subscriptionAction;
+    let snap = l.snapshot && l.snapshot.kind === kind ? l.snapshot : null;
+    if (!snap) {
+      if (sub.status !== 'ACTIVE') throw lineError(i, 'subscriptionId', 'That subscription is not active');
+      try {
+        snap = kind === 'ADD_SEATS' ? addSeatsSnapshot(sub, l.serviceStart ?? date) : renewalSnapshot(sub);
+      } catch (e) {
+        if (e instanceof ProrateError) throw lineError(i, 'serviceStart', e.message);
+        throw e;
+      }
+    }
+    // Added users always take the co-terminous price; a renewal price can be changed on the line.
+    const unitPrice = kind === 'ADD_SEATS' ? snap.unitPrice : l.unitPrice;
+    return {
+      ...l, productId: l.productId ?? sub.productId, billingTerm: termOf(snap.billingCycle), unitPrice,
+      serviceStart: snap.effectiveDate, serviceEnd: snap.periodEnd, termEnd: snap.endDate, snapshot: snap, prorata: null,
+      gross: round(new Decimal(l.quantity).times(unitPrice), 2),
+    };
+  }
+
   /** Keep line ids stable (update in place, add, remove) so the timeline shows real line changes. */
   private async writeLines(m: DocModule, tx: Tx, id: string, lines: ComputedLine[] | undefined): Promise<void> {
     if (!lines) return;
@@ -365,6 +416,9 @@ export class DocumentsService implements OnModuleInit {
         Object.assign(data, {
           ...(m === 'QUOTE' ? {} : { parentLineId: l.parentLineId ?? null }), billingTerm: l.billingTerm ?? null, serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
           termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          subscriptionId: l.subscriptionId ?? null, subscriptionAction: l.subscriptionAction ?? null,
+          snapshot: l.snapshot ? (l.snapshot as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          ...(m === 'INVOICE' ? { orderLineId: l.orderLineId ?? null } : {}),
         });
       }
       if (l.id && current.has(l.id) && !kept.has(l.id)) {
@@ -378,6 +432,20 @@ export class DocumentsService implements OnModuleInit {
     if (removed.length) await d.deleteMany({ where: { id: { in: removed } } });
   }
 
+  /** Run something in the same transaction as every invoice issue (e.g. applying licences to subscriptions). */
+  onIssue(listener: (tx: Tx, invoiceId: string) => Promise<void>): void {
+    this.issueListeners.push(listener);
+  }
+
+  /** Price a document without saving it: lines, GST and totals exactly as create() would work them out. */
+  async dryRun(m: DocModule, input: Row): Promise<{ data: Row; lines: ComputedLine[] }> {
+    return this.db.tx(async (tx) => {
+      const ctx: WriteContext = { tx, mode: 'create', input, existing: null, data: { ...toData(this.records.def(m).fields, input) } };
+      await this.prepare(m, ctx, { dryRun: true });
+      return { data: ctx.data, lines: this.computed.get(input) ?? [] };
+    });
+  }
+
   /** Quote → sales order or invoice; sales order → invoice. Goes through create(), so every check applies. */
   async convert(from: DocModule, id: string, to: DocModule) {
     if (from === to || from === 'INVOICE' || from === 'PURCHASE_ORDER' || to === 'QUOTE' || to === 'PURCHASE_ORDER') {
@@ -389,6 +457,9 @@ export class DocumentsService implements OnModuleInit {
       productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
       quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
       ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), billingTerm: l.billingTerm ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
+      ...(l.subscriptionId ? { subscriptionId: l.subscriptionId, subscriptionAction: l.subscriptionAction } : {}),
+      ...(l.snapshot ? { snapshot: l.snapshot } : {}),
+      ...(to === 'INVOICE' ? { orderLineId: from === 'SALES_ORDER' ? l.id : (l.orderLineId ?? null) } : {}),
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const body: Row = {
@@ -457,6 +528,7 @@ export class DocumentsService implements OnModuleInit {
         data: { status: 'Issued', number: alloc.number, issuedAt: new Date(), version: { increment: 1 } },
       });
       if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this invoice. Reload and try again');
+      for (const listener of this.issueListeners) await listener(tx, id);
       return this.records.get('INVOICE', id);
     });
   }

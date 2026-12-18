@@ -32,7 +32,9 @@ export const PRODUCT_CATEGORIES = ['Hardware', 'Software', 'AMC', 'Services'] as
 export const RECURRING_CATEGORIES: readonly string[] = ['Software', 'AMC'];
 export const QUOTE_STATUSES = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'] as const;
 export const ORDER_STATUSES = ['Draft', 'Confirmed', 'Delivered', 'Cancelled'] as const;
-export const INVOICE_STATUSES = ['Draft', 'Issued', 'Cancelled'] as const;
+export const INVOICE_STATUSES = ['Draft', 'Issued', 'Paid', 'Cancelled'] as const;
+export const DEAL_KINDS = ['NEW', 'UPSELL', 'CROSS_SELL', 'RENEWAL'] as const;
+export const SUBSCRIPTION_ACTIONS = ['ADD_SEATS', 'RENEWAL'] as const;
 export const ORDER_TYPES = ['New', 'Add-on', 'Renewal'] as const;
 export const BILLING_TYPES = ['One-time', 'Recurring'] as const;
 export const BILLING_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const;
@@ -169,6 +171,7 @@ const DEAL: ModuleDef = {
   related: [
     { module: 'QUOTE', field: 'dealId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'dealId', label: 'Sales orders' },
+    { module: 'DEAL', field: 'parentDealId', label: 'Upsell, cross-sell and renewal deals' },
   ],
   features: { kanban: 'stageId' },
   fields: [
@@ -181,6 +184,9 @@ const DEAL: ModuleDef = {
     { name: 'stageId', label: 'Stage', type: 'lookup', lookup: { module: 'PIPELINE_STAGE', relation: 'stage' }, section: 'Deal information', list: true },
     { name: 'probability', label: 'Probability (%)', type: 'integer', section: 'Deal information' },
     { name: 'dealType', label: 'Type', type: 'picklist', options: DEAL_TYPES, section: 'Deal information' },
+    { name: 'kind', label: 'Deal kind', type: 'picklist', options: DEAL_KINDS, readOnly: true, section: 'Deal information', list: true,
+      hint: 'NEW for a first sale; UPSELL, CROSS_SELL and RENEWAL deals are created from a won deal.' },
+    { name: 'parentDealId', label: 'Parent deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'parentDeal' }, readOnly: true, section: 'Deal information' },
     { name: 'leadSource', label: 'Lead source', type: 'picklist', options: LEAD_SOURCES, section: 'Deal information' },
     { name: 'nextStep', label: 'Next step', type: 'text', maxLength: 200, section: 'Deal information' },
     owner('Deal information'),
@@ -284,6 +290,28 @@ const docTerms: FieldDef[] = [
 ];
 const DOC_SECTIONS = ['Details', 'Tax and addresses', 'Totals', 'Terms', 'System'] as const;
 
+/**
+ * What a licence-change line was priced on, frozen when the line is created so later changes to the subscription
+ * never alter an old quote, order, invoice or PDF.
+ */
+export const LineSnapshot = z.object({
+  kind: z.enum(['ADD_SEATS', 'CO_TERM', 'RENEWAL']),
+  billingCycle: z.enum(['MONTHLY', 'ANNUAL']),
+  /** Full price per user per cycle. */
+  listPrice: zAmount,
+  /** Price per user for the days billed (ADD_SEATS, CO_TERM); the list price for renewals. */
+  unitPrice: zAmount,
+  effectiveDate: zLocalDate,
+  periodStart: zLocalDate,
+  periodEnd: zLocalDate,
+  /** Subscription end date the line runs to. */
+  endDate: zLocalDate,
+  remainingDays: z.number().int().min(1).max(366).optional(),
+  cycleDays: z.number().int().min(28).max(366).optional(),
+  seatsBefore: z.number().int().min(0).optional(),
+}).strict();
+export type LineSnapshot = z.infer<typeof LineSnapshot>;
+
 export const LineInput = z.object({
   id: zUuid.optional(),
   productId: zUuid.nullable().optional(),
@@ -304,6 +332,13 @@ export const LineInput = z.object({
   serviceStart: zLocalDate.nullable().optional(),
   /** New licences: last day of the term (defaults to start + the product's term). */
   termEnd: zLocalDate.nullable().optional(),
+  /** Licence changes: the customer subscription this line adds users to (ADD_SEATS) or renews (RENEWAL). */
+  subscriptionId: zUuid.nullable().optional(),
+  subscriptionAction: z.enum(SUBSCRIPTION_ACTIONS).nullable().optional(),
+  /** Frozen pricing facts, copied from the line this one was converted from. */
+  snapshot: LineSnapshot.nullable().optional(),
+  /** Invoice lines: the sales order line this line bills. */
+  orderLineId: zUuid.nullable().optional(),
 }).strict();
 export type LineInput = z.infer<typeof LineInput>;
 

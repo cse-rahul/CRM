@@ -26,6 +26,8 @@ import {
   DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
 } from './modules/crm/crm.controller';
 import { DocumentsController, DocumentsService } from './modules/documents/documents.service';
+import { QuoteVersionsController, QuoteVersionsService } from './modules/documents/quote-versions';
+import { SubscriptionsController, SubscriptionsService } from './modules/subscriptions/subscriptions.service';
 import { InventoryController, InventoryService } from './modules/inventory/inventory.service';
 import { DashboardController, DashboardService } from './modules/dashboard/dashboard.service';
 import { LicencesController, LicencesService } from './modules/licences/licences.service';
@@ -51,11 +53,11 @@ export class CoreModule {}
     CustomFieldsAdminController, CustomFieldsController, FieldRulesController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, DocumentsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
+    LeadConversionController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, DocumentsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
+    CrmHooks, DocumentsService, QuoteVersionsService, SubscriptionsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.
