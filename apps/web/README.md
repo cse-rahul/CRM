@@ -53,7 +53,7 @@ The list's filter, sort, view, page and mode are kept in the URL, so a filtered 
 Settings appear only to users with `settings.manage`, `users.manage` or `profiles.manage`; everyone else sees the
 same module pages.
 
-Ctrl+K (⌘K) opens global search from anywhere.
+Ctrl+K (⌘K) opens global search from anywhere. Results are grouped by module (Leads, Contacts, Accounts, Deals, Invoices, …) in sidebar order, five per module with **Show more** to see one module; a module picker beside the box searches just that module.
 
 The product name comes from `VITE_APP_NAME` (default “Nimit360”). Design tokens (brand colours, sidebar ink, canvas, chart colour, shadows) are in `src/index.css`; shared components in `src/components/ui`; charts in `src/components/charts.tsx`.
 

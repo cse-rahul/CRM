@@ -49,7 +49,7 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
 - **List filters**: `?filter=[{"field":"customFields.region","op":"eq","value":"North"}]` (see `core/crud/filter.ts`).
   Filtering on a hidden field is refused.
 - **Search** reads `SearchDocument`, which per-module triggers keep current. To make a module searchable,
-  add a `search_index_generic` trigger in a migration and an entry in `SEARCHABLE` (`core/search`).
+  add a `search_index_generic` trigger in a migration and an entry in `SEARCHABLE` (`core/search`). `GET /search?q&modules&limit&perModule`: with `perModule`, up to that many hits from each module (results grouped by module) instead of the best `limit` overall.
 
 ## Inventory and licences
 

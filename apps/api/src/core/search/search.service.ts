@@ -33,6 +33,8 @@ const SearchQuery = z.object({
   q: z.string().trim().min(2).max(100),
   modules: z.string().optional().transform((v) => (v ? v.split(',').map((s) => s.trim().toUpperCase()) : undefined)),
   limit: z.coerce.number().int().min(1).max(50).default(20),
+  /** Up to this many hits from each module (for results grouped by module), instead of the best `limit` overall. */
+  perModule: z.coerce.number().int().min(1).max(25).optional(),
 });
 
 /** Words to prefix-match: 'acme inf' → 'acme:* & inf:*'. Only letters and digits survive. */
@@ -52,12 +54,13 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 export class SearchService {
   constructor(private readonly db: DatabaseService, private readonly access: AccessService) {}
 
-  async search(q: string, modules: string[] | undefined, limit: number): Promise<SearchHit[]> {
+  async search(q: string, modules: string[] | undefined, limit: number, perModule?: number): Promise<SearchHit[]> {
     const tsq = toTsQuery(q);
     if (!tsq) return [];
     const wanted = (Object.keys(SEARCHABLE) as ModuleName[]).filter((m) => !modules || modules.includes(m));
-    const perModule = await Promise.all(wanted.map((m) => this.searchModule(m, q, tsq, limit)));
-    return perModule.flat().sort((a, b) => b.score - a.score).slice(0, limit);
+    const found = await Promise.all(wanted.map((m) => this.searchModule(m, q, tsq, perModule ?? limit)));
+    const hits = found.flat().sort((a, b) => b.score - a.score);
+    return perModule ? hits : hits.slice(0, limit);
   }
 
   private async searchModule(module: ModuleName, q: string, tsq: string, limit: number): Promise<SearchHit[]> {
@@ -104,6 +107,6 @@ export class SearchController {
 
   @Get()
   async find(@Query(new ZodPipe(SearchQuery)) query: z.infer<typeof SearchQuery>) {
-    return { items: await this.search.search(query.q, query.modules, query.limit) };
+    return { items: await this.search.search(query.q, query.modules, query.limit, query.perModule) };
   }
 }

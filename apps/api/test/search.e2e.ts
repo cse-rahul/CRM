@@ -60,6 +60,17 @@ describe('matching', () => {
     expect(r.body.items[0]).toMatchObject({ module: 'ACCOUNT', recordId: acmeId, subtitle: '27AAACR5055K1Z7' });
   });
 
+  it('caps hits per module for results grouped by module', async () => {
+    for (const n of [1, 2, 3]) await w.http().post('/api/v1/leads').set(bearer(admin)).send({ lastName: `Kestrel lead ${n}`, company: 'Kestrel' }).expect(201);
+    await w.http().post('/api/v1/accounts').set(bearer(admin)).send({ name: 'Kestrel Systems' }).expect(201);
+    const all = (await search(admin, 'kestrel', '&limit=2').expect(200)).body.items;
+    expect(all).toHaveLength(2);
+    const grouped = (await search(admin, 'kestrel', '&perModule=2').expect(200)).body.items;
+    const count = (m: string) => grouped.filter((h: { module: string }) => h.module === m).length;
+    expect([count('LEAD'), count('ACCOUNT')]).toEqual([2, 1]);
+    await search(admin, 'kestrel', '&perModule=99').expect(400);
+  });
+
   it('follows renames and drops deleted records', async () => {
     const a = await w.http().post('/api/v1/accounts').set(bearer(owner)).send({ name: 'Quasar Labs' }).expect(201);
     expect(await titles(owner, 'quasar')).toEqual(['Quasar Labs']);
