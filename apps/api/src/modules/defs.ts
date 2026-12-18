@@ -5,6 +5,8 @@ import { allModuleDefs, registerModule, type ModuleDef } from '../core/records/m
 import { zAmount, zUuid } from '../core/validation/zod';
 import { BILLING_TERMS, FREQUENCY_MONTHS, PRICE_FIELDS } from './licences/schedule';
 
+/** A unit that is only a number, such as "1": units are names (Nos, Users), the quantity carries the number. */
+export const NUMERIC_UNIT = /^\s*[\d.,]+\s*$/;
 const zLocalDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD');
 
 /**
@@ -231,7 +233,7 @@ const PRODUCT: ModuleDef = {
     })),
     { name: 'termMonths', label: 'Subscription term (months)', type: 'integer', section: 'Price book', defaultValue: 12,
       visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'How long a new subscription runs, e.g. 12 or 36. Add-ons end on the same date.' },
-    { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax' },
+    { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax', hint: 'A name such as Nos, Users or Licences, shown after the quantity. Not a number.' },
     { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Pricing and tax', list: true },
     { name: 'taxRate', label: 'GST rate (%)', type: 'percent', section: 'Pricing and tax', list: true, defaultValue: '18' },
     { name: 'purchasePrice', label: 'Purchase price', type: 'currency', section: 'Pricing and tax' },
@@ -322,7 +324,8 @@ export const LineInput = z.object({
   isService: z.boolean().default(true),
   quantity: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,10}(\.\d{1,3})?$/, 'Use a quantity with up to 3 decimals'))
     .refine((v) => Number(v) > 0, 'Quantity must be more than 0'),
-  unit: z.string().trim().max(20).nullable().optional(),
+  /** A unit name; a bare number (an old product's "1") is dropped rather than shown after the quantity. */
+  unit: z.preprocess((v) => (typeof v === 'string' && NUMERIC_UNIT.test(v) ? null : v), z.string().trim().max(20).nullable().optional()),
   unitPrice: z.preprocess((v) => (typeof v === 'number' ? v.toFixed(2) : v), zAmount).refine((v) => !v.startsWith('-'), 'Price cannot be negative'),
   discountPercent: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,3}(\.\d{1,2})?$/)).refine((v) => Number(v) <= 100, 'At most 100').default('0'),
   taxRate: z.preprocess((v) => (typeof v === 'number' ? String(v) : v), z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'Use a GST rate like 18')),

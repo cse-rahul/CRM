@@ -7,7 +7,7 @@ import { Badge, Button, buttonVariants, Card, Checkbox, EmptyState, ErrorAlert, 
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatCalendarDate, inr, inrCompact } from '@/lib/format';
+import { formatCalendarDate, inr, inrCompact, unitName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 interface Summary {
@@ -78,7 +78,7 @@ function StockTab({ low, setLow }: { low: boolean; setLow: (v: boolean) => void 
                   <td className="px-3 py-2.5 text-xs text-slate-600">{r.warehouses.map((w) => `${w.name}: ${Number(w.onHand)}`).join(' · ') || '—'}</td>
                   <td className="px-3 py-2.5 text-right">
                     <span className={cn('font-semibold tabular', Number(r.onHand) <= 0 ? 'text-red-600' : r.low ? 'text-amber-700' : 'text-slate-900')}>{Number(r.onHand)}</span>
-                    <span className="ml-1 text-xs text-slate-500">{r.unit ?? ''}</span>
+                    <span className="ml-1 text-xs text-slate-500">{unitName(r.unit)}</span>
                     {r.low && <AlertTriangle className="ml-1.5 inline size-3.5 text-amber-500" aria-label="Low stock" />}
                   </td>
                   <td className="px-3 py-2.5 text-right text-slate-600 tabular">{r.reorderLevel ? Number(r.reorderLevel) : '—'}</td>

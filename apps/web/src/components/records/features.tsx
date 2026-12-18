@@ -10,7 +10,7 @@ import {
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatCalendarDate, inr } from '@/lib/format';
+import { formatCalendarDate, inr, unitName } from '@/lib/format';
 import type { ModuleMeta, RecordRow } from '@/lib/types';
 import { periodWord } from '@/lib/billing';
 import { cn } from '@/lib/utils';
@@ -544,7 +544,7 @@ function OrderLicencesPanel({ data, isRoot }: { data: OrderLicences; isRoot: boo
           <li key={l.lineId} className="px-5 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-sm font-medium text-slate-900">{lineName(l)}</p>
-              <p className="text-sm text-slate-900 tabular"><span className="font-semibold">{qty(l.current)}</span> <span className="text-xs text-slate-500">{l.unit ?? 'licences'}</span></p>
+              <p className="text-sm text-slate-900 tabular"><span className="font-semibold">{qty(l.current)}</span> <span className="text-xs text-slate-500">{unitName(l.unit) || 'licences'}</span></p>
             </div>
             <p className="text-xs text-slate-500">
               {qty(l.quantity)} ordered{qty(l.added) > 0 && ` + ${qty(l.added)} added`}{qty(l.pending) > 0 && ` · ${qty(l.pending)} in draft`}
@@ -576,7 +576,7 @@ function ProductStockPanel({ row }: { row: RecordRow }) {
   const s = stock.data?.[0];
   return (
     <Card>
-      <CardHeader title="Stock" icon={<Boxes />} description={s ? `${qty(s.onHand)} ${s.unit ?? 'units'} on hand${s.value ? ` · ${inr(s.value)}` : ''}` : undefined}
+      <CardHeader title="Stock" icon={<Boxes />} description={s ? `${qty(s.onHand)} ${unitName(s.unit) || 'units'} on hand${s.value ? ` · ${inr(s.value)}` : ''}` : undefined}
         actions={<Link to={`/inventory?product=${row.id}`} className="text-xs font-medium text-brand-600 hover:underline">Ledger</Link>} />
       {stock.isPending ? <Spinner className="m-5" /> : !s ? null : (
         <div className="grid gap-px bg-slate-100 sm:grid-cols-3">

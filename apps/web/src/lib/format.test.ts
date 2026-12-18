@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCalendarDate, formatDateTime, inr, stateName, timeAgo } from './format';
+import { formatCalendarDate, formatDateTime, inr, stateName, timeAgo, unitName } from './format';
 import { toApiName } from './utils';
 
 describe('format', () => {
@@ -42,5 +42,14 @@ describe('inrCompact', () => {
     expect(inrCompact('420000')).toBe('₹4.2L');
     expect(inrCompact(13000000)).toBe('₹1.3Cr');
     expect(inrCompact('-250000')).toBe('-₹2.5L');
+  });
+});
+
+describe('unitName', () => {
+  it('shows a unit name and hides a bare number', () => {
+    expect(unitName('Nos')).toBe('Nos');
+    expect(unitName('1')).toBe('');
+    expect(unitName(' 5 ')).toBe('');
+    expect(unitName(null)).toBe('');
   });
 });

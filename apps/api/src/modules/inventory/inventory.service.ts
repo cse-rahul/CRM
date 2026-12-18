@@ -12,7 +12,7 @@ import { NumberingService } from '../../core/numbering/numbering.service';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
-import { RECURRING_CATEGORIES } from '../defs';
+import { NUMERIC_UNIT, RECURRING_CATEGORIES } from '../defs';
 import { DocumentsService, type IssueInput } from '../documents/documents.service';
 import { BILLING_TERMS, FREQUENCY_MONTHS, PRICE_FIELDS, termPrice, type BillingTerm } from '../licences/schedule';
 
@@ -68,6 +68,7 @@ export class InventoryService implements OnModuleInit {
     const recurring = RECURRING_CATEGORIES.includes(category);
     data.productType = category === 'Hardware' ? 'GOODS' : 'SERVICE';
     data.billingType = recurring ? 'Recurring' : 'One-time';
+    if (typeof input.unit === 'string' && NUMERIC_UNIT.test(input.unit)) throw invalid('unit', 'Use a unit name such as Nos, Users or Licences, not a number');
 
     if (category !== 'Hardware') {
       if (input.trackInventory || input.trackSerial) throw invalid(input.trackInventory ? 'trackInventory' : 'trackSerial', 'Only hardware can track stock');

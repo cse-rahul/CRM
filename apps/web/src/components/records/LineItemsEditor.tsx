@@ -3,7 +3,7 @@ import { Decimal, percentOf, round } from '@crm/money';
 import { Plus, Trash2 } from 'lucide-react';
 import { LookupInput } from '@/components/records/LookupInput';
 import { Badge, Button, Input, Select } from '@/components/ui';
-import { inr, formatCalendarDate } from '@/lib/format';
+import { inr, formatCalendarDate, unitName } from '@/lib/format';
 import { isTerm, periodWord, PRICE_FIELD, termPrice, TERMS, termsFor, type Term } from '@/lib/billing';
 import type { DocLine } from '@/lib/types';
 
@@ -104,7 +104,7 @@ export function LineItemsEditor({
                           description: l.description || String(p.description ?? p.name ?? ''),
                           hsnSac: (p.hsnSac as string | null) ?? l.hsnSac,
                           unitPrice: (term && termPrice(product, term)) || money2(p.unitPrice) || l.unitPrice,
-                          taxRate: String(Number(p.taxRate ?? l.taxRate)), unit: (p.unit as string | null) ?? l.unit, isService: p.productType !== 'GOODS',
+                          taxRate: String(Number(p.taxRate ?? l.taxRate)), unit: unitName(p.unit as string | null) || null, isService: p.productType !== 'GOODS',
                         } : {}),
                       });
                     }}

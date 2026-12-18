@@ -13,7 +13,7 @@ import {
 } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
-import { formatCalendarDate, formatDateTime, inr, timeAgo } from '@/lib/format';
+import { formatCalendarDate, formatDateTime, inr, timeAgo, unitName } from '@/lib/format';
 import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import { evaluateRules } from '@/lib/rules';
@@ -221,7 +221,7 @@ function LinesTable({ row }: { row: RecordRow }) {
                   {l.receivedQty !== undefined && Number(l.receivedQty) > 0 && <Badge tone="green" className="mt-1">Received {Number(l.receivedQty)}</Badge>}
                 </td>
                 <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{l.hsnSac ?? '—'}</td>
-                <td className="px-4 py-2.5 text-right tabular">{Number(l.quantity)}{l.unit ? ` ${l.unit}` : ''}</td>
+                <td className="px-4 py-2.5 text-right tabular">{Number(l.quantity)}{unitName(l.unit) ? ` ${unitName(l.unit)}` : ''}</td>
                 <td className="px-4 py-2.5 text-right tabular">{money(l.unitPrice)}</td>
                 <td className="px-4 py-2.5 text-right tabular">{Number(l.discountPercent) ? `${Number(l.discountPercent)}%` : '—'}</td>
                 <td className="px-4 py-2.5 text-right tabular">{money(l.taxable)}</td>

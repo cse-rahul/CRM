@@ -59,3 +59,9 @@ export function inrCompact(value: string | number | null | undefined): string {
   if (abs >= 1e3) return `${sign}₹${fmt(abs / 1e3)}K`;
   return `${sign}₹${abs.toFixed(0)}`;
 }
+
+/** A unit name to show after a quantity ("5 Nos"); a bare number (an old "1") is not a unit and shows nothing. */
+export function unitName(unit: string | null | undefined): string {
+  const u = unit?.trim() ?? '';
+  return !u || /^[\d.,]+$/.test(u) ? '' : u;
+}

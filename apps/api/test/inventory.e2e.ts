@@ -65,6 +65,23 @@ describe('modules', () => {
   });
 });
 
+describe('units', () => {
+  it('keeps numbers out of the unit: a product refuses one, a line drops it', async () => {
+    const bad = await post(admin, '/products', { name: 'Mouse', category: 'Hardware', unitPrice: '500', taxRate: '18', unit: '1' }).expect(400);
+    expect(bad.body.details[0].path).toBe('unit');
+    const mouse = (await post(admin, '/products', { name: 'Mouse', category: 'Hardware', unitPrice: '500', taxRate: '18', unit: 'Nos', trackInventory: false }).expect(201)).body;
+    expect(mouse.unit).toBe('Nos');
+    const q = await post(admin, '/quotes', {
+      subject: 'Mice', entityId, accountId, quoteDate: '2026-12-18', validUntil: '2027-01-17',
+      lines: [
+        { productId: mouse.id, description: 'Mouse', hsnSac: '8471', isService: false, quantity: '5', unit: '1', unitPrice: '500', taxRate: '18' },
+        { productId: mouse.id, description: 'Mouse', hsnSac: '8471', isService: false, quantity: '2', unit: 'Nos', unitPrice: '500', taxRate: '18' },
+      ],
+    }).expect(201);
+    expect(q.body.lines.map((l: { unit: string | null }) => l.unit)).toEqual([null, 'Nos']);
+  });
+});
+
 describe('purchasing and stock', () => {
   let laptop: string;
   let cable: string;

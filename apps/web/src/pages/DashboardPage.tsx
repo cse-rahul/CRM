@@ -9,7 +9,7 @@ import { BarList, ChartTable, ColumnChart, type Datum } from '@/components/chart
 import { Badge, Button, Card, CardHeader, ErrorAlert, PageSkeleton, ProgressBar, Segmented, StatCard } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatCalendarDate, inr, inrCompact } from '@/lib/format';
+import { formatCalendarDate, inr, inrCompact, unitName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 interface Dashboard {
@@ -266,7 +266,7 @@ export function DashboardPage() {
                   <li key={p.productId}>
                     <Link to={`/products/${p.productId}`} className="flex items-center justify-between gap-3 px-5 py-2 text-sm hover:bg-slate-50">
                       <span className="truncate text-slate-700">{p.name}</span>
-                      <Badge tone={Number(p.onHand) <= 0 ? 'red' : 'amber'}>{Number(p.onHand)} {p.unit ?? ''} left</Badge>
+                      <Badge tone={Number(p.onHand) <= 0 ? 'red' : 'amber'}>{Number(p.onHand)} {unitName(p.unit)} left</Badge>
                     </Link>
                   </li>
                 ))}
