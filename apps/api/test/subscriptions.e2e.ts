@@ -12,6 +12,8 @@ let backupProduct: string;
 let wonStage: string;
 let parentDeal: { id: string };
 let sub: { id: string; seats: number };
+let upsell: { deal: { id: string; kind: string; parentDeal: { id: string } }; quote: { id: string; lines: Record<string, unknown>[] } };
+
 
 const api = (path: string) => `/api/v1${path}`;
 const post = (u: TestUser, path: string, body: object = {}) => w.http().post(api(path)).set(bearer(u)).send(body);
@@ -68,7 +70,6 @@ describe('subscriptions from invoices', () => {
 });
 
 describe('upsell: add users', () => {
-  let upsell: { deal: { id: string; kind: string; parentDeal: { id: string } }; quote: { id: string; lines: Record<string, unknown>[] } };
 
   it('previews the worked example without writing anything', async () => {
     const before = (await get(admin, '/deals?count=true').expect(200)).body.total;
@@ -210,18 +211,29 @@ describe('cross-sell and renewal', () => {
     expect(r.body.quote.lines[0]).toMatchObject({ unitPrice: '550.00', billingTerm: 'Monthly', serviceStart: '2027-01-01', termEnd: '2027-12-31' });
   });
 
-  it('renews every current user at the full price for another term', async () => {
+  it('sells new users at the latest price-book rate, while existing users and quotes keep theirs', async () => {
+    const product = (await get(admin, `/products/${seatProduct}`).expect(200)).body;
+    await patch(admin, `/products/${seatProduct}`, product.version, { priceAnnual: '1100' }).expect(200);
+    const pv = (await post(exec, `/deals/${parentDeal.id}/upsell/preview`, { subscriptionId: sub.id, seats: 1, effectiveDate: '2027-01-10' }).expect(200)).body;
+    // ₹1,100 a month billed annually = ₹13,200 a year; 81 of 365 days left.
+    expect(pv).toMatchObject({ listPrice: '13200.00', perUserPrice: '2929.32', remainingDays: 81, cycleDays: 365 });
+    expect((await subscriptions(parentDeal.id)).subscriptions[0]).toMatchObject({ unitPrice: '12000.00' });
+    expect((await get(exec, `/quotes/${upsell.quote.id}`).expect(200)).body.lines[0]).toMatchObject({ unitPrice: '3419.18', snapshot: { listPrice: '12000.00' } });
+  });
+
+  it('renews every current user at the latest price for another term', async () => {
     const r = await post(admin, `/subscriptions/${sub.id}/renewal`, { requestKey: 'renewal-0001' }).expect(201);
     expect(r.body.deal).toMatchObject({ kind: 'RENEWAL', parentDeal: { id: parentDeal.id } });
     expect(r.body.quote.lines[0]).toMatchObject({
-      quantity: '23.000', unitPrice: '12000.00', serviceStart: '2027-04-01', termEnd: '2028-03-31', subscriptionAction: 'RENEWAL',
+      quantity: '23.000', unitPrice: '13200.00', serviceStart: '2027-04-01', termEnd: '2028-03-31', subscriptionAction: 'RENEWAL',
       description: 'Renewal 23 users, 01-Apr-2027 to 31-Mar-2028',
     });
-    expect(r.body.quote.taxableTotal).toBe('276000.00');
+    expect(r.body.quote.taxableTotal).toBe('303600.00');
     const { invoice } = await invoiceQuote(r.body.quote.id);
     await issue(invoice.id).expect(200);
     const s = (await subscriptions(parentDeal.id)).subscriptions[0];
-    expect(s).toMatchObject({ seats: 23, endDate: '2028-03-31' });
+    // From the new term every user is on the renewed price.
+    expect(s).toMatchObject({ seats: 23, endDate: '2028-03-31', unitPrice: '13200.00' });
     expect(s.changes[0]).toMatchObject({ type: 'RENEWAL', seatsDelta: 0, seatsAfter: 23, endDateAfter: '2028-03-31' });
   });
 

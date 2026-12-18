@@ -1,7 +1,8 @@
 import { addDays, addMonths, CYCLE_MONTHS, fromPaise, parseDate, prorate, ProrateError, toPaise, type BillingCycle } from '@crm/prorata';
 import type { Subscription } from '@prisma/client';
+import type { Tx } from '../../core/database/database.service';
 import type { LineSnapshot } from '../defs';
-import { cycleOfTerm, termEndFor, termOfCycle } from '../licences/schedule';
+import { cycleOfTerm, PRICE_FIELDS, termEndFor, termOfCycle, termPrice } from '../licences/schedule';
 
 /**
  * Pricing for licence changes, shared by the upsell preview, deal creation and the document engine, so the formula
@@ -35,8 +36,7 @@ export function effectiveStatus(sub: Pick<Subscription, 'status' | 'endDate'>, t
  * Users added to a subscription from effectiveDate, co-terminous: price per user for the days left in the current
  * billing period (rounded to paise per user), same cycle, same end date.
  */
-export function addSeatsSnapshot(sub: SubscriptionRow, effectiveDate: string): LineSnapshot {
-  const listPrice = sub.unitPrice.toFixed(2);
+export function addSeatsSnapshot(sub: SubscriptionRow, effectiveDate: string, listPrice = sub.unitPrice.toFixed(2)): LineSnapshot {
   const r = prorate({
     unitPricePaise: toPaise(listPrice), seats: 1, cycle: sub.billingCycle as BillingCycle,
     termStart: ymd(sub.startDate), termEnd: ymd(sub.endDate), effectiveDate,
@@ -70,11 +70,10 @@ export function termMonths(sub: Pick<Subscription, 'startDate' | 'endDate' | 'bi
 }
 
 /** Renewal: every current user, at the full cycle price, for another term of the same length from the day after the end. */
-export function renewalSnapshot(sub: SubscriptionRow & Pick<Subscription, 'startDate'>): LineSnapshot {
+export function renewalSnapshot(sub: SubscriptionRow & Pick<Subscription, 'startDate'>, listPrice = sub.unitPrice.toFixed(2)): LineSnapshot {
   const start = addDays(ymd(sub.endDate), 1);
   const months = termMonths(sub);
   const cycleMonths = cycleMonthsOf(sub.billingCycle);
-  const listPrice = sub.unitPrice.toFixed(2);
   return {
     kind: 'RENEWAL', billingCycle: sub.billingCycle as BillingCycle, listPrice, unitPrice: listPrice, effectiveDate: start,
     periodStart: start, periodEnd: termEndFor(start, cycleMonths), endDate: termEndFor(start, months), seatsBefore: sub.seats,
@@ -88,6 +87,17 @@ export function lineDescription(name: string, seats: number, s: LineSnapshot): s
   if (s.kind === 'RENEWAL') return `Renewal ${users}, ${span}`;
   const days = s.remainingDays && s.cycleDays ? ` (${s.remainingDays}/${s.cycleDays} days)` : '';
   return s.kind === 'ADD_SEATS' ? `Add-on ${users}, ${span}${days}` : `${name}: ${users}, ${span}${days}`;
+}
+
+/**
+ * The price new licences on a subscription are sold at: today's price-book rate for its billing term × the months in a
+ * period. Existing users keep the price they were sold at; only users added (or a renewal) from now on take this one.
+ * Falls back to the subscription's own price when the product has no rate for the term.
+ */
+export async function latestListPrice(tx: Tx, sub: Pick<Subscription, 'productId' | 'billingCycle' | 'unitPrice'>): Promise<string> {
+  const term = termOfCycle(sub.billingCycle);
+  const product = sub.productId ? await tx.product.findUnique({ where: { id: sub.productId }, select: { [PRICE_FIELDS[term]]: true } }) : null;
+  return termPrice(product?.[PRICE_FIELDS[term]] as { toString(): string } | null | undefined, term) ?? sub.unitPrice.toFixed(2);
 }
 
 export { ProrateError };

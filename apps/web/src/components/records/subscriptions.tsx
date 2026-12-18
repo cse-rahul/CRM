@@ -232,7 +232,7 @@ export function UpsellDialog({ dealId, subscriptions, onClose }: { dealId: strin
 
   return (
     <Dialog open onClose={onClose} className="max-w-xl" title="Add users"
-      description="Creates a new upsell deal and quote at the same price, co-terminous with the subscription. The parent deal stays as it is."
+      description="Creates a new upsell deal and quote at today's price-book rate, co-terminous with the subscription. Existing users keep their price; the parent deal stays as it is."
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>
         <Button loading={create.isPending} disabled={!ready || !preview.data || stale || preview.isFetching} onClick={() => create.mutate(body)}>Create deal and quote</Button></>}>
       <div className="space-y-4 px-5 py-4">
@@ -258,6 +258,9 @@ export function UpsellDialog({ dealId, subscriptions, onClose }: { dealId: strin
             {(p) => <Input {...p} type="date" value={effectiveDate} min={sub?.startDate} max={sub?.endDate} onChange={(e) => setEffectiveDate(e.target.value)} />}
           </Field>
         </div>
+        {sub && preview.data && Number(preview.data.listPrice) !== Number(sub.unitPrice) && (
+          <Notice tone="amber">New users are priced at today&apos;s rate, {inr(preview.data.listPrice)} per user per {cycleWord(sub.billingCycle)}. The {sub.seats} existing users stay at {inr(sub.unitPrice)}.</Notice>
+        )}
         <PreviewArea ready={ready} loading={preview.isFetching && !preview.data} error={preview.error} data={preview.data} kind="upsell" dim={stale || preview.isFetching} />
         <ErrorAlert error={create.error} />
       </div>

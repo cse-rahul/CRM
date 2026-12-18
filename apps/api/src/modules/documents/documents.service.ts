@@ -17,7 +17,7 @@ import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import { RECURRING_CATEGORIES, type LineInput, type LineSnapshot } from '../defs';
-import { addSeatsSnapshot, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
+import { addSeatsSnapshot, latestListPrice, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
 import { LicencesService, LineProblem } from '../licences/licences.service';
 import { BILLING_TERMS, billLine, PRICE_FIELDS, termEndFor, wholeTermMonths, type BillingTerm, type ProrataBreakdown } from '../licences/schedule';
 
@@ -383,7 +383,8 @@ export class DocumentsService implements OnModuleInit {
     if (!snap) {
       if (sub.status !== 'ACTIVE') throw lineError(i, 'subscriptionId', 'That subscription is not active');
       try {
-        snap = kind === 'ADD_SEATS' ? addSeatsSnapshot(sub, l.serviceStart ?? date) : renewalSnapshot(sub);
+        const listPrice = await latestListPrice(tx, sub);
+        snap = kind === 'ADD_SEATS' ? addSeatsSnapshot(sub, l.serviceStart ?? date, listPrice) : renewalSnapshot(sub, listPrice);
       } catch (e) {
         if (e instanceof ProrateError) throw lineError(i, 'serviceStart', e.message);
         throw e;

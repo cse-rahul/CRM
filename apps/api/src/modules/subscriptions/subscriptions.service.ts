@@ -14,7 +14,7 @@ import { DocumentsService } from '../documents/documents.service';
 import { QuoteVersionsService } from '../documents/quote-versions';
 import { recordEvent } from './events';
 import {
-  addSeatsSnapshot, coTermSnapshot, cycleOf, effectiveStatus, lineDescription, ProrateError, renewalSnapshot, termOf, todayIst, ymd,
+  addSeatsSnapshot, coTermSnapshot, cycleOf, effectiveStatus, latestListPrice, lineDescription, ProrateError, renewalSnapshot, termOf, todayIst, ymd,
 } from './pricing';
 
 type Row = Record<string, unknown>;
@@ -168,7 +168,8 @@ export class SubscriptionsService implements OnModuleInit {
 
   private async upsellPlan(dealId: string, body: z.infer<typeof UpsellPreviewBody>): Promise<Plan & { snapshot: LineSnapshot }> {
     const { parent, sub } = await this.parentAndSubscription(dealId, body.subscriptionId, body.effectiveDate);
-    const snapshot = this.snap(() => addSeatsSnapshot(sub, body.effectiveDate));
+    const listPrice = await this.db.tx((tx) => latestListPrice(tx, sub));
+    const snapshot = this.snap(() => addSeatsSnapshot(sub, body.effectiveDate, listPrice));
     const entityId = await this.entityFor(sub, dealId, body.entityId);
     const users = `${body.seats} user${body.seats === 1 ? '' : 's'}`;
     const quote = {
@@ -223,7 +224,7 @@ export class SubscriptionsService implements OnModuleInit {
     if (!sub || !(await this.records.isVisible('ACCOUNT', sub.accountId))) throw AppError.notFound('Subscription not found');
     if (sub.status !== 'ACTIVE' || sub.seats < 1) throw AppError.unprocessable('SUBSCRIPTION_NOT_ACTIVE', 'The subscription is not active');
     const parent = sub.dealId && (await this.records.isVisible('DEAL', sub.dealId)) ? await this.records.get('DEAL', sub.dealId) : null;
-    const snapshot = renewalSnapshot(sub);
+    const snapshot = renewalSnapshot(sub, await this.db.tx((tx) => latestListPrice(tx, sub)));
     const entity = await this.entityFor(sub, sub.dealId, entityId);
     const quote = {
       ...this.quoteHeader(parent, sub.accountId, entity, `Renewal · ${sub.name}`, snapshot.periodStart, snapshot.endDate),
@@ -413,11 +414,16 @@ export class SubscriptionsService implements OnModuleInit {
     if (fresh.appliedAt) return;
     const sub = await tx.subscription.findUniqueOrThrow({ where: { id: change.subscriptionId } });
     const seats = change.type === 'RENEWAL' ? (change.seatsAfter ?? sub.seats + change.seatsDelta) : sub.seats + change.seatsDelta;
+    // A renewal moves every user to the price it was invoiced at, for the new term.
+    const renewedAt = change.type === 'RENEWAL' && change.invoiceLineId
+      ? await tx.invoiceLine.findUnique({ where: { id: change.invoiceLineId }, select: { unitPrice: true, discountPercent: true } })
+      : null;
     await tx.subscription.update({
       where: { id: sub.id },
       data: {
         seats: Math.max(0, seats), version: { increment: 1 },
         ...(change.type === 'RENEWAL' && change.endDateAfter ? { endDate: change.endDateAfter, status: 'ACTIVE' } : {}),
+        ...(renewedAt ? { unitPrice: renewedAt.unitPrice, discountPercent: renewedAt.discountPercent } : {}),
       },
     });
     await tx.subscriptionChange.update({ where: { id: changeId }, data: { appliedAt: new Date(), seatsAfter: Math.max(0, seats) } });
