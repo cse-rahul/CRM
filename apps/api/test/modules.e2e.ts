@@ -230,6 +230,8 @@ describe('quotes, sales orders and invoices', () => {
     });
     const inv = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
     expect(inv).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, salesOrder: { id: so.id }, quote: { id: q.body.id } });
+    const vendorId = (await post(admin, '/vendors', { name: 'Owner Supplies', billingStateCode: '27' }).expect(201)).body.id;
+    expect((await post(admin, `/sales-orders/${so.id}/purchase-order`, { vendorId }).expect(201)).body.owner).toMatchObject({ id: exec.id });
     // A record created directly belongs to whoever creates it.
     expect((await post(admin, '/quotes', { subject: 'Mine', entityId, accountId: conv.body.accountId, quoteDate: '2026-12-16' }).expect(201)).body.owner).toMatchObject({ id: admin.id });
   });

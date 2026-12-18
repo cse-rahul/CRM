@@ -134,8 +134,10 @@ export class RecordsService {
   }
 
   /**
-   * `opts.ownerFrom`: a record made by converting another (lead → account/contact/deal, quote → order →
-   * invoice) belongs to the source record's owner, whoever converts it, while that owner is an active user.
+   * `opts.ownerFrom`: a record made from another (lead → account/contact/deal, quote → order → invoice,
+   * order → purchase order or licence add-on, deal → upsell/cross-sell/renewal deal and quote) belongs to the
+   * original record's owner, whoever does the work, while that owner is an active user. Only a manual change
+   * of owner moves it; a record created directly belongs to its creator.
    */
   async create(module: ModuleName, input: Row, opts: { ownerFrom?: string | null } = {}): Promise<Row> {
     const def = this.def(module);

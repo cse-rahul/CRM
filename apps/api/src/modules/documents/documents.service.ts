@@ -512,7 +512,7 @@ export class DocumentsService implements OnModuleInit {
           taxRate: l.taxRate,
         };
       }),
-    });
+    }, { ownerFrom: so.ownerId as string | null });
   }
 
   /** Issue a draft invoice: fix its date, allocate the gapless number in the same transaction. */

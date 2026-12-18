@@ -224,7 +224,9 @@ describe('cross-sell and renewal', () => {
 
   it('renews every current user at the latest price for another term', async () => {
     const r = await post(admin, `/subscriptions/${sub.id}/renewal`, { requestKey: 'renewal-0001' }).expect(201);
-    expect(r.body.deal).toMatchObject({ kind: 'RENEWAL', parentDeal: { id: parentDeal.id } });
+    // The admin clicks Renew, but the deal and quote stay with the original deal's owner.
+    expect(r.body.deal).toMatchObject({ kind: 'RENEWAL', parentDeal: { id: parentDeal.id }, owner: { id: exec.id } });
+    expect(r.body.quote.owner).toMatchObject({ id: exec.id });
     expect(r.body.quote.lines[0]).toMatchObject({
       quantity: '23.000', unitPrice: '13200.00', serviceStart: '2027-04-01', termEnd: '2028-03-31', subscriptionAction: 'RENEWAL',
       description: 'Renewal 23 users, 01-Apr-2027 to 31-Mar-2028',

@@ -174,7 +174,7 @@ export class LicencesService {
           isService: true, unitPrice: pos.unitPrice, taxRate: pos.taxRate,
         };
       }),
-    } as Row);
+    } as Row, { ownerFrom: root.ownerId as string | null });
     if (body.confirm) return this.records.update('SALES_ORDER', created.id as string, { status: 'Confirmed' });
     return created;
   }

@@ -293,18 +293,20 @@ export class SubscriptionsService implements OnModuleInit {
     try {
       return await this.db.tx(async (tx) => {
         const parent = p.parent;
+        // The new deal and its quote belong to the original deal's owner, whoever clicks the button.
+        const ownerFrom = (parent?.ownerId as string | undefined)
+          ?? (p.sub?.dealId ? (await tx.deal.findUnique({ where: { id: p.sub.dealId }, select: { ownerId: true } }))?.ownerId : null) ?? null;
         const deal = await this.records.create('DEAL', {
           name: p.dealName, kind: p.kind, dealType: p.kind === 'RENEWAL' ? 'Renewal' : p.kind === 'UPSELL' ? 'Upsell' : 'Existing Business',
           accountId: p.quote.accountId, closingDate: p.quote.subscriptionStart,
           ...(parent ? { parentDealId: parent.id } : {}),
           ...(parent?.contactId ? { contactId: parent.contactId } : {}),
-          ...(parent?.ownerId ? { ownerId: parent.ownerId } : {}),
-        });
+        }, { ownerFrom });
         await tx.deal.update({
           where: { id: deal.id as string },
           data: { requestKey: requestKey ?? null, subscriptionId: p.kind === 'CROSS_SELL' ? null : p.sub?.id ?? null },
         });
-        const quote = await this.records.create('QUOTE', { ...p.quote, dealId: deal.id });
+        const quote = await this.records.create('QUOTE', { ...p.quote, dealId: deal.id }, { ownerFrom });
         await tx.deal.update({ where: { id: deal.id as string }, data: { amount: new Prisma.Decimal(String(quote.taxableTotal)) } });
         const version = await this.versions.create(quote.id as string);
         if (parent) {
