@@ -432,6 +432,15 @@ export class InventoryService implements OnModuleInit {
     });
   }
 
+/** Which of these serial numbers a product already has on record (for checking a paste before a receipt). */
+  async checkSerials(productId: string, serials: string[]) {
+    const list = [...new Set(serials.map((x) => x.trim()).filter(Boolean))];
+    const taken = list.length
+      ? await this.db.tx((tx) => tx.asset.findMany({ where: { productId, serialNumber: { in: list } }, select: { serialNumber: true, status: true } }))
+      : [];
+    return { taken: taken.map((t) => ({ serialNumber: t.serialNumber, status: t.status })) };
+  }
+
   async availableSerials(productId: string, warehouseId?: string) {
     return this.db.tx((tx) => tx.asset.findMany({
       where: { productId, status: 'In stock', deletedAt: null, ...(warehouseId ? { warehouseId } : {}) },
@@ -492,6 +501,7 @@ const MovementsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 }).strict();
 const SerialsQuery = z.object({ productId: zUuid, warehouseId: zUuid.optional() }).strict();
+const SerialsCheck = z.object({ productId: zUuid, serials: z.array(z.string().max(100)).max(5000) }).strict();
 
 @Controller()
 export class InventoryController {
@@ -512,6 +522,11 @@ export class InventoryController {
   @Get('inventory/serials/available')
   @RequirePermission('INVENTORY', 'view')
   serials(@Query(new ZodPipe(SerialsQuery)) q: z.infer<typeof SerialsQuery>) { return this.inv.availableSerials(q.productId, q.warehouseId); }
+
+  @Post('inventory/serials/check')
+  @HttpCode(200)
+  @RequirePermission('INVENTORY', 'view')
+  checkSerials(@Body(new ZodPipe(SerialsCheck)) b: z.infer<typeof SerialsCheck>) { return this.inv.checkSerials(b.productId, b.serials); }
 
   @Post('inventory/adjustments')
   @HttpCode(200)

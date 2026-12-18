@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/Toast';
 import {
-  Badge, Button, Card, CardHeader, Checkbox, Dialog, ErrorAlert, Field, Input, Notice, Select, Spinner, Textarea,
+  Badge, Button, Card, CardHeader, Checkbox, Dialog, ErrorAlert, Field, Input, Notice, Select, Spinner,
 } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -15,6 +15,7 @@ import type { ModuleMeta, RecordRow } from '@/lib/types';
 import { periodWord } from '@/lib/billing';
 import { cn } from '@/lib/utils';
 import { PriceBookPanel } from './PriceBook';
+import { SerialEntry } from './SerialEntry';
 import { ConfirmPaymentButton, QuoteVersionsPanel, useDealSubscriptionFeatures } from './subscriptions';
 
 // ───────────── Shared shapes and queries ─────────────
@@ -227,16 +228,6 @@ export function AddLicencesDialog({ open, onClose, orderId, positions }: {
 
 // ───────────── Receive goods (purchase order) ─────────────
 
-function SerialInput({ value, onChange, count }: { value: string; onChange: (v: string) => void; count: number }) {
-  const n = value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean).length;
-  return (
-    <div>
-      <Textarea aria-label="Serial numbers" className="min-h-16 font-mono text-xs" placeholder="One serial number per line" value={value} onChange={(e) => onChange(e.target.value)} />
-      <p className={cn('mt-1 text-xs', n === count ? 'text-emerald-700' : 'text-slate-500')}>{n} of {count} serial numbers</p>
-    </div>
-  );
-}
-
 export function ReceiveDialog({ open, onClose, row }: { open: boolean; onClose: () => void; row: RecordRow }) {
   const toast = useToast();
   const refresh = useRefresh();
@@ -246,14 +237,14 @@ export function ReceiveDialog({ open, onClose, row }: { open: boolean; onClose: 
   const [date, setDate] = useState(todayIst());
   const [notes, setNotes] = useState('');
   const [q, setQ] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(qty(l.quantity) - qty(l.receivedQty))])));
-  const [serials, setSerials] = useState<Record<string, string>>({});
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
   const receive = useMutation({
     mutationFn: () => api<{ number: string }>(`/purchase-orders/${row.id}/receive`, {
       method: 'POST',
       body: {
         ...(warehouseId ? { warehouseId } : {}), receivedDate: date, ...(notes ? { notes } : {}),
         lines: lines.filter((l) => Number(q[l.id]) > 0).map((l) => {
-          const s = (serials[l.id] ?? '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
+          const s = serials[l.id] ?? [];
           return { lineId: l.id, quantity: q[l.id], ...(s.length ? { serials: s } : {}) };
         }),
       },
@@ -284,7 +275,11 @@ export function ReceiveDialog({ open, onClose, row }: { open: boolean; onClose: 
                       onChange={(e) => setQ((s) => ({ ...s, [l.id]: e.target.value.replace(/[^\d.]/g, '') }))} />
                   </div>
                   {tracked && Number(q[l.id]) > 0 && (
-                    <div className="mt-3"><SerialInput count={Number(q[l.id])} value={serials[l.id] ?? ''} onChange={(v) => setSerials((s) => ({ ...s, [l.id]: v }))} /></div>
+                    <div className="mt-3 border-t border-slate-100 pt-3">
+                      <SerialEntry mode="new" productId={l.productId!} count={Number(q[l.id])} value={serials[l.id] ?? []}
+                        onChange={(v) => setSerials((s) => ({ ...s, [l.id]: v }))}
+                        onUseCount={(n) => setQ((s) => ({ ...s, [l.id]: String(Math.min(n, open_)) }))} />
+                    </div>
                   )}
                 </li>
               );
@@ -299,39 +294,6 @@ export function ReceiveDialog({ open, onClose, row }: { open: boolean; onClose: 
 }
 
 // ───────────── Deliver goods (sales order) ─────────────
-
-function SerialPicker({ productId, warehouseId, count, value, onChange }: { productId: string; warehouseId: string; count: number; value: string[]; onChange: (v: string[]) => void }) {
-  const q = useQuery({
-    queryKey: ['inventory', 'serials', productId, warehouseId],
-    queryFn: ({ signal }) => api<{ id: string; serialNumber: string }[]>('/inventory/serials/available', { query: { productId, warehouseId: warehouseId || undefined }, signal }),
-  });
-  const [filter, setFilter] = useState('');
-  if (q.isPending) return <Spinner />;
-  const list = (q.data ?? []).filter((s) => s.serialNumber.toLowerCase().includes(filter.toLowerCase()));
-  return (
-    <div>
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <Input aria-label="Find a serial number" className="h-8 max-w-56 text-xs" placeholder="Find serial…" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        <span className={cn('text-xs', value.length === count ? 'text-emerald-700' : 'text-slate-500')}>{value.length} of {count} picked</span>
-      </div>
-      {!q.data?.length ? <p className="text-xs text-amber-700">No serial numbers in stock here.</p> : (
-        <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-          {list.map((s) => {
-            const on = value.includes(s.serialNumber);
-            return (
-              <button key={s.id} type="button" aria-pressed={on}
-                onClick={() => onChange(on ? value.filter((v) => v !== s.serialNumber) : value.length < count ? [...value, s.serialNumber] : value)}
-                className={cn('cursor-pointer rounded-md border px-2 py-1 font-mono text-xs transition-colors',
-                  on ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300')}>
-                {s.serialNumber}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function DeliverDialog({ open, onClose, row }: { open: boolean; onClose: () => void; row: RecordRow }) {
   const toast = useToast();
@@ -380,7 +342,9 @@ export function DeliverDialog({ open, onClose, row }: { open: boolean; onClose: 
                   </div>
                   {s?.trackSerial && Number(q[l.id]) > 0 && (
                     <div className="mt-3 border-t border-slate-100 pt-3">
-                      <SerialPicker productId={l.productId!} warehouseId={warehouseId} count={Number(q[l.id])} value={serials[l.id] ?? []} onChange={(v) => setSerials((x) => ({ ...x, [l.id]: v }))} />
+                      <SerialEntry mode="pick" productId={l.productId!} warehouseId={warehouseId} count={Number(q[l.id])} value={serials[l.id] ?? []}
+                        onChange={(v) => setSerials((x) => ({ ...x, [l.id]: v }))}
+                        onUseCount={(n) => setQ((x) => ({ ...x, [l.id]: String(Math.min(n, qty(l.quantity) - qty(l.deliveredQty))) }))} />
                     </div>
                   )}
                 </li>
@@ -403,10 +367,10 @@ export function AdjustStockDialog({ open, onClose, productId, trackSerial }: { o
   const [amount, setAmount] = useState('1');
   const [warehouseId, setWarehouseId] = useState('');
   const [reason, setReason] = useState('');
-  const [serials, setSerials] = useState('');
+  const [serials, setSerials] = useState<string[]>([]);
   const adjust = useMutation({
     mutationFn: () => {
-      const list = serials.split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+      const list = serials;
       return api('/inventory/adjustments', {
         method: 'POST',
         body: { productId, quantity: `${direction === 'out' ? '-' : ''}${amount}`, reason, ...(warehouseId ? { warehouseId } : {}), ...(list.length ? { serials: list } : {}) },
@@ -420,18 +384,18 @@ export function AdjustStockDialog({ open, onClose, productId, trackSerial }: { o
       <div className="grid gap-4 px-5 py-4 sm:grid-cols-2">
         <Field label="Change">
           {(p) => (
-            <Select {...p} value={direction} onChange={(e) => setDirection(e.target.value as 'in' | 'out')}>
+            <Select {...p} value={direction} onChange={(e) => { setDirection(e.target.value as 'in' | 'out'); setSerials([]); }}>
               <option value="in">Add stock</option><option value="out">Remove stock</option>
             </Select>
           )}
         </Field>
         <Field label="Quantity">{(p) => <Input {...p} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>
-        <div className="sm:col-span-2"><WarehouseSelect value={warehouseId} onChange={setWarehouseId} /></div>
+        <div className="sm:col-span-2"><WarehouseSelect value={warehouseId} onChange={(v) => { setWarehouseId(v); if (direction === 'out') setSerials([]); }} /></div>
         <Field label="Reason" required className="sm:col-span-2">{(p) => <Input {...p} placeholder="Opening stock, cycle count, damaged…" value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
         {trackSerial && (
           <div className="sm:col-span-2">
-            <p className="mb-1.5 text-[13px] font-medium text-slate-700">Serial numbers</p>
-            <SerialInput count={Number(amount) || 0} value={serials} onChange={setSerials} />
+            <SerialEntry mode={direction === 'in' ? 'new' : 'pick'} productId={productId} warehouseId={warehouseId} count={Number(amount) || 0}
+              value={serials} onChange={setSerials} onUseCount={(n) => setAmount(String(n))} />
           </div>
         )}
         <ErrorAlert error={adjust.error} className="sm:col-span-2" />

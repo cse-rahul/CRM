@@ -124,6 +124,10 @@ describe('purchasing and stock', () => {
     expect((await get(admin, `/purchase-orders/${po.id}`).expect(200)).body).toMatchObject({ status: 'Partially received' });
     expect((await get(admin, `/products/${laptop}`).expect(200)).body.stockOnHand).toBe('2.000');
 
+    // A paste can be checked before receiving: which serials this product already has.
+    const check = await post(admin, '/inventory/serials/check', { productId: laptop, serials: ['SN-2', ' SN-9 ', 'SN-1', 'SN-2'] }).expect(200);
+    expect(check.body.taken.map((t: { serialNumber: string }) => t.serialNumber).sort()).toEqual(['SN-1', 'SN-2']);
+    expect((await post(admin, '/inventory/serials/check', { productId: cable, serials: ['SN-1'] }).expect(200)).body).toEqual({ taken: [] });
     const dupe = await post(admin, `/purchase-orders/${po.id}/receive`, { lines: [{ lineId: laptopLine!.id, quantity: '1', serials: ['SN-2'] }] }).expect(409);
     expect(dupe.body.code).toBe('SERIAL_EXISTS');
     await post(admin, `/purchase-orders/${po.id}/receive`, { lines: [{ lineId: laptopLine!.id, quantity: '1', serials: ['SN-3'] }] }).expect(201);
