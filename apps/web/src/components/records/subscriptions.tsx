@@ -79,11 +79,17 @@ export function useDealSubscriptionFeatures(row: RecordRow, enabled: boolean): {
 
   const kind = String(row.kind ?? 'NEW');
   const parent = row.parentDeal as { id: string; name?: string } | null | undefined;
+  // A won deal shows Add users and Cross-sell only once its subscription has started: say so instead of nothing.
+  const waiting = d?.won && kind === 'NEW' && !d.subscriptions.length ? (
+    <Notice tone="slate" icon={<CalendarClock />} title="No subscription yet">
+      <strong>Add users</strong> and <strong>Cross-sell</strong> appear here once this deal&apos;s invoice is issued and its software or AMC licences start a subscription.
+    </Notice>
+  ) : undefined;
   const banner = kind !== 'NEW' && parent?.id ? (
     <Notice tone="brand" icon={<Repeat />} title={kind === 'UPSELL' ? 'Upsell: more users on a subscription' : kind === 'CROSS_SELL' ? 'Cross-sell' : 'Renewal'}>
       From <Link to={`/deals/${parent.id}`} className="font-medium underline">{parent.name ?? 'the parent deal'}</Link>. The parent deal is not changed; licences reach the subscription when this deal&apos;s invoice is issued.
     </Notice>
-  ) : undefined;
+  ) : waiting;
   return { buttons, panels, banner };
 }
 
