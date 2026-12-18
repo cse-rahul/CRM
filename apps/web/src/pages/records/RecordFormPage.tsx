@@ -25,6 +25,9 @@ const GSTIN_ERRORS: Record<string, string> = {
 };
 
 /** Fields shown on the form: writable ones, minus territory (assigned by rules); computed fields stay on the detail page. */
+/** Categories billed as subscriptions (Software licences, AMC): they carry a start and end date. */
+const RECURRING = new Set(['Software', 'AMC']);
+
 function formFields(meta: ModuleMeta): FieldMeta[] {
   return meta.fields.filter((f) => !f.readOnly && f.section !== 'System' && f.lookup?.module !== 'TERRITORY');
 }
@@ -288,7 +291,8 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
                 <Card>
                   <CardHeader title="Line items" />
                   <div className="px-5 py-4">
-                    <LineItemsEditor lines={lines} onChange={setLines} tax={taxInputs} error={linesError} />
+                    <LineItemsEditor lines={lines} onChange={setLines} tax={taxInputs} error={linesError}
+                      period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
                   </div>
                 </Card>
               )}

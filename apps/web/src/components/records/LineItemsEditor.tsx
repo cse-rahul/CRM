@@ -3,7 +3,7 @@ import { Decimal, percentOf, round } from '@crm/money';
 import { Plus, Trash2 } from 'lucide-react';
 import { LookupInput } from '@/components/records/LookupInput';
 import { Badge, Button, Input, Select } from '@/components/ui';
-import { inr } from '@/lib/format';
+import { inr, formatCalendarDate } from '@/lib/format';
 import type { DocLine } from '@/lib/types';
 
 export const emptyLine = (): DocLine => ({
@@ -58,9 +58,11 @@ export function estimate(lines: DocLine[], t: TaxInputs) {
 
 /** Line items table for quotes, sales orders and invoices: pick a product to fill the line, edit freely. */
 export function LineItemsEditor({
-  lines, onChange, tax, disabled, error,
+  lines, onChange, tax, disabled, error, period,
 }: {
   lines: DocLine[];
+  /** The document's subscription period (licences and AMC): every new recurring line runs over it. */
+  period?: { start: string | null; end: string | null } | null;
   onChange: (lines: DocLine[]) => void;
   tax: TaxInputs;
   disabled?: boolean;
@@ -136,6 +138,9 @@ export function LineItemsEditor({
                       </label>
                     )}
                     {l.parentLineId && <span className="text-xs text-slate-500">Add-on, billed pro rata</span>}
+                    {l.billingTerm && !l.parentLineId && period?.end && (
+                      <span className="text-xs text-slate-500">{period.start ? `${formatCalendarDate(period.start)} to ` : 'Until '}{formatCalendarDate(period.end)}</span>
+                    )}
                   </div>
                 </td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} HSN or SAC`} disabled={disabled} inputMode="numeric" maxLength={8} value={l.hsnSac ?? ''} onChange={(e) => set(i, { hsnSac: e.target.value.replace(/\D/g, '') })} /></td>

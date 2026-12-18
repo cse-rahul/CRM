@@ -880,6 +880,9 @@ model Quote {
   deal              Deal?         @relation(fields: [dealId], references: [id])
   quoteDate         DateTime      @db.Date
   validUntil        DateTime?     @db.Date
+  category          String?
+  subscriptionStart DateTime?     @db.Date
+  subscriptionEnd   DateTime?     @db.Date
   customerGstin     String?
   billingAddress    Json?
   shippingAddress   Json?
@@ -974,6 +977,9 @@ model SalesOrder {
   quote             Quote?        @relation(fields: [quoteId], references: [id])
   orderDate         DateTime      @db.Date
   expectedDelivery  DateTime?     @db.Date
+  category          String?
+  subscriptionStart DateTime?     @db.Date
+  subscriptionEnd   DateTime?     @db.Date
   customerPoNumber  String?
   /// New, Add-on or Renewal. Add-on orders point at the order whose licences they add to.
   orderType         String        @default("New")
@@ -1086,6 +1092,9 @@ model Invoice {
   /// Drafts carry the planned date; issue() fixes it and allocates the number.
   invoiceDate       DateTime      @db.Date
   dueDate           DateTime?     @db.Date
+  category          String?
+  subscriptionStart DateTime?     @db.Date
+  subscriptionEnd   DateTime?     @db.Date
   issuedAt          DateTime?
   amountPaid        Decimal       @default(0) @db.Decimal(16, 2)
   customerGstin     String?

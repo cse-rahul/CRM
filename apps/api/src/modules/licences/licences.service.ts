@@ -162,6 +162,9 @@ export class LicencesService {
       ...(root.shippingStateCode ? { shippingStateCode: root.shippingStateCode } : {}),
       ...(root.dealId ? { dealId: root.dealId } : {}),
       orderDate: todayIst(), orderType: 'Add-on', parentOrderId: root.id,
+      // Same category; the add-on runs from its effective date to the original end date.
+      ...(root.category ? { category: root.category } : {}),
+      ...(root.subscriptionEnd ? { subscriptionStart: body.effectiveDate, subscriptionEnd: root.subscriptionEnd } : {}),
       ...(body.customerPoNumber ? { customerPoNumber: body.customerPoNumber } : {}),
       lines: body.items.map((it) => {
         const pos = lines.find((l) => l.lineId === it.lineId)!;

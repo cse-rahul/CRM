@@ -16,7 +16,7 @@ import { serialize, type FieldDef } from '../../core/records/fields';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
-import type { LineInput } from '../defs';
+import { RECURRING_CATEGORIES, type LineInput } from '../defs';
 import { LicencesService, LineProblem } from '../licences/licences.service';
 import { billLine, termEndFor, type ProrataBreakdown } from '../licences/schedule';
 
@@ -198,6 +198,27 @@ export class DocumentsService implements OnModuleInit {
       };
     }
 
+    // Category: licences and AMC run on one subscription period, which every new recurring line follows.
+    let period: { start: string; end: string } | null = null;
+    const category = m === 'PURCHASE_ORDER' ? null : (merged('category') as string | null | undefined);
+    if (category && RECURRING_CATEGORIES.includes(category)) {
+      const start = ymd(merged('subscriptionStart')) ?? date;
+      const end = ymd(merged('subscriptionEnd')) ?? termEndFor(start, 12);
+      if (end <= start) {
+        throw AppError.badRequest('VALIDATION_FAILED', 'The subscription must end after it starts', [{ path: 'subscriptionEnd', message: 'Must be after the subscription start' }]);
+      }
+      period = { start, end };
+      data.subscriptionStart = asDate(start);
+      data.subscriptionEnd = asDate(end);
+    } else if (category) {
+      data.subscriptionStart = null;
+      data.subscriptionEnd = null;
+    }
+    if (existing && !input.lines && period
+      && (period.start !== ymd(existing.subscriptionStart) || period.end !== ymd(existing.subscriptionEnd))) {
+      await this.assertLinesEditable(m, tx, existing);
+    }
+
     // Lines: the ones sent, or the stored ones (header changes can change the tax mode).
     let lines: LineInput[];
     if (input.lines) {
@@ -229,7 +250,7 @@ export class DocumentsService implements OnModuleInit {
     if (!tax.ok && lines.length) throw AppError.unprocessable('TAX_UNDETERMINED', TAX_ERRORS[tax.error] ?? tax.error, { reason: tax.error });
     const taxMode = tax.ok ? tax.taxMode : 'INTER';
 
-    const priced = await this.priceLines(m, tx, lines, date, m === 'PURCHASE_ORDER' ? null : (merged('accountId') as string));
+    const priced = await this.priceLines(m, tx, lines, date, m === 'PURCHASE_ORDER' ? null : (merged('accountId') as string), period);
     const computed: ComputedLine[] = priced.map((l) => {
       const taxable = l.gross.minus(round(percentOf(l.gross, l.discountPercent ?? '0'), 2));
       return { ...l, tax: computeLineTax(taxable, l.taxRate, taxMode) };
@@ -281,10 +302,10 @@ export class DocumentsService implements OnModuleInit {
 
   /**
    * Pre-discount amount per line. One-time lines: quantity × price. New licences: one full billing period,
-   * term defaulted from the product. Add-on lines (parentLineId): the original line's price, pro rata from the
+   * term from the document's subscription period, else defaulted from the product. Add-on lines (parentLineId): the original line's price, pro rata from the
    * add-on date to the end of that line's billing period, ending on the same date.
    */
-  private async priceLines(m: DocModule, tx: Tx, lines: LineInput[], date: string, accountId: string | null) {
+  private async priceLines(m: DocModule, tx: Tx, lines: LineInput[], date: string, accountId: string | null, period: { start: string; end: string } | null = null) {
     const productIds = [...new Set(lines.map((l) => l.productId).filter((p): p is string => !!p))];
     const products = new Map((await tx.product.findMany({ where: { id: { in: productIds } } })).map((p) => [p.id, p]));
     const out: (LineInput & { gross: Decimal; serviceEnd?: string | null; prorata?: ProrataBreakdown | null })[] = [];
@@ -311,9 +332,9 @@ export class DocumentsService implements OnModuleInit {
       if (product?.billingType === 'Recurring') {
         // The line's billing term (monthly or annual) sets the billing period; the unit price is per that period.
         const term = l.billingTerm ?? (product.billingFrequency === 'Monthly' ? 'Monthly' : 'Annual');
-        const start = l.serviceStart ?? date;
+        const start = period?.start ?? l.serviceStart ?? date;
         const months = product.termMonths ?? 12;
-        const termEnd = l.termEnd ?? termEndFor(start, term === 'Annual' ? Math.max(12, months - (months % 12)) : months);
+        const termEnd = period?.end ?? l.termEnd ?? termEndFor(start, term === 'Annual' ? Math.max(12, months - (months % 12)) : months);
         if (termEnd <= start) throw lineError(i, 'termEnd', 'The subscription must end after it starts');
         const b = billLine({ termStart: start, termEnd, billingFrequency: term }, start, l.unitPrice, l.quantity)!;
         out.push({ ...l, billingTerm: term, serviceStart: start, serviceEnd: b.periodEnd, termEnd, prorata: null, gross: plain() });
@@ -371,7 +392,7 @@ export class DocumentsService implements OnModuleInit {
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const body: Row = {
-      ...pick(['subject', 'entityId', 'accountId', 'contactId', 'customerGstin', 'billingStateCode', 'shippingStateCode',
+      ...pick(['subject', 'category', 'subscriptionStart', 'subscriptionEnd', 'entityId', 'accountId', 'contactId', 'customerGstin', 'billingStateCode', 'shippingStateCode',
         'billingAddress', 'shippingAddress', 'terms', 'notes', 'territoryId']),
       lines,
     };

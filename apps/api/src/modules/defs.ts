@@ -243,6 +243,16 @@ const PRODUCT: ModuleDef = {
 
 // ─────────────── Quotes, sales orders, invoices ───────────────
 
+/** What a quote, order or invoice sells; licences and AMC share one subscription period across their lines. */
+const docCategory = (section: string): FieldDef[] => [
+  { name: 'category', label: 'Category', type: 'picklist', options: PRODUCT_CATEGORIES, section, list: true, defaultValue: 'Hardware',
+    hint: 'Software is for licences and subscriptions. Software and AMC ask for the subscription dates.' },
+  { name: 'subscriptionStart', label: 'Subscription start', type: 'date', section,
+    visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Every licence and AMC line starts here. Defaults to the document date.' },
+  { name: 'subscriptionEnd', label: 'Subscription end', type: 'date', section,
+    visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Every licence and AMC line ends here; add-ons later end on the same date. Defaults to one year.' },
+];
+
 const docParty = (section: string): FieldDef[] => [
   { name: 'entityId', label: 'Issuing GSTIN', type: 'lookup', lookup: { module: 'ISSUING_ENTITY', relation: 'entity' }, required: true, section },
   { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, required: true, section, list: true },
@@ -312,6 +322,7 @@ const QUOTE: ModuleDef = {
     { name: 'number', label: 'Quote number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: QUOTE_STATUSES, section: 'Details', list: true, defaultValue: 'Draft' },
+    ...docCategory('Details'),
     ...docParty('Details'),
     { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
     { name: 'quoteDate', label: 'Quote date', type: 'date', required: true, section: 'Details', list: true },
@@ -337,6 +348,7 @@ const SALES_ORDER: ModuleDef = {
     { name: 'number', label: 'Order number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: ORDER_STATUSES, section: 'Details', list: true, defaultValue: 'Draft' },
+    ...docCategory('Details'),
     ...docParty('Details'),
     { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
     { name: 'quoteId', label: 'Quote', type: 'lookup', lookup: { module: 'QUOTE', relation: 'quote' }, section: 'Details' },
@@ -361,6 +373,7 @@ const INVOICE: ModuleDef = {
       hint: 'Allocated when the invoice is issued.' },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: INVOICE_STATUSES, readOnly: true, section: 'Details', list: true },
+    ...docCategory('Details'),
     ...docParty('Details'),
     { name: 'quoteId', label: 'Quote', type: 'lookup', lookup: { module: 'QUOTE', relation: 'quote' }, section: 'Details' },
     { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, section: 'Details' },

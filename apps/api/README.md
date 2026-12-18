@@ -57,6 +57,10 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   and adjustments (`POST /inventory/adjustments`). Each writes an append-only `StockMovement` with the running balance;
   CHECK constraints keep stock from going negative. Products with `trackSerial` need one serial number per unit,
   stored as `Asset` rows (`/serial-numbers`).
+- **Document category**: quotes, sales orders and invoices have a `category` (Hardware, Software, AMC, Services). For Software
+  and AMC, `subscriptionStart` (default: the document date) and `subscriptionEnd` (default: a year later) set the term of every
+  new recurring line; changing them moves the lines, until licences are added. Conversions copy them, and add-on orders take the
+  same category and end date, starting on the add-on date.
 - **Product categories** decide how a product behaves:
   - *Hardware*: goods (HSN), billed once, stock and serial numbers can be tracked.
   - *Software* and *AMC*: services billed on a **Monthly** or **Annual** term, with a price per month and/or per year;
