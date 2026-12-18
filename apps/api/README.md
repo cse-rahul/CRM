@@ -48,6 +48,7 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   (422 `FIELD_RULE` with `details.fields`); active rules ship in `/meta/modules/:module` as `fieldRules` for the forms.
 - **List filters**: `?filter=[{"field":"customFields.region","op":"eq","value":"North"}]` (see `core/crud/filter.ts`).
   Filtering on a hidden field is refused.
+- **Owner on conversion**: a record a user creates is theirs; one made by converting another (lead → account, contact, deal; quote → sales order → invoice) belongs to the source record's owner, whoever converts, unless that owner is no longer active (`records.create(module, input, { ownerFrom })`).
 - **Search** reads `SearchDocument`, which per-module triggers keep current. To make a module searchable,
   add a `search_index_generic` trigger in a migration and an entry in `SEARCHABLE` (`core/search`). `GET /search?q&modules&limit&perModule`: with `perModule`, up to that many hits from each module (results grouped by module) instead of the best `limit` overall.
 

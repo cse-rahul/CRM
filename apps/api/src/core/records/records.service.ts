@@ -133,12 +133,20 @@ export class RecordsService {
     return this.db.tx(async (tx) => this.out(def, await this.findVisible(def, id, 'view'), tx, true));
   }
 
-  async create(module: ModuleName, input: Row): Promise<Row> {
+  /**
+   * `opts.ownerFrom`: a record made by converting another (lead → account/contact/deal, quote → order →
+   * invoice) belongs to the source record's owner, whoever converts it, while that owner is an active user.
+   */
+  async create(module: ModuleName, input: Row, opts: { ownerFrom?: string | null } = {}): Promise<Row> {
     const def = this.def(module);
     await this.access.assertWritable(module, input);
     const p = RequestContext.principal();
     return this.db.tx(async (tx) => {
       await this.checkLookups(def, input);
+      if (opts.ownerFrom && input.ownerId === undefined) {
+        const owner = await tx.user.findFirst({ where: { id: opts.ownerFrom, status: 'ACTIVE' }, select: { id: true } });
+        if (owner) input = { ...input, ownerId: owner.id };
+      }
       const customFields = await this.customFields.prepareForWrite(module, input.customFields as StoredValues | undefined, null);
       const ctx: WriteContext = {
         tx, mode: 'create', input, existing: null,

@@ -3,14 +3,30 @@ import { Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Badge, Card, ErrorAlert, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
-import { recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleMeta } from '@/lib/meta';
-import type { ListPage } from '@/lib/types';
+import type { FieldMeta, ListPage, RecordRow } from '@/lib/types';
+
+/** Lookups a new related record takes over from its parent: a quote from a deal gets the deal's account and contact. */
+const CARRIED = new Set(['ACCOUNT', 'CONTACT', 'DEAL', 'QUOTE', 'SALES_ORDER']);
+
+/** Query string for a new related record: the parent itself, plus the parent's account, contact, deal… where the new record has that lookup. */
+export function relatedNewParams(fields: FieldMeta[], field: string, parentId: string, parentTitle: string, parent?: RecordRow): URLSearchParams {
+  const params = new URLSearchParams({ [field]: parentId, [`${field}__text`]: parentTitle });
+  if (!parent) return params;
+  for (const f of fields) {
+    if (!f.lookup || f.name === field || !CARRIED.has(f.lookup.module)) continue;
+    const id = parent[f.name];
+    const text = lookupText(parent[f.lookup.relation]);
+    if (typeof id === 'string' && id && text) { params.set(f.name, id); params.set(`${f.name}__text`, text); }
+  }
+  return params;
+}
 
 /** Records of another module that point at this one (an account's contacts, deals, quotes…). */
 export function RelatedList({
-  module, path, field, label, parentId, parentTitle,
-}: { module: string; path: string; field: string; label: string; parentId: string; parentTitle: string }) {
+  module, path, field, label, parentId, parentTitle, parent,
+}: { module: string; path: string; field: string; label: string; parentId: string; parentTitle: string; parent?: RecordRow }) {
   const meta = useModuleMeta(module);
   const filter = JSON.stringify([{ field, op: 'eq', value: parentId }]);
   const rows = useQuery({
@@ -19,7 +35,7 @@ export function RelatedList({
   });
   const cols = (meta.data?.fields ?? []).filter((f) => f.list && f.name !== field && f.name !== 'ownerId').slice(0, 4);
   const titleField = meta.data?.titleFields[0];
-  const newHref = `/${path}/new?${new URLSearchParams({ [field]: parentId, [`${field}__text`]: parentTitle })}`;
+  const newHref = `/${path}/new?${relatedNewParams(meta.data?.fields ?? [], field, parentId, parentTitle, parent)}`;
 
   return (
     <Card id={`related-${module}`} className="scroll-mt-4">

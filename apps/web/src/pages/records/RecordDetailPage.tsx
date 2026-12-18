@@ -542,7 +542,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
           {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
           {tab === 'related' && meta.related.map((r) => (
-            <RelatedList key={r.module + r.field} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} />
+            <RelatedList key={r.module + r.field} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} parent={row} />
           ))}
         </div>
       </div>

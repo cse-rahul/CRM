@@ -210,6 +210,30 @@ describe('quotes, sales orders and invoices', () => {
     ).rejects.toThrow(/cannot change/);
   });
 
+  it('keeps the owner and the account, contact and deal through conversions, whoever converts', async () => {
+    const lead = await post(exec, '/leads', { firstName: 'Ravi', lastName: 'Owner', company: 'Owner Traders', address: { line1: '1 Link Rd', city: 'Mumbai', stateCode: '27', pincode: '400001' } }).expect(201);
+    const conv = await post(admin, `/leads/${lead.body.id}/convert`, { deal: { name: 'Owner Traders licences' } }).expect(200);
+    for (const path of [`/accounts/${conv.body.accountId}`, `/contacts/${conv.body.contactId}`]) {
+      expect((await get(admin, path).expect(200)).body.owner).toMatchObject({ id: exec.id });
+    }
+    const deal = (await get(admin, `/deals/${conv.body.dealId}`).expect(200)).body;
+    expect(deal).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId } });
+
+    // The admin raises the quote for the exec's deal, then converts it: the order and invoice stay the exec's.
+    const q = await post(admin, '/quotes', {
+      subject: 'Owner quote', entityId, accountId: conv.body.accountId, contactId: conv.body.contactId, dealId: deal.id, ownerId: exec.id, quoteDate: '2026-12-16',
+      lines: [{ description: 'Support', hsnSac: '998313', quantity: '1', unitPrice: '1000.00', taxRate: '18' }],
+    }).expect(201);
+    const so = (await post(admin, `/quotes/${q.body.id}/convert`, { to: 'SALES_ORDER' }).expect(201)).body;
+    expect(so).toMatchObject({
+      owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, deal: { id: deal.id }, quote: { id: q.body.id },
+    });
+    const inv = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
+    expect(inv).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, salesOrder: { id: so.id }, quote: { id: q.body.id } });
+    // A record created directly belongs to whoever creates it.
+    expect((await post(admin, '/quotes', { subject: 'Mine', entityId, accountId: conv.body.accountId, quoteDate: '2026-12-16' }).expect(201)).body.owner).toMatchObject({ id: admin.id });
+  });
+
   it('will not issue an invoice without lines', async () => {
     const inv = await post(admin, '/invoices', { subject: 'Empty', entityId, accountId: kaAccount, invoiceDate: '2026-12-17' }).expect(201);
     expect((await post(admin, `/invoices/${inv.body.id}/issue`, {}).expect(422)).body.code).toBe('NO_LINES');

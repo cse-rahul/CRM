@@ -36,6 +36,8 @@ export class LeadConversionService {
       if (lead.convertedAt) throw AppError.conflict('LEAD_CONVERTED', 'This lead has already been converted');
       const s = (k: string) => (typeof lead[k] === 'string' && lead[k] ? (lead[k] as string) : undefined);
       const address = lead.address as { stateCode?: string } | null;
+      // Account, contact and deal belong to the lead's owner, whoever converts it.
+      const owner = { ownerFrom: lead.ownerId as string | null };
       const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
 
       const accountId = input.accountId ?? ((await this.records.create('ACCOUNT', clean({
@@ -43,22 +45,22 @@ export class LeadConversionService {
         phone: s('phone'), website: s('website'), industry: s('industry'), gstin: s('gstin'),
         email: s('email'), annualRevenue: lead.annualRevenue ?? undefined, employees: lead.employees ?? undefined,
         billingStateCode: address?.stateCode, billingAddress: lead.address ?? undefined,
-        ownerId: lead.ownerId, territoryId: lead.territoryId ?? undefined,
-      }))).id as string);
+        territoryId: lead.territoryId ?? undefined,
+      }), owner)).id as string);
       if (input.accountId && !(await this.records.isVisible('ACCOUNT', input.accountId))) throw AppError.notFound('Account not found');
 
       const contact = await this.records.create('CONTACT', clean({
         salutation: s('salutation'), firstName: s('firstName'), lastName: lead.lastName, accountId,
         title: s('title'), email: s('email'), phone: s('phone'), mobile: s('mobile'), leadSource: s('leadSource'),
         mailingAddress: lead.address ?? undefined, description: s('description'),
-        ownerId: lead.ownerId, territoryId: lead.territoryId ?? undefined,
-      }));
+        territoryId: lead.territoryId ?? undefined,
+      }), owner);
 
       const deal = input.deal
         ? await this.records.create('DEAL', clean({
             ...input.deal, accountId, contactId: contact.id, leadSource: s('leadSource'),
-            ownerId: lead.ownerId, territoryId: lead.territoryId ?? undefined,
-          }))
+            territoryId: lead.territoryId ?? undefined,
+          }), owner)
         : null;
 
       await tx.lead.update({

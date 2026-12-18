@@ -482,7 +482,7 @@ export class DocumentsService implements OnModuleInit {
       if (from === 'QUOTE') body.quoteId = id;
       else Object.assign(body, { salesOrderId: id, ...pick(['quoteId']) });
     }
-    return this.records.create(to as ModuleName, body);
+    return this.records.create(to as ModuleName, body, { ownerFrom: src.ownerId as string | null });
   }
 
   /**
