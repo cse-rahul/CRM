@@ -1,12 +1,12 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronRight, Clock, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { useRecordFeatures } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
-import { RuleFieldsDialog, type RuleAnswers } from '@/components/records/RuleFieldsDialog';
+import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
 import { useToast } from '@/components/Toast';
 import {
   Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs,
@@ -17,7 +17,7 @@ import { formatCalendarDate, formatDateTime, inr, timeAgo } from '@/lib/format';
 import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import { evaluateRules } from '@/lib/rules';
-import type { DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
+import type { CustomField, DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 export function RecordDetailPage() {
@@ -227,15 +227,6 @@ function LinesTable({ row }: { row: RecordRow }) {
   );
 }
 
-function Item({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
-  return (
-    <div className={cn('border-b border-slate-100 py-2.5', wide && 'sm:col-span-2')}>
-      <dt className="text-xs font-medium text-slate-500">{label}</dt>
-      <dd className="mt-0.5 text-sm break-words whitespace-pre-line text-slate-900">{children || <span className="text-slate-300">—</span>}</dd>
-    </div>
-  );
-}
-
 /** Up to four headline values shown under the title: money first, then dates and stage. */
 function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
   const skip = new Set([...meta.titleFields, statusName, 'ownerId', 'accountId']);
@@ -243,6 +234,9 @@ function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
   return meta.fields.filter((f) => f.list && !skip.has(f.name) && f.type !== 'textarea' && f.type !== 'address')
     .sort((a, b) => score(a) - score(b)).slice(0, 4);
 }
+
+/** Invoice fields that can still change after issue (the API and the invoice_lock trigger allow the same). */
+const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'ownerId']);
 
 type TabId = 'overview' | 'timeline' | 'lines' | 'related';
 
@@ -289,33 +283,23 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;
-  const [statusPrompt, setStatusPrompt] = useState<{ value: string; fields: string[] } | null>(null);
-  const changeStatus = useMutation({
-    mutationFn: ({ value, answers }: { value: string; answers?: RuleAnswers }) => api<RecordRow>(`/${meta.path}/${row.id}`, {
-      method: 'PATCH',
-      body: { ...answers?.values, [statusField!.name]: value, ...(answers && Object.keys(answers.customFields).length ? { customFields: answers.customFields } : {}) },
-      headers: { 'If-Match': `"${row.version}"` },
-    }),
-    onSuccess: async (saved, { value }) => {
-      queryClient.setQueryData(['records', meta.module, row.id], saved);
-      await refresh();
-      setStatusPrompt(null);
-      toast(`${statusField!.label} set to ${value}`);
-    },
-    onError: (err, { value }) => {
-      // The server checks field rules too: ask for whatever it says is missing.
-      const fields = err instanceof ApiError && err.code === 'FIELD_RULE' ? (err.details as { fields?: string[] } | null)?.fields : undefined;
-      if (fields?.length) setStatusPrompt({ value, fields });
-      else if (!statusPrompt) toast(err instanceof Error ? err.message : 'Could not update', 'error');
-    },
-  });
+  const patcher = useRecordPatch(meta, row);
+  const [editingField, setEditingField] = useState<string | null>(null);
   const pickStatus = (value: string) => {
     if (!statusField || value === statusValue) return;
-    changeStatus.reset();
-    const missing = evaluateRules(meta, { ...row, [statusField.name]: value }, custom).missing();
-    if (missing.length) setStatusPrompt({ value, fields: missing });
-    else changeStatus.mutate({ value });
+    patcher.save({ [statusField.name]: value }, {
+      title: `${statusField.label}: ${value}`,
+      onSaved: () => toast(`${statusField.label} set to ${value}`),
+      onError: (err) => toast(err instanceof Error ? err.message : 'Could not update', 'error'),
+    });
   };
+  // Fields that can be changed in place on the overview: writable, not computed, and (on an issued invoice) still open.
+  const canInline = meta.can.edit && !converted;
+  const inlineStandard = (f: FieldMeta) => canInline && !f.readOnly && f.section !== 'System' && f.lookup?.module !== 'TERRITORY'
+    && (!issued || ISSUED_EDITABLE.has(f.name));
+  const inlineCustom = (c: CustomField) => canInline && !c.readOnly && c.type !== 'FORMULA';
+  const saveField = (label: string) => (patch: Patch, done: () => void, fail: (err: unknown) => void) =>
+    patcher.save(patch, { title: `Change ${label.toLowerCase()}`, onSaved: () => { done(); toast(`${label} updated`); }, onError: fail });
   const owner = lookupText(row.owner);
   const account = row.account as { id?: string; name?: string } | null | undefined;
   const highlights = highlightFields(meta, statusField?.name);
@@ -338,12 +322,14 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
             {shown.filter((f) => f.section === s).map((f) => {
               const v = renderValue(f, row, link);
               return (
-                <Item key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'}>
+                <InlineField key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'} field={f} row={row}
+                  editable={inlineStandard(f)} editing={editingField === f.name} onEditingChange={(on) => setEditingField(on ? f.name : null)}
+                  onSave={saveField(f.label)} pending={patcher.pending}>
                   {f.type === 'url' && row[f.name] ? <a href={String(row[f.name])} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : f.type === 'email' && row[f.name] ? <a href={`mailto:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : f.type === 'phone' && row[f.name] ? <a href={`tel:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : STATUS_FIELDS.has(f.name) && v ? <Badge tone={statusTone(v)} dot>{v}</Badge> : v}
-                </Item>
+                </InlineField>
               );
             })}
           </dl>
@@ -353,7 +339,14 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
         <Card>
           <CardHeader title="Additional information" />
           <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
-            {customShown.map((c) => <Item key={c.apiName} label={c.label}>{formatCustom(c, row)}</Item>)}
+            {customShown.map((c) => (
+              <InlineField key={c.apiName} label={c.label} wide={c.type === 'TEXTAREA'} custom={c} row={row}
+                editable={inlineCustom(c)} editing={editingField === `customFields.${c.apiName}`}
+                onEditingChange={(on) => setEditingField(on ? `customFields.${c.apiName}` : null)}
+                onSave={saveField(c.label)} pending={patcher.pending}>
+                {formatCustom(c, row)}
+              </InlineField>
+            ))}
           </dl>
         </Card>
       )}
@@ -381,10 +374,10 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                   <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
                   {canChangeStatus ? (
                     <Menu align="left" button={(t) => (
-                      <button type="button" onClick={t} disabled={changeStatus.isPending} aria-label={`Change ${statusField!.label.toLowerCase()}`}
+                      <button type="button" onClick={t} disabled={patcher.pending} aria-label={`Change ${statusField!.label.toLowerCase()}`}
                         className="inline-flex cursor-pointer items-center gap-0.5 rounded-full focus-visible:outline-2 focus-visible:outline-brand-500">
                         {statusValue ? <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge> : <Badge tone="slate">Set {statusField!.label.toLowerCase()}</Badge>}
-                        {changeStatus.isPending ? <Spinner className="size-3.5" /> : <ChevronDown className="size-3.5 text-slate-400" aria-hidden />}
+                        {patcher.pending && !editingField ? <Spinner className="size-3.5" /> : <ChevronDown className="size-3.5 text-slate-400" aria-hidden />}
                       </button>
                     )}>
                       {(close) => statusField!.options!.map((o) => (
@@ -476,18 +469,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       </div>
 
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
-      {statusPrompt && statusField && (
-        <RuleFieldsDialog
-          key={`${statusPrompt.value}:${statusPrompt.fields.join()}`}
-          meta={meta} record={row} fields={statusPrompt.fields} apiShape
-          title={`${statusField.label}: ${statusPrompt.value}`}
-          description="These fields are required for this value."
-          saving={changeStatus.isPending}
-          error={changeStatus.error instanceof ApiError && changeStatus.error.code === 'FIELD_RULE' ? null : changeStatus.error}
-          onCancel={() => { setStatusPrompt(null); changeStatus.reset(); }}
-          onSubmit={(answers) => changeStatus.mutate({ value: statusPrompt.value, answers })}
-        />
-      )}
+      {patcher.dialog}
 
       <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?"
         footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} onClick={() => issue.mutate()}>Issue</Button></>}>
