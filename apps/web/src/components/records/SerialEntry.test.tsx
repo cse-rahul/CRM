@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -68,16 +68,57 @@ describe('SerialEntry', () => {
     expect(screen.getByTestId('value')).toHaveTextContent('AB-01|AB-02|AB-03|AB-04');
   });
 
-  it('picks from stock by paste, marks the ones not in stock, and fills the rest from stock', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([
-      { id: '1', serialNumber: 'S1' }, { id: '2', serialNumber: 'S2' }, { id: '3', serialNumber: 'S3' }, { id: '4', serialNumber: 'S4' },
-    ])));
+  const g = (id: string, number: string, date: string, forOrder = false) => ({
+    goodsReceipt: { id, number }, purchaseOrder: { id: 'po-' + id, number: 'PO-' + id }, receivedDate: date, vendor: 'Karnataka Distributors', warehouse: 'Main', warehouseId: 'w1', forOrder,
+  });
+  const STOCK = [
+    { id: '1', serialNumber: 'S1', ...g('g1', 'GRN-1', '2026-11-01') },
+    { id: '2', serialNumber: 'S2', ...g('g1', 'GRN-1', '2026-11-01') },
+    { id: '3', serialNumber: 'S3', ...g('g2', 'GRN-2', '2026-12-01', true) },
+    { id: '4', serialNumber: 'S4', ...g('g2', 'GRN-2', '2026-12-01', true) },
+    { id: '5', serialNumber: 'S5', ...g('g2', 'GRN-2', '2026-12-01', true) },
+  ];
+
+  it('picks by paste and marks the ones not in stock', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json(STOCK)));
     render(<Harness mode="pick" count={3} />);
-    await screen.findByText('In stock: click to add');
+    await screen.findByText('GRN GRN-1');
     fireEvent.paste(screen.getByLabelText('Serial numbers'), { clipboardData: { getData: () => 'S2, S9' } });
     expect(screen.getByText(/Not in stock in this warehouse: S9/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Remove the ones in red' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Pick 2 from stock' }));
-    await waitFor(() => expect(screen.getByTestId('value')).toHaveTextContent('S2|S1|S3'));
+    expect(screen.getByTestId('value')).toHaveTextContent(/^S2$/);
+  });
+
+  it('auto-picks oldest first, or the serials bought for this order, grouped by goods receipt', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json(STOCK));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<Harness mode="pick" count={3} />);
+    await screen.findByText('GRN GRN-2');
+    expect(screen.getAllByText('For this order')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: /Oldest first \(FIFO\) · 3/ }));
+    expect(screen.getByTestId('value')).toHaveTextContent('S1|S2|S3');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await userEvent.click(screen.getByRole('button', { name: /Bought for this order · 3/ }));
+    expect(screen.getByTestId('value')).toHaveTextContent('S3|S4|S5');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    // A receipt's serials together, up to the quantity.
+    const grn1 = screen.getByRole('region', { name: 'GRN GRN-1' });
+    await userEvent.click(within(grn1).getByRole('button', { name: 'Add all' }));
+    expect(screen.getByTestId('value')).toHaveTextContent('S1|S2');
+    expect(within(grn1).getByText('0 of 2 free')).toBeInTheDocument();
+  });
+
+  it('leaves out serials picked on another line', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json(STOCK)));
+    const [v, setV] = [[] as string[], vi.fn()];
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SerialEntry mode="pick" productId="p1" count={2} value={v} onChange={setV} exclude={['S1', 'S2']} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText('GRN GRN-2');
+    expect(screen.queryByText('GRN GRN-1')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Oldest first \(FIFO\) · 2/ }));
+    expect(setV).toHaveBeenCalledWith(['S3', 'S4']);
   });
 });

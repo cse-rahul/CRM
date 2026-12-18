@@ -56,7 +56,7 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
 - **Stock** moves only through goods receipts (`POST /purchase-orders/:id/receive`), deliveries (`POST /sales-orders/:id/deliver`)
   and adjustments (`POST /inventory/adjustments`). Each writes an append-only `StockMovement` with the running balance;
   CHECK constraints keep stock from going negative. Products with `trackSerial` need one serial number per unit,
-  stored as `Asset` rows (`/serial-numbers`). `POST /inventory/serials/check { productId, serials }` says which of a pasted list the product already has on record; `GET /inventory/serials/available` lists those in stock.
+  stored as `Asset` rows (`/serial-numbers`). `POST /inventory/serials/check { productId, serials }` says which of a pasted list the product already has on record; `GET /inventory/serials/available?productId&warehouseId&salesOrderId` lists those in stock oldest receipt first (FIFO), each with its goods receipt, purchase order, vendor and received date; with `salesOrderId`, serials bought on a purchase order raised for that sales order are marked `forOrder`.
 - **Document category**: quotes, sales orders and invoices have a `category` (Hardware, Software, AMC, Services). For Software
   and AMC, `subscriptionStart` (default: the document date) and `subscriptionEnd` (default: a year later) set the term of every
   new recurring line; changing them moves the lines, until licences are added. Conversions copy them, and add-on orders take the

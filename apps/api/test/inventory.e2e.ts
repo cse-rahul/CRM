@@ -135,6 +135,13 @@ describe('purchasing and stock', () => {
 
     const serials = await get(admin, `/serial-numbers?filter=${encodeURIComponent(JSON.stringify([{ field: 'productId', op: 'eq', value: laptop }]))}&sort=serialNumber`).expect(200);
     expect(serials.body.items.map((s: { serialNumber: string; status: string }) => `${s.serialNumber}:${s.status}`)).toEqual(['SN-1:In stock', 'SN-2:In stock', 'SN-3:In stock']);
+    // In stock, oldest receipt first, each with the receipt, order and vendor it came from.
+    const avail = (await get(admin, `/inventory/serials/available?productId=${laptop}&salesOrderId=${po.id}`).expect(200)).body;
+    expect(avail.map((s: { serialNumber: string }) => s.serialNumber)).toEqual(['SN-1', 'SN-2', 'SN-3']);
+    expect(avail[0]).toMatchObject({
+      goodsReceipt: { number: 'GRMH/2627/00001' }, purchaseOrder: { number: 'POMH/2627/00001' }, vendor: 'Karnataka Distributors',
+      receivedDate: '2026-12-17', forOrder: false,
+    });
     expect((await w.http().delete(api(`/purchase-orders/${po.id}`)).set(bearer(admin)).expect(409)).body.code).toBe('GOODS_RECEIVED');
     expect((await patch(admin, `/purchase-orders/${po.id}`, { lines: [] }).expect(409)).body.code).toBe('LINES_LOCKED');
   });
@@ -194,6 +201,11 @@ describe('purchasing and stock', () => {
     }).expect(201);
     const p = await post(admin, `/sales-orders/${so.body.id}/purchase-order`, {}).expect(201);
     expect(p.body).toMatchObject({ vendor: { id: vendor }, salesOrder: { id: so.body.id }, taxableTotal: '65000.00', status: 'Draft' });
+    // Received on that purchase order, the serial is marked for this sales order, so its delivery can take it.
+    await post(admin, `/purchase-orders/${p.body.id}/receive`, { receivedDate: '2026-12-18', lines: [{ lineId: p.body.lines[0].id, quantity: '1', serials: ['SN-B2B'] }] }).expect(201);
+    const avail = (await get(admin, `/inventory/serials/available?productId=${laptop}&salesOrderId=${so.body.id}`).expect(200)).body;
+    expect(avail.at(-1)).toMatchObject({ serialNumber: 'SN-B2B', forOrder: true, receivedDate: '2026-12-18' });
+    expect(avail.filter((x: { forOrder: boolean }) => x.forOrder)).toHaveLength(1);
   });
 });
 

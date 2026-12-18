@@ -342,7 +342,8 @@ export function DeliverDialog({ open, onClose, row }: { open: boolean; onClose: 
                   </div>
                   {s?.trackSerial && Number(q[l.id]) > 0 && (
                     <div className="mt-3 border-t border-slate-100 pt-3">
-                      <SerialEntry mode="pick" productId={l.productId!} warehouseId={warehouseId} count={Number(q[l.id])} value={serials[l.id] ?? []}
+                      <SerialEntry mode="pick" productId={l.productId!} warehouseId={warehouseId} salesOrderId={row.id} count={Number(q[l.id])} value={serials[l.id] ?? []}
+                        exclude={lines.filter((o) => o.id !== l.id && o.productId === l.productId).flatMap((o) => serials[o.id] ?? [])}
                         onChange={(v) => setSerials((x) => ({ ...x, [l.id]: v }))}
                         onUseCount={(n) => setQ((x) => ({ ...x, [l.id]: String(Math.min(n, qty(l.quantity) - qty(l.deliveredQty))) }))} />
                     </div>

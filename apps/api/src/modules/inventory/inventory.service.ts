@@ -441,10 +441,31 @@ export class InventoryService implements OnModuleInit {
     return { taken: taken.map((t) => ({ serialNumber: t.serialNumber, status: t.status })) };
   }
 
-  async availableSerials(productId: string, warehouseId?: string) {
-    return this.db.tx((tx) => tx.asset.findMany({
+  /**
+   * Serial numbers in stock for a product, oldest receipt first (FIFO), each with where it came from: the goods receipt,
+   * purchase order, vendor and date. With salesOrderId, serials bought on a purchase order raised for that sales order
+   * (back-to-back) are marked forOrder, so a delivery can take exactly those.
+   */
+  async availableSerials(productId: string, warehouseId?: string, salesOrderId?: string) {
+    const rows = await this.db.tx((tx) => tx.asset.findMany({
       where: { productId, status: 'In stock', deletedAt: null, ...(warehouseId ? { warehouseId } : {}) },
-      select: { id: true, serialNumber: true, warehouseId: true }, orderBy: { serialNumber: 'asc' }, take: 1000,
+      select: {
+        id: true, serialNumber: true, warehouseId: true, receivedDate: true, createdAt: true,
+        warehouse: { select: { name: true } },
+        goodsReceipt: { select: { id: true, number: true, receivedDate: true } },
+        purchaseOrder: { select: { id: true, number: true, salesOrderId: true } },
+        vendor: { select: { id: true, name: true } },
+      },
+      orderBy: [{ receivedDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { serialNumber: 'asc' }],
+      take: 5000,
+    }));
+    return rows.map((r) => ({
+      id: r.id, serialNumber: r.serialNumber, warehouseId: r.warehouseId, warehouse: r.warehouse?.name ?? null,
+      receivedDate: (r.receivedDate ?? r.goodsReceipt?.receivedDate)?.toISOString().slice(0, 10) ?? null,
+      goodsReceipt: r.goodsReceipt ? { id: r.goodsReceipt.id, number: r.goodsReceipt.number } : null,
+      purchaseOrder: r.purchaseOrder ? { id: r.purchaseOrder.id, number: r.purchaseOrder.number } : null,
+      vendor: r.vendor?.name ?? null,
+      forOrder: !!salesOrderId && r.purchaseOrder?.salesOrderId === salesOrderId,
     }));
   }
 
@@ -500,7 +521,7 @@ const MovementsQuery = z.object({
   productId: zUuid.optional(), warehouseId: zUuid.optional(), before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 }).strict();
-const SerialsQuery = z.object({ productId: zUuid, warehouseId: zUuid.optional() }).strict();
+const SerialsQuery = z.object({ productId: zUuid, warehouseId: zUuid.optional(), salesOrderId: zUuid.optional() }).strict();
 const SerialsCheck = z.object({ productId: zUuid, serials: z.array(z.string().max(100)).max(5000) }).strict();
 
 @Controller()
@@ -521,7 +542,7 @@ export class InventoryController {
 
   @Get('inventory/serials/available')
   @RequirePermission('INVENTORY', 'view')
-  serials(@Query(new ZodPipe(SerialsQuery)) q: z.infer<typeof SerialsQuery>) { return this.inv.availableSerials(q.productId, q.warehouseId); }
+  serials(@Query(new ZodPipe(SerialsQuery)) q: z.infer<typeof SerialsQuery>) { return this.inv.availableSerials(q.productId, q.warehouseId, q.salesOrderId); }
 
   @Post('inventory/serials/check')
   @HttpCode(200)
