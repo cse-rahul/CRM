@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { fromPaise, prorate, ProrateError, toPaise, type ProrateInput } from './prorate.js';
+import { CYCLE_MONTHS, fromPaise, prorate, ProrateError, toPaise, type ProrateInput } from './prorate.js';
 
 const base: ProrateInput = {
   unitPricePaise: 1_200_000, seats: 5, cycle: 'ANNUAL', termStart: '2026-04-01', termEnd: '2027-03-31', effectiveDate: '2026-12-18',
@@ -65,6 +65,17 @@ describe('prorate', () => {
     expect(prorate({ ...base, termEnd: '2027-01-31', effectiveDate: '2027-01-01' })).toMatchObject({ periodEnd: '2027-01-31', remainingDays: 31, cycleDays: 365 });
   });
 
+  it('uses the current quarter or half-year, anchored on the term start', () => {
+    // ₹2,400 a month: a quarter is ₹7,200, a half-year ₹14,400.
+    expect(prorate({ ...base, unitPricePaise: 720_000, cycle: 'QUARTERLY' }))
+      .toMatchObject({ periodStart: '2026-10-01', periodEnd: '2026-12-31', remainingDays: 14, cycleDays: 92, perUserPaise: 109_565, subtotalPaise: 547_825 });
+    expect(prorate({ ...base, unitPricePaise: 1_440_000, cycle: 'HALF_YEARLY' }))
+      .toMatchObject({ periodStart: '2026-10-01', periodEnd: '2027-03-31', remainingDays: 104, cycleDays: 182, perUserPaise: 822_857 });
+    expect(prorate({ ...base, cycle: 'QUARTERLY', termStart: '2026-01-31', termEnd: '2027-01-30', effectiveDate: '2026-05-15' }))
+      .toMatchObject({ periodStart: '2026-04-30', periodEnd: '2026-07-30', cycleDays: 92 });
+    expect(CYCLE_MONTHS).toEqual({ MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, ANNUAL: 12 });
+  });
+
   it('refuses invalid input', () => {
     expect(code({ effectiveDate: '2027-04-01' })).toBe('AFTER_TERM_END');
     expect(code({ effectiveDate: '2026-03-31' })).toBe('BEFORE_TERM_START');
@@ -81,7 +92,7 @@ describe('prorate', () => {
 
   it('never charges more than a full cycle per user, and never less than zero', () => {
     fc.assert(fc.property(
-      fc.integer({ min: 0, max: 100_000_000 }), fc.integer({ min: 0, max: 364 }), fc.constantFrom('MONTHLY' as const, 'ANNUAL' as const),
+      fc.integer({ min: 0, max: 100_000_000 }), fc.integer({ min: 0, max: 364 }), fc.constantFrom('MONTHLY' as const, 'QUARTERLY' as const, 'HALF_YEARLY' as const, 'ANNUAL' as const),
       (price, offset, cycle) => {
         const eff = new Date(Date.UTC(2026, 3, 1 + offset)).toISOString().slice(0, 10);
         const r = prorate({ unitPricePaise: price, seats: 3, cycle, termStart: '2026-04-01', termEnd: '2027-03-31', effectiveDate: eff });

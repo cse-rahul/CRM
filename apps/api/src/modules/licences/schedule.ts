@@ -1,12 +1,38 @@
-import { addDays, addMonths, compareDates, daysBetween, fromPaise, prorate, toPaise, type LocalDate } from '@crm/prorata';
+import { addDays, addMonths, compareDates, daysBetween, fromPaise, prorate, toPaise, type BillingCycle, type LocalDate } from '@crm/prorata';
 import { Decimal } from '@crm/money';
 
 /** Billing terms offered on recurring products and lines. */
-export const BILLING_TERMS = ['Monthly', 'Annual'] as const;
+export const BILLING_TERMS = ['Monthly', 'Quarterly', 'Half-yearly', 'Annual'] as const;
 export type BillingTerm = (typeof BILLING_TERMS)[number];
 
-/** Months in one billing period. Quarterly and half-yearly remain for lines sold before billing terms. */
+/** Months in one billing period. 'Yearly' remains for lines sold before billing terms. */
 export const FREQUENCY_MONTHS: Record<string, number> = { Monthly: 1, Quarterly: 3, 'Half-yearly': 6, Annual: 12, Yearly: 12 };
+
+/** A line's billing term as a subscription's billing cycle, and back. */
+const TERM_CYCLE: Record<string, BillingCycle> = { Monthly: 'MONTHLY', Quarterly: 'QUARTERLY', 'Half-yearly': 'HALF_YEARLY', Annual: 'ANNUAL', Yearly: 'ANNUAL' };
+const CYCLE_TERM: Record<BillingCycle, BillingTerm> = { MONTHLY: 'Monthly', QUARTERLY: 'Quarterly', HALF_YEARLY: 'Half-yearly', ANNUAL: 'Annual' };
+export const cycleOfTerm = (term: string | null | undefined): BillingCycle => TERM_CYCLE[term ?? ''] ?? 'ANNUAL';
+export const termOfCycle = (cycle: string): BillingTerm => CYCLE_TERM[cycle as BillingCycle] ?? 'Annual';
+
+/** One billing period in words: per "month", "quarter", "half-year", "year". */
+export const periodWord = (term: string | null | undefined): string => ({ Monthly: "month", Quarterly: "quarter", "Half-yearly": "half-year" } as Record<string, string>)[term ?? ""] ?? "year";
+
+/** Product price-book field per term: the price per user per month when billed on that term. */
+export const PRICE_FIELDS: Record<BillingTerm, 'priceMonthly' | 'priceQuarterly' | 'priceHalfYearly' | 'priceAnnual'> = {
+  Monthly: 'priceMonthly', Quarterly: 'priceQuarterly', 'Half-yearly': 'priceHalfYearly', Annual: 'priceAnnual',
+};
+
+/** The line price for a term: the monthly rate × the months in one billing period, to the paisa. */
+export function termPrice(ratePerMonth: string | number | { toString(): string } | null | undefined, term: string): string | null {
+  if (ratePerMonth === null || ratePerMonth === undefined) return null;
+  return new Decimal(String(ratePerMonth)).times(frequencyMonths(term)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+}
+
+/** Whole billing periods in a term of `months`, at least one: 14 months quarterly → 12. */
+export function wholeTermMonths(months: number, term: string): number {
+  const m = frequencyMonths(term);
+  return Math.max(m, months - (months % m));
+}
 
 export interface Schedule {
   termStart: LocalDate;
@@ -99,7 +125,7 @@ export function billLine(s: Schedule, serviceStart: LocalDate, unitPrice: string
   const period = periodContaining(s, serviceStart);
   if (!period) return null;
   const r = prorate({
-    unitPricePaise: toPaise(new Decimal(unitPrice).toFixed(2)), seats: 1, cycle: frequencyMonths(s.billingFrequency) === 1 ? 'MONTHLY' : 'ANNUAL',
+    unitPricePaise: toPaise(new Decimal(unitPrice).toFixed(2)), seats: 1, cycle: cycleOfTerm(s.billingFrequency),
     termStart: s.termStart, termEnd: s.termEnd, effectiveDate: serviceStart,
   });
   const perUnit = fromPaise(r.perUserPaise);

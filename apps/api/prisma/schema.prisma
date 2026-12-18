@@ -846,8 +846,11 @@ model Product {
   /// Default billing term of a recurring product: Monthly or Annual. unitPrice is the price for that term.
   billingFrequency  String?
   /// Recurring products: price per month on a monthly term, per year on an annual term.
-  monthlyPrice      Decimal?   @db.Decimal(14, 2)
-  annualPrice       Decimal?   @db.Decimal(14, 2)
+  /// Price book: price per user per month when billed on each term. A line is priced at rate × the months in its period.
+  priceMonthly      Decimal?   @db.Decimal(14, 2)
+  priceQuarterly    Decimal?   @db.Decimal(14, 2)
+  priceHalfYearly   Decimal?   @db.Decimal(14, 2)
+  priceAnnual       Decimal?   @db.Decimal(14, 2)
   /// Licence term, e.g. 12 or 36 months.
   termMonths        Int?
   /// ANYTIME_WITH_CREDIT, WINDOW_THEN_RENEWAL or RENEWAL_ONLY.
@@ -1553,7 +1556,7 @@ model Subscription {
   salesOrderLineId String?        @unique @db.Uuid
   salesOrderLine   SalesOrderLine? @relation("SubscriptionLine", fields: [salesOrderLineId], references: [id])
   name             String
-  /// MONTHLY or ANNUAL.
+  /// MONTHLY, QUARTERLY, HALF_YEARLY or ANNUAL.
   billingCycle     String
   /// Price per user per billing cycle, before discount.
   unitPrice        Decimal        @db.Decimal(14, 2)

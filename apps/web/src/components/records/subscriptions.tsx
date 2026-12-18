@@ -8,6 +8,7 @@ import { Badge, Button, Card, CardHeader, Checkbox, Dialog, ErrorAlert, Field, I
 import { api, ApiError, downloadFile } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatCalendarDate, formatDateTime, inr } from '@/lib/format';
+import { cycleWord, isTerm, termsFor, TERMS, type PriceBook, type Term } from '@/lib/billing';
 import type { RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -18,12 +19,12 @@ export interface SubscriptionChange {
   prorationDays: number | null; cycleDays: number | null; amount: string; dealId: string | null; invoiceId: string | null; appliedAt: string | null; createdAt: string;
 }
 export interface Subscription {
-  id: string; name: string; product: { id: string; name: string } | null; billingCycle: 'MONTHLY' | 'ANNUAL'; unitPrice: string; discountPercent: string;
+  id: string; name: string; product: { id: string; name: string } | null; billingCycle: BillingCycle; unitPrice: string; discountPercent: string;
   seats: number; pendingSeats: number; startDate: string; endDate: string; status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED'; changes: SubscriptionChange[];
 }
 interface DealSubscriptions { won: boolean; kind: string; canUpsell: boolean; subscriptions: Subscription[] }
 export interface Preview {
-  seats: number; billingCycle: 'MONTHLY' | 'ANNUAL'; listPrice: string; perUserPrice: string; effectiveDate: string; periodStart: string; periodEnd: string;
+  seats: number; billingCycle: BillingCycle; listPrice: string; perUserPrice: string; effectiveDate: string; periodStart: string; periodEnd: string;
   endDate: string; remainingDays: number | null; cycleDays: number | null; description: string; discountPercent: string;
   subtotal: string; discount: string; taxable: string; cgst: string; sgst: string; igst: string; gst: string; total: string; taxMode: string | null;
   subscription: { id: string; name: string; seats: number; endDate: string; newSeats: number | null } | null;
@@ -31,7 +32,7 @@ export interface Preview {
 interface Created { deal: RecordRow; quote: RecordRow | null; replayed: boolean }
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-const cycleWord = (c: string) => (c === 'MONTHLY' ? 'month' : 'year');
+type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL';
 const CHANGE_LABEL: Record<SubscriptionChange['type'], string> = { NEW: 'Sold', ADD_SEATS: 'Users added', RENEWAL: 'Renewed' };
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, '');
 
@@ -274,7 +275,8 @@ function PreviewArea({ ready, loading, error, data, kind, dim }: { ready: boolea
 function CrossSellDialog({ dealId, subscriptions, onClose }: { dealId: string; subscriptions: Subscription[]; onClose: () => void }) {
   const [productId, setProductId] = useState<string | null>(null);
   const [productName, setProductName] = useState('');
-  const [billingTerm, setBillingTerm] = useState<'Annual' | 'Monthly'>('Annual');
+  const [billingTerm, setBillingTerm] = useState<Term>('Annual');
+  const [terms, setTerms] = useState<Term[]>([...TERMS]);
   const [seats, setSeats] = useState('1');
   const [effectiveDate, setEffectiveDate] = useState(todayIst());
   const [align, setAlign] = useState(subscriptions.length > 0);
@@ -300,14 +302,14 @@ function CrossSellDialog({ dealId, subscriptions, onClose }: { dealId: string; s
       <div className="space-y-4 px-5 py-4">
         <Field label="Product" required hint="A Software or AMC product; its price list gives the price.">
           {(p) => <LookupInput target="PRODUCT" path="products" id={p.id} value={productId} text={productName} placeholder="Find product"
-            onChange={(id, o) => { setProductId(id); setProductName(o?.text ?? ''); if (o?.row?.billingFrequency === 'Monthly') setBillingTerm('Monthly'); }} />}
+            onChange={(id, o) => { setProductId(id); setProductName(o?.text ?? ''); const book = o?.row as PriceBook | undefined; const def = o?.row?.billingFrequency; setBillingTerm(isTerm(def) ? def : termsFor(book)[0]!); setTerms(termsFor(book)); }} />}
         </Field>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Users" required>
             {(p) => <Input {...p} inputMode="numeric" value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, ''))} />}
           </Field>
           <Field label="Billing term">
-            {(p) => <Select {...p} value={billingTerm} onChange={(e) => setBillingTerm(e.target.value as 'Annual' | 'Monthly')}><option>Annual</option><option>Monthly</option></Select>}
+            {(p) => <Select {...p} value={billingTerm} onChange={(e) => setBillingTerm(e.target.value as Term)}>{terms.map((t) => <option key={t}>{t}</option>)}</Select>}
           </Field>
           <Field label="Start date" required>
             {(p) => <Input {...p} type="date" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />}

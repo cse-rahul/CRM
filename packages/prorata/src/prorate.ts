@@ -1,6 +1,9 @@
 import { addDays, addMonths, compareDates, daysBetween, parseDate, type LocalDate } from './dates.js';
 
-export type BillingCycle = 'MONTHLY' | 'ANNUAL';
+export type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL';
+
+/** Months in one billing period of each cycle. */
+export const CYCLE_MONTHS: Readonly<Record<BillingCycle, number>> = { MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, ANNUAL: 12 };
 
 export interface ProrateInput {
   /** Price per user per billing cycle, in integer paise. */
@@ -21,7 +24,7 @@ export interface ProrateResult {
   periodEnd: LocalDate;
   /** Calendar days from the effective date to the period end, both included. */
   remainingDays: number;
-  /** Days in a full billing period: 365 or 366 for annual, 28 to 31 for monthly. */
+  /** Days in a full billing period: 365 or 366 for annual, 181 to 184 half-yearly, 89 to 92 quarterly, 28 to 31 monthly. */
   cycleDays: number;
   /** round(unitPricePaise × remainingDays / cycleDays), half up. */
   perUserPaise: number;
@@ -37,8 +40,6 @@ export class ProrateError extends Error {
     this.name = 'ProrateError';
   }
 }
-
-const CYCLE_MONTHS: Record<BillingCycle, number> = { MONTHLY: 1, ANNUAL: 12 };
 
 function checkDate(name: string, value: LocalDate): void {
   try {
@@ -67,7 +68,7 @@ export function prorate(input: ProrateInput): ProrateResult {
   checkDate('termStart', termStart);
   checkDate('termEnd', termEnd);
   checkDate('effectiveDate', effectiveDate);
-  if (!(cycle in CYCLE_MONTHS)) throw new ProrateError('INVALID_TERM', 'The billing cycle must be MONTHLY or ANNUAL');
+  if (!Object.hasOwn(CYCLE_MONTHS, cycle)) throw new ProrateError('INVALID_TERM', 'The billing cycle must be MONTHLY, QUARTERLY, HALF_YEARLY or ANNUAL');
   if (compareDates(termEnd, termStart) < 0) throw new ProrateError('INVALID_TERM', 'The term must end on or after its start');
   if (!Number.isSafeInteger(unitPricePaise) || unitPricePaise < 0) throw new ProrateError('INVALID_PRICE', 'The unit price must be whole paise, not negative');
   if (!Number.isSafeInteger(seats) || seats < 1) throw new ProrateError('INVALID_SEATS', 'Add at least one whole user');

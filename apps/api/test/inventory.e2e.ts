@@ -44,19 +44,24 @@ describe('modules', () => {
     expect(await bad({ unitPrice: '1', trackInventory: false, trackSerial: true })).toBe('trackSerial');
     expect(await bad({ category: 'Services', unitPrice: '1', trackInventory: true })).toBe('trackInventory');
     expect(await bad({ category: 'Hardware' })).toBe('unitPrice');
-    expect(await bad({ category: 'Software' })).toBe('annualPrice');
-    expect(await bad({ category: 'AMC', billingFrequency: 'Monthly', annualPrice: '1200' })).toBe('monthlyPrice');
-    expect(await bad({ category: 'Software', annualPrice: '1200', termMonths: 10 })).toBe('termMonths');
-    expect(await bad({ category: 'Software', annualPrice: '1200', billingFrequency: 'Quarterly' })).toBe('billingFrequency');
+    expect(await bad({ category: 'Software' })).toBe('priceAnnual');
+    expect(await bad({ category: 'AMC', billingFrequency: 'Monthly', priceAnnual: '100' })).toBe('priceMonthly');
+    expect(await bad({ category: 'Software', priceAnnual: '100', termMonths: 10 })).toBe('termMonths');
+    expect(await bad({ category: 'Software', priceQuarterly: '100', termMonths: 4 })).toBe('termMonths');
+    expect(await bad({ category: 'Software', priceAnnual: '-1' })).toBe('priceAnnual');
+    expect(await bad({ category: 'Software', priceAnnual: '100', billingFrequency: 'Weekly' })).toBe('billingFrequency');
     // The category sets GST supply type, billing and stock tracking.
     const hw = (await post(admin, '/products', { name: 'Router', unitPrice: '5000' }).expect(201)).body;
     expect(hw).toMatchObject({ category: 'Hardware', productType: 'GOODS', billingType: 'One-time', trackInventory: true });
     await w.http().delete(api(`/products/${hw.id}`)).set(bearer(admin)).expect(204);
-    const sw = (await post(admin, '/products', { name: 'CRM seat', category: 'Software', monthlyPrice: '500', annualPrice: '5400', trackInventory: false }).expect(201)).body;
+    const sw = (await post(admin, '/products', { name: 'CRM seat', category: 'Software', priceMonthly: '500', priceQuarterly: '480', priceAnnual: '450', trackInventory: false }).expect(201)).body;
     expect(sw).toMatchObject({ productType: 'SERVICE', billingType: 'Recurring', billingFrequency: 'Annual', unitPrice: '5400.00', termMonths: 12, trackInventory: false });
     expect((await patch(admin, `/products/${sw.id}`, { billingFrequency: 'Monthly' }).expect(200)).body).toMatchObject({ unitPrice: '500.00', billingFrequency: 'Monthly' });
+    // Price book: the rate is per user per month; a quarterly line is 3 months of it.
+    expect((await patch(admin, `/products/${sw.id}`, { billingFrequency: 'Quarterly' }).expect(200)).body).toMatchObject({ unitPrice: '1440.00', billingFrequency: 'Quarterly' });
+    expect((await patch(admin, `/products/${sw.id}`, { billingFrequency: 'Half-yearly' }).expect(400)).body.details[0].path).toBe('priceHalfYearly');
     const svc = (await post(admin, '/products', { name: 'Installation', category: 'Services', unitPrice: '2000' }).expect(201)).body;
-    expect(svc).toMatchObject({ productType: 'SERVICE', billingType: 'One-time', trackInventory: false, monthlyPrice: null });
+    expect(svc).toMatchObject({ productType: 'SERVICE', billingType: 'One-time', trackInventory: false, priceMonthly: null, priceAnnual: null });
   });
 });
 
@@ -195,7 +200,7 @@ describe('licences', () => {
 
   beforeAll(async () => {
     annual = (await post(admin, '/products', {
-      name: 'Microsoft 365 Business Standard', category: 'Software', annualPrice: '12000', monthlyPrice: '1100', hsnSac: '997331', taxRate: '18',
+      name: 'Microsoft 365 Business Standard', category: 'Software', priceAnnual: '1000', priceMonthly: '1100', hsnSac: '997331', taxRate: '18',
     }).expect(201)).body.id;
   });
 
@@ -270,7 +275,7 @@ describe('licences', () => {
 
   it('pro-rates monthly licences to the month end', async () => {
     const monthly = (await post(admin, '/products', {
-      name: 'Backup seat', category: 'AMC', monthlyPrice: '1000', billingFrequency: 'Monthly', hsnSac: '997331', taxRate: '18',
+      name: 'Backup seat', category: 'AMC', priceMonthly: '1000', billingFrequency: 'Monthly', hsnSac: '997331', taxRate: '18',
     }).expect(201)).body.id;
     const so = await post(admin, '/sales-orders', {
       subject: 'Backup', entityId, accountId, orderDate: '2026-12-01', status: 'Confirmed',

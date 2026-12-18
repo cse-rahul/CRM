@@ -13,7 +13,7 @@ import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import { RECURRING_CATEGORIES } from '../defs';
-import { BILLING_TERMS } from '../licences/schedule';
+import { BILLING_TERMS, FREQUENCY_MONTHS, PRICE_FIELDS, termPrice, type BillingTerm } from '../licences/schedule';
 
 const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -81,22 +81,24 @@ export class InventoryService implements OnModuleInit {
     }
 
     if (recurring) {
-      const monthly = v('monthlyPrice') as unknown;
-      const annual = v('annualPrice') as unknown;
-      if (monthly == null && annual == null) throw invalid('annualPrice', 'Enter a price per month, per year, or both');
+      // Price book: a price per user per month for each term sold. A line on a term is priced at that rate × its months.
+      const priced = BILLING_TERMS.filter((t) => v(PRICE_FIELDS[t]) != null);
+      for (const t of priced) if (Number(v(PRICE_FIELDS[t])) < 0) throw invalid(PRICE_FIELDS[t], 'A price cannot be negative');
+      if (!priced.length) throw invalid(PRICE_FIELDS.Annual, 'Enter a price per user per month for at least one billing term');
       let term = v('billingFrequency') as string | null;
-      if (!term || !(BILLING_TERMS as readonly string[]).includes(term)) term = annual != null ? 'Annual' : 'Monthly';
-      const price = term === 'Monthly' ? monthly : annual;
-      if (price == null) throw invalid(term === 'Monthly' ? 'monthlyPrice' : 'annualPrice', `Enter the ${term === 'Monthly' ? 'monthly' : 'annual'} price for the default billing term`);
+      if (!term || !(BILLING_TERMS as readonly string[]).includes(term)) term = priced.includes('Annual') ? 'Annual' : priced[0]!;
+      const rate = v(PRICE_FIELDS[term as BillingTerm]);
+      if (rate == null) throw invalid(PRICE_FIELDS[term as BillingTerm], `Enter the ${term.toLowerCase()} price: it is the default billing term`);
       data.billingFrequency = term;
-      data.unitPrice = price;
+      data.unitPrice = termPrice(rate as string, term);
       const months = (v('termMonths') as number | null) ?? 12;
       if (months < 1 || months > 120) throw invalid('termMonths', 'The term is 1 to 120 months');
-      if (annual != null && term === 'Annual' && months % 12 !== 0) throw invalid('termMonths', 'An annual term runs a whole number of years, e.g. 12 or 36');
+      const longest = Math.max(...priced.map((t) => FREQUENCY_MONTHS[t]!));
+      if (months % longest !== 0) throw invalid('termMonths', `The term must be whole ${longest === 12 ? 'years' : `periods of ${longest} months`} for every term in the price book, e.g. ${longest} or ${longest * 3}`);
       data.termMonths = months;
     } else {
       if (v('unitPrice') == null) throw invalid('unitPrice', 'Unit price is required');
-      for (const k of ['monthlyPrice', 'annualPrice', 'billingFrequency', 'termMonths']) data[k] = null;
+      for (const k of [...Object.values(PRICE_FIELDS), 'billingFrequency', 'termMonths']) data[k] = null;
     }
   }
 

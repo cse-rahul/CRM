@@ -9,7 +9,7 @@ import { AppError } from '../../core/errors/app-error';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import type { LineSnapshot } from '../defs';
-import { BILLING_TERMS } from '../licences/schedule';
+import { BILLING_TERMS, PRICE_FIELDS, termPrice, wholeTermMonths, type BillingTerm } from '../licences/schedule';
 import { DocumentsService } from '../documents/documents.service';
 import { QuoteVersionsService } from '../documents/quote-versions';
 import { recordEvent } from './events';
@@ -200,14 +200,13 @@ export class SubscriptionsService implements OnModuleInit {
     if (sub && product.id === sub.productId) {
       throw AppError.badRequest('VALIDATION_FAILED', 'That is the same product: add users instead', [{ path: 'productId', message: 'Same product as the subscription' }]);
     }
-    const term = body.billingTerm ?? (product.billingFrequency === 'Monthly' ? 'Monthly' : 'Annual');
-    const price = term === 'Monthly' ? product.monthlyPrice : product.annualPrice;
-    if (!price) throw AppError.badRequest('VALIDATION_FAILED', `The product has no ${term.toLowerCase()} price`, [{ path: 'billingTerm', message: 'No price for this term' }]);
-    const listPrice = price.toFixed(2);
+    const term: BillingTerm = body.billingTerm ?? ((BILLING_TERMS as readonly string[]).includes(product.billingFrequency ?? '') ? product.billingFrequency as BillingTerm : 'Annual');
+    const listPrice = termPrice(product[PRICE_FIELDS[term]], term);
+    if (!listPrice) throw AppError.badRequest('VALIDATION_FAILED', `The product has no ${term.toLowerCase()} price in its price book`, [{ path: 'billingTerm', message: 'No price for this term' }]);
     const snapshot = sub ? this.snap(() => coTermSnapshot(listPrice, cycleOf(term), sub, body.effectiveDate)) : null;
     const entityId = await this.entityFor(sub, dealId, body.entityId);
     const months = product.termMonths ?? 12;
-    const end = snapshot?.endDate ?? addMonthsEnd(body.effectiveDate, term === 'Annual' ? Math.max(12, months - (months % 12)) : months);
+    const end = snapshot?.endDate ?? addMonthsEnd(body.effectiveDate, wholeTermMonths(months, term));
     const quote = {
       ...this.quoteHeader(parent, parent.accountId as string, entityId, `${product.name} · ${String(parent.name)}`, body.effectiveDate, end),
       lines: [{

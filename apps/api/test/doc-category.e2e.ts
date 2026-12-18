@@ -19,7 +19,7 @@ beforeAll(async () => {
   }).expect(201)).body.id;
   await w.http().put(api(`/admin/issuing-entities/${entityId}/users`)).set(bearer(admin)).send({ userIds: [admin.id] }).expect(200);
   accountId = (await post('/accounts', { name: 'Pune Traders', billingStateCode: '27' }).expect(201)).body.id;
-  seat = (await post('/products', { name: 'M365 seat', category: 'Software', monthlyPrice: '1100', annualPrice: '12000', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
+  seat = (await post('/products', { name: 'M365 seat', category: 'Software', priceMonthly: '1100', priceAnnual: '1000', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
   setup = (await post('/products', { name: 'Setup', category: 'Services', unitPrice: '5000', hsnSac: '998313', taxRate: '18' }).expect(201)).body.id;
 });
 afterAll(async () => { await w.close(); });
@@ -52,6 +52,20 @@ describe('document category and subscription period', () => {
     expect(bad.body.details[0].path).toBe('subscriptionEnd');
     const hw = await post('/quotes', { subject: 'HW', entityId, accountId, quoteDate: '2026-12-18', category: 'Hardware', subscriptionStart: '2027-01-01', lines: [] }).expect(201);
     expect(hw.body).toMatchObject({ category: 'Hardware', subscriptionStart: null, subscriptionEnd: null });
+  });
+
+  it('bills quarterly and half-yearly lines by their own period, only on terms the price book has', async () => {
+    const quarterly = (await post('/products', { name: 'Backup seat', category: 'Software', priceQuarterly: '2400', priceAnnual: '2000', billingFrequency: 'Quarterly', taxRate: '18' }).expect(201)).body;
+    expect(quarterly).toMatchObject({ unitPrice: '7200.00', billingFrequency: 'Quarterly' });
+    const line = (term: string, unitPrice: string) => ({ productId: quarterly.id, description: 'Backup seat', quantity: '2', unitPrice, taxRate: '18', billingTerm: term });
+    const r = await post('/quotes', {
+      subject: 'Backup', entityId, accountId, quoteDate: '2026-03-20', category: 'Software', subscriptionStart: '2026-04-01', subscriptionEnd: '2027-03-31',
+      lines: [line('Quarterly', '7200')],
+    }).expect(201);
+    expect(r.body.lines[0]).toMatchObject({ billingTerm: 'Quarterly', serviceStart: '2026-04-01', serviceEnd: '2026-06-30', termEnd: '2027-03-31', taxable: '14400.00' });
+    const none = await post('/quotes', { subject: 'Backup', entityId, accountId, quoteDate: '2026-03-20', category: 'Software', lines: [line('Half-yearly', '14400')] }).expect(400);
+    expect(none.body.details[0]).toMatchObject({ path: 'lines.0.billingTerm' });
+    expect(none.body.details[0].message).toMatch(/no half-yearly price/);
   });
 
   it('carries the period to the order, follows header changes, and gives add-ons the same end date', async () => {

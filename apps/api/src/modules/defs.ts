@@ -3,7 +3,7 @@ import { RECORD_MODULES, LOOKUP_TARGETS } from '../core/custom-fields/registry';
 import type { FieldDef } from '../core/records/fields';
 import { allModuleDefs, registerModule, type ModuleDef } from '../core/records/module-def';
 import { zAmount, zUuid } from '../core/validation/zod';
-import { BILLING_TERMS } from './licences/schedule';
+import { BILLING_TERMS, FREQUENCY_MONTHS, PRICE_FIELDS } from './licences/schedule';
 
 const zLocalDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD');
 
@@ -201,7 +201,7 @@ const DEAL: ModuleDef = {
 const PRODUCT: ModuleDef = {
   module: 'PRODUCT', path: 'products', label: 'Product', plural: 'Products', delegate: 'product',
   titleFields: ['name'], searchFields: ['name', 'code', 'hsnSac'],
-  territory: true, sections: ['Product information', 'Pricing and tax', 'Inventory', 'Description', 'System'],
+  territory: true, sections: ['Product information', 'Price book', 'Pricing and tax', 'Inventory', 'Description', 'System'],
   related: [
     { module: 'ASSET', field: 'productId', label: 'Serial numbers' },
   ],
@@ -221,13 +221,15 @@ const PRODUCT: ModuleDef = {
     territory('Product information'),
     { name: 'unitPrice', label: 'Unit price', type: 'currency', section: 'Pricing and tax', list: true,
       visibleWhen: { field: 'category', in: ['Hardware', 'Services'] } },
-    { name: 'billingFrequency', label: 'Default billing term', type: 'picklist', options: BILLING_TERMS, section: 'Pricing and tax', defaultValue: 'Annual',
-      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Picked first on quote and order lines; the other term can be chosen per line.' },
-    { name: 'monthlyPrice', label: 'Price per month (monthly term)', type: 'currency', section: 'Pricing and tax',
-      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES } },
-    { name: 'annualPrice', label: 'Price per year (annual term)', type: 'currency', section: 'Pricing and tax',
-      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES } },
-    { name: 'termMonths', label: 'Subscription term (months)', type: 'integer', section: 'Pricing and tax', defaultValue: 12,
+    { name: 'billingFrequency', label: 'Default billing term', type: 'picklist', options: BILLING_TERMS, section: 'Price book', defaultValue: 'Annual',
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Picked first on quote and order lines; any term with a price can be chosen per line.' },
+    ...BILLING_TERMS.map((term): FieldDef => ({
+      name: PRICE_FIELDS[term], label: `${term} (per user per month)`, type: 'currency', section: 'Price book',
+      visibleWhen: { field: 'category', in: RECURRING_CATEGORIES },
+      hint: term === 'Monthly' ? 'A line on this term is priced at this rate for one month.'
+        : `A line on this term is priced at this rate × ${FREQUENCY_MONTHS[term]} months. Leave empty if you do not sell this term.`,
+    })),
+    { name: 'termMonths', label: 'Subscription term (months)', type: 'integer', section: 'Price book', defaultValue: 12,
       visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'How long a new subscription runs, e.g. 12 or 36. Add-ons end on the same date.' },
     { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax' },
     { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Pricing and tax', list: true },
@@ -296,7 +298,7 @@ const DOC_SECTIONS = ['Details', 'Tax and addresses', 'Totals', 'Terms', 'System
  */
 export const LineSnapshot = z.object({
   kind: z.enum(['ADD_SEATS', 'CO_TERM', 'RENEWAL']),
-  billingCycle: z.enum(['MONTHLY', 'ANNUAL']),
+  billingCycle: z.enum(['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL']),
   /** Full price per user per cycle. */
   listPrice: zAmount,
   /** Price per user for the days billed (ADD_SEATS, CO_TERM); the list price for renewals. */

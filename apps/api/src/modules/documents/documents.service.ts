@@ -19,7 +19,7 @@ import { zUuid, ZodPipe } from '../../core/validation/zod';
 import { RECURRING_CATEGORIES, type LineInput, type LineSnapshot } from '../defs';
 import { addSeatsSnapshot, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
 import { LicencesService, LineProblem } from '../licences/licences.service';
-import { billLine, termEndFor, type ProrataBreakdown } from '../licences/schedule';
+import { BILLING_TERMS, billLine, PRICE_FIELDS, termEndFor, wholeTermMonths, type BillingTerm, type ProrataBreakdown } from '../licences/schedule';
 
 export type DocModule = 'QUOTE' | 'SALES_ORDER' | 'INVOICE' | 'PURCHASE_ORDER';
 type Row = Record<string, unknown>;
@@ -121,7 +121,7 @@ export class DocumentsService implements OnModuleInit {
       where: { [DOCS[m].parentKey]: id },
       orderBy: { sortOrder: 'asc' },
       include: {
-        product: { select: { id: true, name: true, category: true, trackInventory: true, trackSerial: true, billingType: true, monthlyPrice: true, annualPrice: true } },
+        product: { select: { id: true, name: true, category: true, trackInventory: true, trackSerial: true, billingType: true, priceMonthly: true, priceQuarterly: true, priceHalfYearly: true, priceAnnual: true } },
       },
     });
     return rows.map((r) => {
@@ -349,11 +349,13 @@ export class DocumentsService implements OnModuleInit {
       }
       const product = l.productId ? products.get(l.productId) : undefined;
       if (product?.billingType === 'Recurring') {
-        // The line's billing term (monthly or annual) sets the billing period; the unit price is per that period.
-        const term = l.billingTerm ?? (product.billingFrequency === 'Monthly' ? 'Monthly' : 'Annual');
+        // The line's billing term sets the billing period; the unit price is per user per that period
+        // (the price book's monthly rate × the months in it, filled in by the form and editable).
+        const term: BillingTerm = l.billingTerm ?? ((BILLING_TERMS as readonly string[]).includes(product.billingFrequency ?? '') ? product.billingFrequency as BillingTerm : 'Annual');
+        if (!l.id && product[PRICE_FIELDS[term]] == null) throw lineError(i, 'billingTerm', `${product.name} has no ${term.toLowerCase()} price in its price book`);
         const start = period?.start ?? l.serviceStart ?? date;
         const months = product.termMonths ?? 12;
-        const termEnd = period?.end ?? l.termEnd ?? termEndFor(start, term === 'Annual' ? Math.max(12, months - (months % 12)) : months);
+        const termEnd = period?.end ?? l.termEnd ?? termEndFor(start, wholeTermMonths(months, term));
         if (termEnd <= start) throw lineError(i, 'termEnd', 'The subscription must end after it starts');
         const b = billLine({ termStart: start, termEnd, billingFrequency: term }, start, l.unitPrice, l.quantity)!;
         out.push({ ...l, billingTerm: term, serviceStart: start, serviceEnd: b.periodEnd, termEnd, prorata: null, gross: plain() });

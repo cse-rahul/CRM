@@ -12,7 +12,9 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatCalendarDate, inr } from '@/lib/format';
 import type { ModuleMeta, RecordRow } from '@/lib/types';
+import { periodWord } from '@/lib/billing';
 import { cn } from '@/lib/utils';
+import { PriceBookPanel } from './PriceBook';
 import { ConfirmPaymentButton, QuoteVersionsPanel, useDealSubscriptionFeatures } from './subscriptions';
 
 // ───────────── Shared shapes and queries ─────────────
@@ -173,7 +175,7 @@ export function AddLicencesDialog({ open, onClose, orderId, positions }: {
                     <tr key={s.lineId}>
                       <td className="px-3 py-2">
                         <p className="font-medium text-slate-900">{lineName(s)}</p>
-                        <p className="text-xs text-slate-500">{inr(s.unitPrice)} {s.billingFrequency === 'Monthly' ? 'a month' : 'a year'} · {s.billingFrequency === 'Monthly' ? 'monthly' : 'annual'} term</p>
+                        <p className="text-xs text-slate-500">{inr(s.unitPrice)} a {periodWord(s.billingFrequency)} · {String(s.billingFrequency).toLowerCase()} term</p>
                       </td>
                       <td className="px-3 py-2 text-right tabular">
                         {qty(s.current)}
@@ -640,6 +642,8 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     panels.push(<DocumentsPanel key="grn" title="Goods receipts" icon={<PackageCheck />} items={receipts.data} dateKey="receivedDate" empty="Nothing received yet." />);
     if (dialog === 'receive') panels.push(<ReceiveDialog key="d-rcv" open onClose={close} row={row} />);
   }
+
+  if (m === 'PRODUCT' && row.billingType === 'Recurring') panels.push(<PriceBookPanel key="price-book" product={row} />);
 
   if (m === 'PRODUCT' && row.trackInventory) {
     if (actionSet.has('adjustStock') && can('INVENTORY', 'create')) {

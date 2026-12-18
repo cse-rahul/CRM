@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { periodWord } from '../licences/schedule';
 
 /** What a quote looked like when a version was saved: enough to print it again without reading anything else. */
 export interface QuoteSnapshot {
@@ -94,7 +95,7 @@ export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
     s.lines.forEach((l, i) => {
       const sn = l.snapshot as { listPrice?: string; remainingDays?: number; cycleDays?: number } | null;
       const detail = sn?.remainingDays && sn.cycleDays
-        ? `\nList ${rupees(sn.listPrice ?? l.unitPrice)} per user per ${l.billingTerm === 'Monthly' ? 'month' : 'year'} × ${sn.remainingDays}/${sn.cycleDays} days`
+        ? `\nList ${rupees(sn.listPrice ?? l.unitPrice)} per user per ${periodWord(l.billingTerm)} × ${sn.remainingDays}/${sn.cycleDays} days`
         : l.billingTerm && l.serviceStart ? `\n${l.billingTerm}, ${day(l.serviceStart)}${l.termEnd ? ` to ${day(l.termEnd)}` : ''}` : '';
       const disc = Number(l.discountPercent) ? `\nDiscount ${Number(l.discountPercent)}%` : '';
       row([String(i + 1), `${l.description}${detail}${disc}`, l.hsnSac ?? '', String(Number(l.quantity)), rupees(l.unitPrice).replace('Rs. ', ''), String(Number(l.taxRate)), rupees(l.taxable).replace('Rs. ', '')]);

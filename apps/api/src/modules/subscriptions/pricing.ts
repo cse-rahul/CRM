@@ -1,7 +1,7 @@
-import { addDays, addMonths, fromPaise, parseDate, prorate, ProrateError, toPaise, type BillingCycle } from '@crm/prorata';
+import { addDays, addMonths, CYCLE_MONTHS, fromPaise, parseDate, prorate, ProrateError, toPaise, type BillingCycle } from '@crm/prorata';
 import type { Subscription } from '@prisma/client';
 import type { LineSnapshot } from '../defs';
-import { termEndFor } from '../licences/schedule';
+import { cycleOfTerm, termEndFor, termOfCycle } from '../licences/schedule';
 
 /**
  * Pricing for licence changes, shared by the upsell preview, deal creation and the document engine, so the formula
@@ -11,9 +11,9 @@ import { termEndFor } from '../licences/schedule';
 export type SubscriptionRow = Pick<Subscription, 'id' | 'billingCycle' | 'unitPrice' | 'startDate' | 'endDate' | 'seats' | 'status'>;
 
 export const ymd = (d: Date) => d.toISOString().slice(0, 10);
-export const cycleOf = (term: string | null | undefined): BillingCycle => (term === 'Monthly' ? 'MONTHLY' : 'ANNUAL');
-export const termOf = (cycle: string): 'Monthly' | 'Annual' => (cycle === 'MONTHLY' ? 'Monthly' : 'Annual');
-const CYCLE_MONTHS: Record<string, number> = { MONTHLY: 1, ANNUAL: 12 };
+export const cycleOf = cycleOfTerm;
+export const termOf = termOfCycle;
+const cycleMonthsOf = (cycle: string) => CYCLE_MONTHS[cycle as BillingCycle] ?? 12;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 18-Dec-2026 */
@@ -66,14 +66,14 @@ export function termMonths(sub: Pick<Subscription, 'startDate' | 'endDate' | 'bi
   const anchor = parseDate(start).d;
   let months = 0;
   while (months < 120 && addMonths(start, months + 1, anchor) <= stop) months += 1;
-  return Math.max(months, CYCLE_MONTHS[sub.billingCycle] ?? 12);
+  return Math.max(months, cycleMonthsOf(sub.billingCycle));
 }
 
 /** Renewal: every current user, at the full cycle price, for another term of the same length from the day after the end. */
 export function renewalSnapshot(sub: SubscriptionRow & Pick<Subscription, 'startDate'>): LineSnapshot {
   const start = addDays(ymd(sub.endDate), 1);
   const months = termMonths(sub);
-  const cycleMonths = CYCLE_MONTHS[sub.billingCycle] ?? 12;
+  const cycleMonths = cycleMonthsOf(sub.billingCycle);
   const listPrice = sub.unitPrice.toFixed(2);
   return {
     kind: 'RENEWAL', billingCycle: sub.billingCycle as BillingCycle, listPrice, unitPrice: listPrice, effectiveDate: start,

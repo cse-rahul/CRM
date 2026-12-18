@@ -37,8 +37,8 @@ beforeAll(async () => {
   }).expect(201)).body.id;
   await w.http().put(api(`/admin/issuing-entities/${entityId}/users`)).set(bearer(admin)).send({ userIds: [admin.id, exec.id] }).expect(200);
   accountId = (await post(admin, '/accounts', { name: 'Pune Traders', billingStateCode: '27', ownerId: exec.id }).expect(201)).body.id;
-  seatProduct = (await post(admin, '/products', { name: 'M365 seat', category: 'Software', monthlyPrice: '1100', annualPrice: '12000', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
-  backupProduct = (await post(admin, '/products', { name: 'Cloud backup', category: 'Software', monthlyPrice: '550', annualPrice: '6000', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
+  seatProduct = (await post(admin, '/products', { name: 'M365 seat', category: 'Software', priceMonthly: '1100', priceAnnual: '1000', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
+  backupProduct = (await post(admin, '/products', { name: 'Cloud backup', category: 'Software', priceMonthly: '550', priceAnnual: '500', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
   const pipelines = (await get(admin, '/pipelines').expect(200)).body;
   wonStage = pipelines[0].stages.find((s: { kind: string }) => s.kind === 'WON').id;
 

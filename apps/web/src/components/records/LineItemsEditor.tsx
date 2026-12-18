@@ -4,22 +4,15 @@ import { Plus, Trash2 } from 'lucide-react';
 import { LookupInput } from '@/components/records/LookupInput';
 import { Badge, Button, Input, Select } from '@/components/ui';
 import { inr, formatCalendarDate } from '@/lib/format';
+import { isTerm, periodWord, PRICE_FIELD, termPrice, TERMS, termsFor, type Term } from '@/lib/billing';
 import type { DocLine } from '@/lib/types';
 
 export const emptyLine = (): DocLine => ({
   description: '', hsnSac: '', isService: true, quantity: '1', unit: '', unitPrice: '', discountPercent: '0', taxRate: '18', productId: null,
 });
 
-type Term = 'Monthly' | 'Annual';
 type LineProduct = NonNullable<DocLine['product']>;
-const termPrice = (p: LineProduct | null | undefined, term: Term) => (term === 'Monthly' ? p?.monthlyPrice : p?.annualPrice) ?? null;
 const money2 = (v: unknown) => (v == null || v === '' ? null : Number(v).toFixed(2));
-
-/** Recurring products (software, AMC): the terms that have a price. Old lines without prices offer both. */
-function termsFor(p: LineProduct | null | undefined): Term[] {
-  const t = (['Monthly', 'Annual'] as const).filter((x) => termPrice(p, x) != null);
-  return t.length ? [...t] : ['Monthly', 'Annual'];
-}
 
 const num = (s: string | undefined | null) => (s && /^\d+(\.\d+)?$/.test(s) ? s : '0');
 
@@ -101,10 +94,10 @@ export function LineItemsEditor({
                       const p = o?.row;
                       const product: LineProduct | null = id && o ? {
                         id, name: o.text, category: p?.category as string | undefined, billingType: p?.billingType as string | undefined,
-                        monthlyPrice: money2(p?.monthlyPrice), annualPrice: money2(p?.annualPrice),
+                        ...Object.fromEntries(TERMS.map((t) => [PRICE_FIELD[t], money2(p?.[PRICE_FIELD[t]])])),
                       } : null;
                       const recurring = product?.billingType === 'Recurring';
-                      const term: Term | null = recurring ? (p?.billingFrequency === 'Monthly' ? 'Monthly' : 'Annual') : null;
+                      const term: Term | null = recurring ? (isTerm(p?.billingFrequency) ? p.billingFrequency : 'Annual') : null;
                       set(i, {
                         productId: id, product, billingTerm: term, serviceEnd: null, termEnd: null,
                         ...(p ? {
@@ -124,7 +117,7 @@ export function LineItemsEditor({
                     {l.billingTerm ? (
                       <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                         Billing term
-                        <Select aria-label={`Line ${i + 1} billing term`} disabled={disabled || !!l.parentLineId} className="h-7 w-28 py-0 text-xs" value={l.billingTerm}
+                        <Select aria-label={`Line ${i + 1} billing term`} disabled={disabled || !!l.parentLineId} className="h-7 w-32 py-0 text-xs" value={l.billingTerm}
                           onChange={(e) => {
                             const term = e.target.value as Term;
                             set(i, { billingTerm: term, unitPrice: termPrice(l.product, term) ?? l.unitPrice, serviceEnd: null, termEnd: null });
@@ -150,7 +143,7 @@ export function LineItemsEditor({
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} quantity`} disabled={disabled} className="text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: dec(e.target.value) })} /></td>
                 <td className="px-2 py-1.5">
                   <Input aria-label={`Line ${i + 1} price`} disabled={disabled || l.subscriptionAction === 'ADD_SEATS' || l.snapshot?.kind === 'CO_TERM'} className="text-right" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: dec(e.target.value) })} />
-                  {l.billingTerm && <p className="mt-1 text-right text-[11px] text-slate-500">per {l.billingTerm === 'Monthly' ? 'month' : 'year'}</p>}
+                  {l.billingTerm && <p className="mt-1 text-right text-[11px] text-slate-500">per {periodWord(l.billingTerm)}</p>}
                 </td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} discount`} disabled={disabled} className="text-right" inputMode="decimal" value={l.discountPercent} onChange={(e) => set(i, { discountPercent: dec(e.target.value) })} /></td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} GST rate`} disabled={disabled} className="text-right" inputMode="decimal" value={l.taxRate} onChange={(e) => set(i, { taxRate: dec(e.target.value) })} /></td>

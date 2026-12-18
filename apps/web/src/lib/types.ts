@@ -1,3 +1,4 @@
+import type { PriceBook, Term } from './billing';
 export type ModuleName = 'ACCOUNT' | 'CONTACT' | 'LEAD' | 'DEAL' | 'QUOTE' | 'INVOICE' | string;
 export type ModuleAction = 'view' | 'create' | 'edit' | 'delete' | 'import' | 'export';
 export type FieldAccess = 'HIDDEN' | 'READ' | 'WRITE';
@@ -223,10 +224,10 @@ export interface LineSnapshot {
 export interface DocLine {
   id?: string;
   productId?: string | null;
-  product?: { id: string; name: string; category?: string; monthlyPrice?: string | null; annualPrice?: string | null; billingType?: string } | null;
+  product?: ({ id: string; name: string; category?: string; billingType?: string } & PriceBook) | null;
   description: string;
-  /** Recurring lines: Monthly or Annual. */
-  billingTerm?: 'Monthly' | 'Annual' | null;
+  /** Recurring lines: Monthly, Quarterly, Half-yearly or Annual. */
+  billingTerm?: Term | null;
   /** Add-on lines: the original order line. */
   parentLineId?: string | null;
   /** Licence changes: the subscription this line adds users to or renews. */

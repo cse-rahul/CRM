@@ -63,8 +63,11 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   same category and end date, starting on the add-on date.
 - **Product categories** decide how a product behaves:
   - *Hardware*: goods (HSN), billed once, stock and serial numbers can be tracked.
-  - *Software* and *AMC*: services billed on a **Monthly** or **Annual** term, with a price per month and/or per year;
-    the default term sets the product's unit price. Subscription term in months (default 12).
+  - *Software* and *AMC*: services billed on a **Monthly**, **Quarterly**, **Half-yearly** or **Annual** term. The **price book**
+    holds a price per user **per month** for each term sold (`priceMonthly`, `priceQuarterly`, `priceHalfYearly`, `priceAnnual`);
+    a line on a term is priced at that rate × the months in one period (₹2,400 a month billed annually = ₹28,800 a line).
+    Lines can only use a term the price book has. The default term sets the product's unit price. Subscription term in
+    months (default 12), a whole number of the longest term's periods.
   - *Services*: billed once (installation, implementation).
   GST supply type (`productType`) and `billingType` follow the category and cannot be set directly.
 - **Recurring lines** on quotes, sales orders and invoices carry `billingTerm` (Monthly or Annual, default the
