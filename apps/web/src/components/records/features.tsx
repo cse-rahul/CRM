@@ -13,6 +13,7 @@ import { useAuth } from '@/lib/auth';
 import { formatCalendarDate, inr } from '@/lib/format';
 import type { ModuleMeta, RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { ConfirmPaymentButton, QuoteVersionsPanel, useDealSubscriptionFeatures } from './subscriptions';
 
 // ───────────── Shared shapes and queries ─────────────
 
@@ -573,10 +574,34 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not create the purchase order', 'error'),
   });
 
+  const dealSubs = useDealSubscriptionFeatures(row, m === 'DEAL');
+
   const close = () => setDialog(null);
   const btns: ReactNode[] = [];
   const panels: ReactNode[] = [];
   let banner: ReactNode;
+
+  if (m === 'DEAL') {
+    btns.push(...dealSubs.buttons);
+    panels.push(...dealSubs.panels);
+    banner = dealSubs.banner;
+  }
+
+  if (m === 'QUOTE') {
+    const change = (row.lines as { subscriptionAction?: string | null; snapshot?: { kind?: string } | null }[] | undefined)?.find((l) => l.subscriptionAction || l.snapshot);
+    if (change) {
+      banner = (
+        <Notice tone="brand" icon={<Repeat />} title={change.subscriptionAction === 'RENEWAL' ? 'Subscription renewal' : change.subscriptionAction === 'ADD_SEATS' ? 'Users added to a subscription' : 'Co-terminous subscription'}>
+          Prices on this quote were frozen when it was made, so later changes to the subscription never alter it. Licences reach the subscription when the invoice is issued.
+        </Notice>
+      );
+    }
+    panels.push(<QuoteVersionsPanel key="versions" quote={row} />);
+  }
+
+  if (m === 'INVOICE' && row.status === 'Issued' && can('INVOICE', 'edit')) {
+    btns.push(<ConfirmPaymentButton key="pay" invoice={row} />);
+  }
 
   if (m === 'SALES_ORDER') {
     const confirmed = row.status === 'Confirmed' || row.status === 'Delivered';

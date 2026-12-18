@@ -138,7 +138,10 @@ export function LineItemsEditor({
                       </label>
                     )}
                     {l.parentLineId && <span className="text-xs text-slate-500">Add-on, billed pro rata</span>}
-                    {l.billingTerm && !l.parentLineId && period?.end && (
+                    {l.snapshot?.remainingDays && l.snapshot.cycleDays && (
+                      <span className="text-xs text-slate-500">{inr(l.snapshot.listPrice)} × {l.snapshot.remainingDays}/{l.snapshot.cycleDays} days, until {formatCalendarDate(l.snapshot.endDate)}</span>
+                    )}
+                    {l.billingTerm && !l.parentLineId && !l.snapshot && period?.end && (
                       <span className="text-xs text-slate-500">{period.start ? `${formatCalendarDate(period.start)} to ` : 'Until '}{formatCalendarDate(period.end)}</span>
                     )}
                   </div>
@@ -146,7 +149,7 @@ export function LineItemsEditor({
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} HSN or SAC`} disabled={disabled} inputMode="numeric" maxLength={8} value={l.hsnSac ?? ''} onChange={(e) => set(i, { hsnSac: e.target.value.replace(/\D/g, '') })} /></td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} quantity`} disabled={disabled} className="text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: dec(e.target.value) })} /></td>
                 <td className="px-2 py-1.5">
-                  <Input aria-label={`Line ${i + 1} price`} disabled={disabled} className="text-right" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: dec(e.target.value) })} />
+                  <Input aria-label={`Line ${i + 1} price`} disabled={disabled || l.subscriptionAction === 'ADD_SEATS' || l.snapshot?.kind === 'CO_TERM'} className="text-right" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: dec(e.target.value) })} />
                   {l.billingTerm && <p className="mt-1 text-right text-[11px] text-slate-500">per {l.billingTerm === 'Monthly' ? 'month' : 'year'}</p>}
                 </td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} discount`} disabled={disabled} className="text-right" inputMode="decimal" value={l.discountPercent} onChange={(e) => set(i, { discountPercent: dec(e.target.value) })} /></td>

@@ -38,7 +38,23 @@ export function RecordDetailPage() {
   return <Detail key={record.data.id} meta={meta.data} row={record.data} />;
 }
 
-const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500' };
+const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500', SEATS_APPLIED: 'bg-emerald-500', PAYMENT_CONFIRMED: 'bg-emerald-500' };
+/** Business events written next to field changes (quote versions, upsells, seats reaching a subscription). */
+function eventVerb(action: string, meta: Record<string, unknown>): { text: string; link?: { to: string; label: string } } | null {
+  const n = (k: string) => (typeof meta[k] === 'number' ? (meta[k] as number) : Array.isArray(meta[k]) ? (meta[k] as unknown[]).length : 0);
+  const deal = typeof meta.dealId === 'string' ? { to: `/deals/${meta.dealId}`, label: 'Open deal' } : undefined;
+  switch (action) {
+    case 'QUOTE_VERSION': return { text: `Version ${n('revision')} saved with its PDF` };
+    case 'UPSELL_CREATED': return { text: `Upsell deal created to add ${n('seats')} users`, link: deal };
+    case 'CROSS_SELL_CREATED': return { text: `Cross-sell deal created for ${n('seats')} users`, link: deal };
+    case 'RENEWAL_CREATED': return { text: `Renewal deal created for ${n('seats')} users`, link: deal };
+    case 'SEATS_APPLIED': return { text: `Licences applied to the subscription (${n('changes')} line${n('changes') === 1 ? '' : 's'})` };
+    case 'SEATS_PENDING': return { text: 'Licences recorded; they reach the subscription when payment is confirmed' };
+    case 'PAYMENT_CONFIRMED': return { text: `Payment confirmed${n('appliedChanges') ? '; pending licences applied' : ''}` };
+    default: return null;
+  }
+}
+
 const HIDDEN_CHANGES = new Set(['updatedAt', 'version', 'searchText', 'customFields']);
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? 'empty' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 const TIME = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit' });
@@ -82,7 +98,8 @@ function Timeline({ path, id, labels, recordLabel }: { path: string; id: string;
                   {d.items.map((it, i) => {
                     const who = it.actor?.name ?? (it.actorType === 'SYSTEM' ? 'System' : it.actorType);
                     const changes = Object.entries(it.changes ?? {}).filter(([f]) => !HIDDEN_CHANGES.has(f));
-                    const verb = it.action === 'CREATE' ? `${recordLabel} created` : it.action === 'DELETE' ? `${recordLabel} deleted`
+                    const event = eventVerb(it.action, (it.metadata ?? {}) as Record<string, unknown>);
+                    const verb = event ? event.text : it.action === 'CREATE' ? `${recordLabel} created` : it.action === 'DELETE' ? `${recordLabel} deleted`
                       : it.action === 'RESTORE' ? `${recordLabel} restored` : changes.length === 1 ? `${labels.get(changes[0]![0]) ?? changes[0]![0]} updated` : `${recordLabel} updated`;
                     return (
                       <li key={it.id} className="grid grid-cols-[4.5rem_1.25rem_minmax(0,1fr)] gap-x-3">
@@ -92,7 +109,7 @@ function Timeline({ path, id, labels, recordLabel }: { path: string; id: string;
                           <span className={cn('relative mt-1 size-3 rounded-full ring-4 ring-white', ACTION_DOT[it.action] ?? 'bg-slate-400')} aria-hidden />
                         </div>
                         <div className="min-w-0 pb-5">
-                          <p className="text-sm font-medium text-slate-900">{verb}</p>
+                          <p className="text-sm font-medium text-slate-900">{verb}{event?.link && <> · <Link to={event.link.to} className="text-brand-700 hover:underline">{event.link.label}</Link></>}</p>
                           {it.action === 'UPDATE' && changes.length > 0 && (
                             <ul className="mt-1.5 space-y-1 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs">
                               {changes.slice(0, 10).map(([field, c]) => {

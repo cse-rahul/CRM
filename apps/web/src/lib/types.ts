@@ -206,6 +206,20 @@ export interface IssuingEntityOption {
   stateCode: string;
 }
 
+export interface LineSnapshot {
+  kind: 'ADD_SEATS' | 'CO_TERM' | 'RENEWAL';
+  billingCycle: 'MONTHLY' | 'ANNUAL';
+  listPrice: string;
+  unitPrice: string;
+  effectiveDate: string;
+  periodStart: string;
+  periodEnd: string;
+  endDate: string;
+  remainingDays?: number;
+  cycleDays?: number;
+  seatsBefore?: number;
+}
+
 export interface DocLine {
   id?: string;
   productId?: string | null;
@@ -215,6 +229,13 @@ export interface DocLine {
   billingTerm?: 'Monthly' | 'Annual' | null;
   /** Add-on lines: the original order line. */
   parentLineId?: string | null;
+  /** Licence changes: the subscription this line adds users to or renews. */
+  subscriptionId?: string | null;
+  subscriptionAction?: 'ADD_SEATS' | 'RENEWAL' | null;
+  /** Pricing frozen when the line was made (list price, days, end date). */
+  snapshot?: LineSnapshot | null;
+  /** Invoice lines: the order line they bill. */
+  orderLineId?: string | null;
   serviceStart?: string | null;
   serviceEnd?: string | null;
   termEnd?: string | null;

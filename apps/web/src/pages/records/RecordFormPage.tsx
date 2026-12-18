@@ -53,6 +53,9 @@ const toLineInput = (l: DocLine) => ({
   ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}),
   ...(l.serviceStart ? { serviceStart: l.serviceStart } : {}),
   ...(l.termEnd ? { termEnd: l.termEnd } : {}),
+  ...(l.subscriptionId ? { subscriptionId: l.subscriptionId, subscriptionAction: l.subscriptionAction } : {}),
+  ...(l.snapshot ? { snapshot: l.snapshot } : {}),
+  ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}),
 });
 
 /** Request body from form state: writable standard fields, writable custom fields, lines. */

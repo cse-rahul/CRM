@@ -72,14 +72,62 @@ pnpm --filter @crm/api test                         # rebuilds the crm_test data
   `GET /sales-orders/:id/licences` lists each recurring line with the licences added since.
 - **Add-ons** (`POST /sales-orders/:id/add-on`, preview at `/add-on/preview`, items `{ lineId, quantity }`) create a
   new sales order of type `Add-on` whose lines point at the original line (`parentLineId`): same price, same billing
-  term and the same end date, so renewals stay on one cycle. They bill to the end of the current billing period:
-  the monthly charge (the annual price ÷ 12 on an annual term) for each whole month, and for a part month the
-  monthly charge ÷ the days in that calendar month × the days used. Billing months follow the subscription's start
-  day. The original order must be confirmed; once add-ons exist its lines are locked. The invoice keeps the amount.
+  term and the same end date, so renewals stay on one cycle. They bill to the end of the current billing period,
+  priced as in *Customer subscriptions* below (price × days left ÷ days in the period). The original order must be
+  confirmed; once add-ons exist its lines are locked. The invoice keeps the amount. The licences reach the
+  subscription when the add-on invoice is issued.
 - **Addresses:** a new quote, order or invoice (or one whose account changes) takes the GSTIN, billing and shipping
   address and states from the account unless the request gives its own.
 - `GET /dashboard` summarises leads, pipeline, quotes, invoices, stock and customer licence renewals due in 90
   days, within the caller's scope.
+
+## Customer subscriptions (upsell, cross-sell, renewal)
+
+A **Subscription** is what a customer is running: product, price per user, billing cycle (Monthly or Annual), seats,
+start and end date. It is created when the invoice for a new recurring line is issued, and changed only through
+**SubscriptionChange** rows, an append-only ledger (NEW, ADD_SEATS, RENEWAL) with the days, amount, deal and invoice
+line of each change. Nothing edits seats directly.
+
+**Pro-rata** (`packages/prorata` `prorate()`), all in integer paise, dates only (no times), today in Asia/Kolkata:
+
+```
+billing periods follow the term's start day (monthly: the same day each month; annual: each anniversary)
+remainingDays = days from the effective date to the end of the current period, both counted, capped at the term end
+cycleDays     = days in that whole period (365 or 366 for a year, 28-31 for a month)
+perUser       = round_half_up(listPrice × remainingDays / cycleDays)   (rounded once, per user)
+subtotal      = perUser × seats
+```
+
+Worked example: ₹12,000 per user per year, term 1-Apr-2026 to 31-Mar-2027, 5 users added on 18-Dec-2026:
+104/365 days, ₹3,419.18 per user, ₹17,095.90 before GST (CGST + SGST ₹3,077.26, total ₹20,173.16).
+Refused: an effective date before the term start or after its end, zero or fractional users, a deal that is not won,
+a subscription of another account, one that is cancelled or expired.
+
+Flows, each creating a **new** deal (`kind` UPSELL, CROSS_SELL or RENEWAL, `parentDealId` the won deal) and a quote;
+the parent deal is never changed, and its timeline records the new deal:
+
+- `GET /deals/:id/subscriptions`: the deal's subscriptions with their ledger and seats waiting for an invoice.
+- `POST /deals/:id/upsell/preview` and `POST /deals/:id/upsell` `{ subscriptionId, seats, effectiveDate, requestKey? }`: add users at
+  the subscription's price, to its end date.
+- `POST /deals/:id/cross-sell/preview` and `POST /deals/:id/cross-sell` `{ productId, seats, effectiveDate, billingTerm?, alignToSubscriptionId? }`:
+  another product at its price-list price; aligned, it ends with the chosen subscription and is priced for the days left.
+- `POST /subscriptions/:id/renewal`: the next term at the current seats and price.
+- `requestKey` makes a create safe to retry: the same key returns the deal made the first time (`replayed: true`).
+
+Each line keeps a **snapshot** (list price, price used, days, period, end date, seats before) so later price changes never
+alter a quote, order or invoice. The quote gets **version 1** with a PDF when it is made; `POST /quotes/:id/versions` saves
+another, `GET /quotes/:id/versions` lists them and `GET /quotes/:id/versions/:revision/pdf` downloads one. Versions are
+immutable (UPDATE/DELETE revoked).
+
+**When seats change**: on invoice issue (default) or on payment, per organisation:
+`GET|PATCH /admin/subscription-settings { seatApplyOn: INVOICE_ISSUED | PAYMENT_CONFIRMED }` (`settings.manage`).
+`POST /invoices/:id/confirm-payment` marks an issued invoice Paid and applies what was waiting. Applying locks the
+subscription row (`SELECT … FOR UPDATE`) and is idempotent: one ledger row per invoice line (unique), applied once, so a
+retried or concurrent issue never adds seats twice.
+
+Migrations `20261225000000_subscriptions` and `20261225000100_subscription_order_lines` backfill a subscription for every
+recurring line on a confirmed or delivered order, with the licences already added, so existing customers can be upsold
+at once. Tests can pin today with `CRM_TODAY=YYYY-MM-DD`.
 
 ## Organisation name and logo
 

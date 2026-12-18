@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ImagePlus, Trash2, Upload } from 'lucide-react';
+import { Building2, ImagePlus, Repeat, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { OrgMark } from '@/components/AppShell';
 import { useToast } from '@/components/Toast';
-import { Button, Card, CardHeader, ErrorAlert, Field, Input, PageHeader, PageSkeleton } from '@/components/ui';
+import { Button, Card, CardHeader, ErrorAlert, Field, Input, PageHeader, PageSkeleton, Select } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { APP_NAME } from '@/lib/brand';
@@ -110,6 +110,36 @@ export function OrganisationPage() {
           </div>
         )}
       </Card>
+      <SubscriptionSettingsCard />
     </div>
+  );
+}
+
+type SeatApplyOn = 'INVOICE_ISSUED' | 'PAYMENT_CONFIRMED';
+
+/** When licences bought on an upsell, cross-sell or renewal reach the customer's subscription. */
+function SubscriptionSettingsCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['admin', 'subscription-settings'], queryFn: ({ signal }) => api<{ seatApplyOn: SeatApplyOn }>('/admin/subscription-settings', { signal }) });
+  const save = useMutation({
+    mutationFn: (seatApplyOn: SeatApplyOn) => api<{ seatApplyOn: SeatApplyOn }>('/admin/subscription-settings', { method: 'PATCH', body: { seatApplyOn } }),
+    onSuccess: (d) => { qc.setQueryData(['admin', 'subscription-settings'], d); toast('Saved'); },
+  });
+  return (
+    <Card>
+      <CardHeader title="Customer subscriptions" icon={<Repeat />} description="When added users and renewals reach a customer's subscription. Either way, the invoice is the record of the change." />
+      <div className="px-5 pb-5">
+        {q.error ? <ErrorAlert error={q.error} /> : (
+          <Field label="Apply licences when">
+            {(a) => <Select {...a} className="max-w-sm" value={q.data?.seatApplyOn ?? ''} disabled={!q.data || save.isPending} onChange={(e) => save.mutate(e.target.value as SeatApplyOn)}>
+              <option value="INVOICE_ISSUED">The invoice is issued</option>
+              <option value="PAYMENT_CONFIRMED">Payment on the invoice is confirmed</option>
+            </Select>}
+          </Field>
+        )}
+        {save.error && <div className="mt-3"><ErrorAlert error={save.error} /></div>}
+      </div>
+    </Card>
   );
 }

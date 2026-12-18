@@ -18,6 +18,12 @@ function setup() {
     const method = init?.method ?? 'GET';
     if (path.endsWith('/auth/refresh')) return json(401, { statusCode: 401, code: 'UNAUTHORIZED', message: 'x' });
     if (path.endsWith('/admin/organisation') && method === 'GET') return json(200, ORG);
+    if (path.endsWith('/admin/subscription-settings')) {
+      if (method === 'GET') return json(200, { seatApplyOn: 'INVOICE_ISSUED' });
+      const body = JSON.parse(String(init!.body));
+      calls.push({ method, path, body });
+      return json(200, body);
+    }
     if (path.includes('/admin/organisation')) {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method, path, body });
@@ -37,6 +43,15 @@ function setup() {
 
 describe('OrganisationPage', () => {
   afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); });
+
+  it('chooses when licences reach a customer subscription', async () => {
+    const calls = setup();
+    const select = await screen.findByLabelText('Apply licences when');
+    await waitFor(() => expect(select).toHaveValue('INVOICE_ISSUED'));
+    await userEvent.selectOptions(select, 'PAYMENT_CONFIRMED');
+    await waitFor(() => expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/admin/subscription-settings', body: { seatApplyOn: 'PAYMENT_CONFIRMED' } }]));
+    await waitFor(() => expect(select).toHaveValue('PAYMENT_CONFIRMED'));
+  });
 
   it('renames the organisation', async () => {
     const calls = setup();

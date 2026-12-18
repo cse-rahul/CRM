@@ -103,6 +103,8 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | undefined | null>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  /** Read the body as a Blob (files such as PDFs) instead of JSON. */
+  blob?: boolean;
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -133,7 +135,21 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
       onExpired?.();
     }
   }
+  if (opts.blob && res.ok) return (await res.blob()) as T;
   const body = await parse(res);
   if (!res.ok) throw toError(res, body);
   return body as T;
+}
+
+/** Download a file from the API (with the session's credentials) and save it under the given name. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const blob = await api<Blob>(path, { blob: true });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
