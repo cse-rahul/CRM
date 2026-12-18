@@ -80,6 +80,7 @@ const lineError = (i: number, field: string, message: string) =>
 export class DocumentsService implements OnModuleInit {
   private readonly computed = new WeakMap<object, ComputedLine[]>();
   private readonly issueListeners: ((tx: Tx, invoiceId: string) => Promise<void>)[] = [];
+  private readonly beforeIssueListeners: ((tx: Tx, invoiceId: string, input: IssueInput, number: string) => Promise<void>)[] = [];
 
   constructor(
     private readonly db: DatabaseService,
@@ -436,6 +437,11 @@ export class DocumentsService implements OnModuleInit {
   }
 
   /** Run something in the same transaction as every invoice issue (e.g. applying licences to subscriptions). */
+  /** Runs while an invoice is being issued, before it is locked (its lines can still be written), with the issue request. */
+  onBeforeIssue(listener: (tx: Tx, invoiceId: string, input: IssueInput, number: string) => Promise<void>): void {
+    this.beforeIssueListeners.push(listener);
+  }
+
   onIssue(listener: (tx: Tx, invoiceId: string) => Promise<void>): void {
     this.issueListeners.push(listener);
   }
@@ -510,7 +516,8 @@ export class DocumentsService implements OnModuleInit {
   }
 
   /** Issue a draft invoice: fix its date, allocate the gapless number in the same transaction. */
-  async issue(id: string, invoiceDate?: string) {
+  async issue(id: string, input: IssueInput = {}) {
+    const invoiceDate = input.invoiceDate;
     if (invoiceDate) {
       const current = await this.records.get('INVOICE', id);
       if (current.status === 'Draft' && current.invoiceDate !== invoiceDate) await this.records.update('INVOICE', id, { invoiceDate });
@@ -526,6 +533,7 @@ export class DocumentsService implements OnModuleInit {
       const alloc = await this.numbering.allocate({
         entityId: row.entityId as string, docType: 'INVOICE', documentDate: ymd(row.invoiceDate)!, recordId: id,
       });
+      for (const listener of this.beforeIssueListeners) await listener(tx, id, input, alloc.number);
       const { count } = await delegateOf(tx, def).updateMany({
         where: { id, version: row.version, status: 'Draft' },
         data: { status: 'Issued', number: alloc.number, issuedAt: new Date(), version: { increment: 1 } },
@@ -538,7 +546,13 @@ export class DocumentsService implements OnModuleInit {
 }
 
 const ConvertBody = z.object({ to: z.enum(['SALES_ORDER', 'INVOICE']) }).strict();
-const IssueBody = z.object({ invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
+const IssueBody = z.object({
+  invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Stock out on invoice: the warehouse the goods leave from, and the serial numbers per invoice line. */
+  warehouseId: zUuid.optional(),
+  lines: z.array(z.object({ lineId: zUuid, serials: z.array(z.string().trim().min(1).max(100)).max(5000).optional() }).strict()).max(500).optional(),
+}).strict();
+export type IssueInput = z.infer<typeof IssueBody>;
 const PurchaseBody = z.object({ vendorId: zUuid.optional(), lineIds: z.array(zUuid).max(200).optional() }).strict();
 
 @Controller()
@@ -567,6 +581,6 @@ export class DocumentsController {
   @HttpCode(200)
   @RequirePermission('INVOICE', 'edit')
   issue(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(IssueBody)) body: z.infer<typeof IssueBody>) {
-    return this.docs.issue(id, body.invoiceDate);
+    return this.docs.issue(id, body);
   }
 }

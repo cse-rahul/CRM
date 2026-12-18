@@ -18,8 +18,8 @@ function setup() {
     const method = init?.method ?? 'GET';
     if (path.endsWith('/auth/refresh')) return json(401, { statusCode: 401, code: 'UNAUTHORIZED', message: 'x' });
     if (path.endsWith('/admin/organisation') && method === 'GET') return json(200, ORG);
-    if (path.endsWith('/admin/subscription-settings')) {
-      if (method === 'GET') return json(200, { seatApplyOn: 'INVOICE_ISSUED' });
+    if (path.endsWith('/admin/subscription-settings') || path.endsWith('/admin/inventory-settings')) {
+      if (method === 'GET') return json(200, path.endsWith('/admin/inventory-settings') ? { stockOutOn: 'DELIVERY' } : { seatApplyOn: 'INVOICE_ISSUED' });
       const body = JSON.parse(String(init!.body));
       calls.push({ method, path, body });
       return json(200, body);
@@ -51,6 +51,15 @@ describe('OrganisationPage', () => {
     await userEvent.selectOptions(select, 'PAYMENT_CONFIRMED');
     await waitFor(() => expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/admin/subscription-settings', body: { seatApplyOn: 'PAYMENT_CONFIRMED' } }]));
     await waitFor(() => expect(select).toHaveValue('PAYMENT_CONFIRMED'));
+  });
+
+  it('chooses when goods leave stock: on delivery or when the invoice is issued', async () => {
+    const calls = setup();
+    const select = await screen.findByLabelText('Take goods out of stock when');
+    await waitFor(() => expect(select).toHaveValue('DELIVERY'));
+    await userEvent.selectOptions(select, 'INVOICE');
+    await waitFor(() => expect(calls).toEqual([{ method: 'PATCH', path: '/api/v1/admin/inventory-settings', body: { stockOutOn: 'INVOICE' } }]));
+    await waitFor(() => expect(select).toHaveValue('INVOICE'));
   });
 
   it('renames the organisation', async () => {

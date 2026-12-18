@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, Mor
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
-import { useRecordFeatures } from '@/components/records/features';
+import { InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
@@ -275,6 +275,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const [converting, setConverting] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [issueDate, setIssueDate] = useState(String(row.invoiceDate ?? ''));
+  const [ship, setShip] = useState<ShipInput>({ warehouseId: '', serials: {} });
+  const issueStock = useInvoiceStock(row.id, issuing && meta.module === 'INVOICE');
   const title = recordTitle(meta, row);
   const Icon = MODULE_ICONS[meta.module];
   const actions = new Set(meta.features.actions ?? []);
@@ -297,8 +299,15 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onError: (err) => toast(err instanceof Error ? err.message : 'Conversion failed', 'error'),
   });
   const issue = useMutation({
-    mutationFn: () => api<RecordRow>(`/invoices/${row.id}/issue`, { method: 'POST', body: issueDate ? { invoiceDate: issueDate } : {} }),
-    onSuccess: async (inv) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); setIssuing(false); toast(`Invoice ${String(inv.number)} issued`); },
+    mutationFn: () => api<RecordRow>(`/invoices/${row.id}/issue`, {
+      method: 'POST', body: { ...(issueDate ? { invoiceDate: issueDate } : {}), ...shipBody(issueStock.data, ship) },
+    }),
+    onSuccess: async (inv) => {
+      queryClient.setQueryData(['records', meta.module, row.id], inv);
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['feature'] }), queryClient.invalidateQueries({ queryKey: ['inventory'] })]);
+      setIssuing(false); setShip({ warehouseId: '', serials: {} });
+      toast(`Invoice ${String(inv.number)} issued`);
+    },
   });
 
   const [cancelling, setCancelling] = useState(false);
@@ -541,15 +550,16 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
       {patcher.dialog}
 
-      <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?"
-        footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} onClick={() => issue.mutate()}>Issue</Button></>}>
+      <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?" className={issueStock.data?.toShip.length ? 'max-w-3xl' : undefined}
+        footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} disabled={issueStock.isLoading || !shipReady(issueStock.data, ship)} onClick={() => issue.mutate()}>Issue</Button></>}>
         <div className="space-y-4 px-5 py-4">
           <p className="text-sm text-slate-600">
             Issuing gives the invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change;
             corrections go through a credit or debit note.
           </p>
           <Field label="Invoice date">{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
-          <ErrorAlert error={issue.error} />
+          {issueStock.data && <InvoiceShipFields stock={issueStock.data} value={ship} onChange={setShip} />}
+          <ErrorAlert error={issueStock.error ?? issue.error} />
         </div>
       </Dialog>
 

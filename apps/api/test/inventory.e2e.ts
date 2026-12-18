@@ -209,6 +209,94 @@ describe('purchasing and stock', () => {
   });
 });
 
+describe('stock out on the invoice', () => {
+  let router: string;
+  let cord: string;
+
+  beforeAll(async () => {
+    router = (await post(admin, '/products', {
+      name: 'Router R1', category: 'Hardware', unitPrice: '5000', purchasePrice: '3500', hsnSac: '8517', taxRate: '18', trackInventory: true, trackSerial: true,
+    }).expect(201)).body.id;
+    cord = (await post(admin, '/products', {
+      name: 'Patch cord', category: 'Hardware', unitPrice: '100', purchasePrice: '40', hsnSac: '8544', taxRate: '18', trackInventory: true,
+    }).expect(201)).body.id;
+    await post(admin, '/inventory/adjustments', { productId: router, quantity: '4', reason: 'Opening stock', serials: ['R-1', 'R-2', 'R-3', 'R-4'] }).expect(200);
+    await post(admin, '/inventory/adjustments', { productId: cord, quantity: '10', reason: 'Opening stock' }).expect(200);
+  });
+  afterAll(async () => { await patch(admin, '/admin/inventory-settings', { stockOutOn: 'DELIVERY' }).expect(200); });
+
+  it('is a setting for administrators, delivery by default', async () => {
+    expect((await get(admin, '/admin/inventory-settings').expect(200)).body).toEqual({ stockOutOn: 'DELIVERY' });
+    await get(exec, '/admin/inventory-settings').expect(403);
+    await patch(admin, '/admin/inventory-settings', { stockOutOn: 'SOMETIMES' }).expect(400);
+  });
+
+  it('takes what a challan has not delivered out of stock when the invoice is issued, and puts it back on cancel', async () => {
+    const so = (await post(admin, '/sales-orders', {
+      subject: 'Routers for Pune', entityId, accountId, orderDate: '2026-12-17',
+      lines: [
+        { productId: router, description: 'Router R1', hsnSac: '8517', isService: false, quantity: '3', unitPrice: '5000', taxRate: '18' },
+        { productId: cord, description: 'Patch cord', hsnSac: '8544', isService: false, quantity: '6', unitPrice: '100', taxRate: '18' },
+        { description: 'Setup', hsnSac: '998713', quantity: '1', unitPrice: '1000', taxRate: '18' },
+      ],
+    }).expect(201)).body;
+    await patch(admin, `/sales-orders/${so.id}`, { status: 'Confirmed' }).expect(200);
+    // One router goes on a delivery challan while stock still leaves on delivery.
+    await post(admin, `/sales-orders/${so.id}/deliver`, { deliveryDate: '2026-12-18', lines: [{ lineId: so.lines[0].id, quantity: '1', serials: ['R-1'] }] }).expect(201);
+
+    await patch(admin, '/admin/inventory-settings', { stockOutOn: 'INVOICE' }).expect(200);
+    const inv = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
+    const plan = (await get(admin, `/invoices/${inv.id}/stock`).expect(200)).body;
+    expect(plan).toMatchObject({ mode: 'INVOICE', salesOrderId: so.id, warehouse: null });
+    expect(plan.toShip.map((l: { product: string; quantity: string; trackSerial: boolean }) => `${l.product} ${l.quantity} ${l.trackSerial}`)).toEqual(['Router R1 2.000 true', 'Patch cord 6.000 false']);
+    const routerLine = plan.toShip[0].lineId;
+
+    // Serial-tracked goods need their serials; nothing is issued without them.
+    await post(admin, `/invoices/${inv.id}/issue`, {}).expect(400);
+    await post(admin, `/invoices/${inv.id}/issue`, { lines: [{ lineId: routerLine, serials: ['R-1', 'R-2'] }] }).expect(400);
+    expect((await get(admin, `/invoices/${inv.id}`).expect(200)).body).toMatchObject({ status: 'Draft', number: null });
+
+    const issued = await post(admin, `/invoices/${inv.id}/issue`, { invoiceDate: '2026-12-18', lines: [{ lineId: routerLine, serials: ['R-3', 'R-2'] }] }).expect(200);
+    expect(issued.body.status).toBe('Issued');
+    expect((await get(admin, `/products/${router}`).expect(200)).body.stockOnHand).toBe('1.000');
+    expect((await get(admin, `/products/${cord}`).expect(200)).body.stockOnHand).toBe('4.000');
+    expect((await get(admin, `/sales-orders/${so.id}`).expect(200)).body.status).toBe('Delivered');
+    expect((await get(admin, '/serial-numbers?q=R-3').expect(200)).body.items[0]).toMatchObject({ status: 'Delivered', account: { id: accountId }, invoice: { id: inv.id } });
+    const cordMoves = (await get(admin, `/inventory/movements?productId=${cord}`).expect(200)).body;
+    expect(cordMoves[0]).toMatchObject({ kind: 'INVOICE', quantity: '-6.000', refNumber: issued.body.number });
+
+    // The invoice shows every serial the customer got: from the challan and from itself.
+    const after = (await get(admin, `/invoices/${inv.id}/stock`).expect(200)).body;
+    expect(after.toShip).toEqual([]);
+    expect(after.warehouse).not.toBeNull();
+    expect(after.serials).toHaveLength(1);
+    expect(after.serials[0].sources.map((x: { kind: string; serials: string[] }) => `${x.kind}:${x.serials.join(',')}`)).toEqual(['INVOICE:R-3,R-2', 'DELIVERY:R-1']);
+
+    // Cancelling puts the goods and serials back, and the order is open again.
+    await post(admin, `/invoices/${inv.id}/cancel`, { reason: 'Wrong customer' }).expect(200);
+    expect((await get(admin, `/products/${router}`).expect(200)).body.stockOnHand).toBe('3.000');
+    expect((await get(admin, `/products/${cord}`).expect(200)).body.stockOnHand).toBe('10.000');
+    expect((await get(admin, '/serial-numbers?q=R-3').expect(200)).body.items[0]).toMatchObject({ status: 'In stock', invoice: null });
+    const order = (await get(admin, `/sales-orders/${so.id}`).expect(200)).body;
+    expect(order.status).toBe('Confirmed');
+    expect(order.lines.map((l: { deliveredQty: string }) => l.deliveredQty)).toEqual(['1.000', '0.000', '0.000']);
+    expect((await get(admin, `/inventory/movements?productId=${cord}`).expect(200)).body[0]).toMatchObject({ kind: 'RETURN', quantity: '6.000' });
+  });
+
+  it('leaves stock to delivery challans in delivery mode', async () => {
+    await patch(admin, '/admin/inventory-settings', { stockOutOn: 'DELIVERY' }).expect(200);
+    const so = (await post(admin, '/sales-orders', {
+      subject: 'One cord', entityId, accountId, orderDate: '2026-12-17',
+      lines: [{ productId: cord, description: 'Patch cord', hsnSac: '8544', isService: false, quantity: '1', unitPrice: '100', taxRate: '18' }],
+    }).expect(201)).body;
+    await patch(admin, `/sales-orders/${so.id}`, { status: 'Confirmed' }).expect(200);
+    const inv = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
+    expect((await get(admin, `/invoices/${inv.id}/stock`).expect(200)).body).toMatchObject({ mode: 'DELIVERY', toShip: [] });
+    await post(admin, `/invoices/${inv.id}/issue`, {}).expect(200);
+    expect((await get(admin, `/products/${cord}`).expect(200)).body.stockOnHand).toBe('10.000');
+  });
+});
+
 describe('licences', () => {
   let annual: string;
   let order: { id: string; lines: { id: string }[] };

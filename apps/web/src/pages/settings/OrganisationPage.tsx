@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ImagePlus, Repeat, Trash2, Upload } from 'lucide-react';
+import { Building2, ImagePlus, Repeat, Trash2, Upload, Truck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { OrgMark } from '@/components/AppShell';
 import { useToast } from '@/components/Toast';
@@ -111,6 +111,7 @@ export function OrganisationPage() {
         )}
       </Card>
       <SubscriptionSettingsCard />
+      <StockSettingsCard />
     </div>
   );
 }
@@ -135,6 +136,36 @@ function SubscriptionSettingsCard() {
             {(a) => <Select {...a} className="max-w-sm" value={q.data?.seatApplyOn ?? ''} disabled={!q.data || save.isPending} onChange={(e) => save.mutate(e.target.value as SeatApplyOn)}>
               <option value="INVOICE_ISSUED">The invoice is issued</option>
               <option value="PAYMENT_CONFIRMED">Payment on the invoice is confirmed</option>
+            </Select>}
+          </Field>
+        )}
+        {save.error && <div className="mt-3"><ErrorAlert error={save.error} /></div>}
+      </div>
+    </Card>
+  );
+}
+
+type StockOutOn = 'DELIVERY' | 'INVOICE';
+
+/** When goods (and their serial numbers) leave stock: on a delivery challan, or when the invoice is issued. */
+function StockSettingsCard() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ['admin', 'inventory-settings'], queryFn: ({ signal }) => api<{ stockOutOn: StockOutOn }>('/admin/inventory-settings', { signal }) });
+  const save = useMutation({
+    mutationFn: (stockOutOn: StockOutOn) => api<{ stockOutOn: StockOutOn }>('/admin/inventory-settings', { method: 'PATCH', body: { stockOutOn } }),
+    onSuccess: (d) => { qc.setQueryData(['admin', 'inventory-settings'], d); toast('Saved'); },
+  });
+  return (
+    <Card>
+      <CardHeader title="Stock out" icon={<Truck />}
+        description="When goods leave stock. A sales order line goes out only once: goods already delivered on a challan are not taken again by its invoice." />
+      <div className="px-5 pb-5">
+        {q.error ? <ErrorAlert error={q.error} /> : (
+          <Field label="Take goods out of stock when" hint="With the invoice, serial numbers are picked in the issue dialog and shown on the invoice.">
+            {(a) => <Select {...a} className="max-w-sm" value={q.data?.stockOutOn ?? ''} disabled={!q.data || save.isPending} onChange={(e) => save.mutate(e.target.value as StockOutOn)}>
+              <option value="DELIVERY">A delivery challan is made</option>
+              <option value="INVOICE">The invoice is issued</option>
             </Select>}
           </Field>
         )}

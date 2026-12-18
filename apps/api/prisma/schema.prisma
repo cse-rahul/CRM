@@ -70,6 +70,8 @@ model OrgSettings {
   discountApprovalLimit Decimal? @db.Decimal(5, 2) // empty = approvals off
   /// When licences sold on an invoice reach the customer's subscription: INVOICE_ISSUED or PAYMENT_CONFIRMED.
   seatApplyOn           String   @default("INVOICE_ISSUED")
+  /// When goods leave stock: DELIVERY (a delivery challan from the sales order) or INVOICE (when the invoice is issued).
+  stockOutOn            String   @default("DELIVERY")
   updatedAt             DateTime @updatedAt
 }
 
@@ -1164,6 +1166,10 @@ model Invoice {
   updatedAt         DateTime      @updatedAt
 
   lines InvoiceLine[]
+  /// Warehouse the goods left from, when stock goes out on invoice.
+  warehouseId String?    @db.Uuid
+  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id])
+  assets      Asset[]
 
   @@unique([entityId, number])
   @@index([tenantId, ownerId])
@@ -1213,6 +1219,9 @@ model InvoiceLine {
   snapshot           Json?
   /// The sales order line this invoice line bills, when converted from an order.
   orderLineId        String?       @db.Uuid
+  /// Stock taken out when the invoice was issued (organisation set to take stock out on invoice), and its serials.
+  shippedQty         Decimal       @default(0) @db.Decimal(14, 3)
+  serials            String[]      @default([])
 
   @@index([invoiceId])
   @@index([parentLineId])
@@ -1274,6 +1283,7 @@ model Warehouse {
   goodsReceipts  GoodsReceipt[]
   deliveries     Delivery[]
   assets         Asset[]
+  invoices       Invoice[]
 
   @@unique([tenantId, name])
 }
@@ -1503,6 +1513,9 @@ model Asset {
   deliveryId      String?        @db.Uuid
   delivery        Delivery?      @relation(fields: [deliveryId], references: [id])
   deliveredDate   DateTime?      @db.Date
+  /// The invoice it left stock on (organisation set to take stock out on invoice).
+  invoiceId       String?        @db.Uuid
+  invoice         Invoice?       @relation(fields: [invoiceId], references: [id])
   warrantyEnd     DateTime?      @db.Date
   notes           String?
   ownerId         String         @db.Uuid
@@ -1516,6 +1529,7 @@ model Asset {
   updatedAt       DateTime       @updatedAt
 
   @@unique([tenantId, productId, serialNumber])
+  @@index([invoiceId])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Boxes, FileClock, PackageCheck, Plus, Repeat, ShoppingCart, SlidersHorizontal, Truck,
+  Boxes, FileClock, Hash, PackageCheck, Plus, Repeat, ShoppingCart, SlidersHorizontal, Truck,
 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -15,7 +15,7 @@ import type { ModuleMeta, RecordRow } from '@/lib/types';
 import { periodWord } from '@/lib/billing';
 import { cn } from '@/lib/utils';
 import { PriceBookPanel } from './PriceBook';
-import { SerialEntry } from './SerialEntry';
+import { SerialEntry, serialsReady } from './SerialEntry';
 import { ConfirmPaymentButton, QuoteVersionsPanel, useDealSubscriptionFeatures } from './subscriptions';
 
 // ───────────── Shared shapes and queries ─────────────
@@ -68,7 +68,7 @@ function useStock(productIds: string[], enabled = true) {
   });
 }
 
-function WarehouseSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function WarehouseSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const wh = useWarehouses();
   return (
     <Field label="Warehouse">
@@ -405,6 +405,103 @@ export function AdjustStockDialog({ open, onClose, productId, trackSerial }: { o
   );
 }
 
+// ───────────── Stock out on an invoice ─────────────
+
+export interface InvoiceStock {
+  /** When the organisation takes goods out of stock: on a delivery challan, or when the invoice is issued. */
+  mode: 'DELIVERY' | 'INVOICE';
+  salesOrderId: string | null;
+  warehouse: { id: string; name: string } | null;
+  /** Goods the issue will take out of stock (only for a Draft invoice in INVOICE mode). */
+  toShip: { lineId: string; productId: string; product: string; description: string; quantity: string; trackSerial: boolean }[];
+  serials: {
+    lineId: string; product: string; quantity: string;
+    sources: { kind: 'INVOICE' | 'DELIVERY'; number: string | null; date: string | null; serials: string[] }[];
+  }[];
+}
+
+export interface ShipInput { warehouseId: string; serials: Record<string, string[]> }
+
+export function useInvoiceStock(invoiceId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['feature', 'invoice-stock', invoiceId],
+    queryFn: ({ signal }) => api<InvoiceStock>(`/invoices/${invoiceId}/stock`, { signal }),
+    enabled,
+  });
+}
+
+/** Every serial-tracked line has exactly its quantity of serials picked. */
+export const shipReady = (stock: InvoiceStock | undefined, v: ShipInput) =>
+  !stock || stock.toShip.every((l) => !l.trackSerial || serialsReady(v.serials[l.lineId] ?? [], qty(l.quantity)));
+
+/** The warehouse and serials part of the issue request. */
+export function shipBody(stock: InvoiceStock | undefined, v: ShipInput) {
+  if (!stock?.toShip.length) return {};
+  return {
+    ...(v.warehouseId ? { warehouseId: v.warehouseId } : {}),
+    lines: stock.toShip.map((l) => ({ lineId: l.lineId, ...(v.serials[l.lineId]?.length ? { serials: v.serials[l.lineId] } : {}) })),
+  };
+}
+
+/** Warehouse and serial numbers for the goods an invoice takes out of stock when it is issued. */
+export function InvoiceShipFields({ stock, value, onChange }: { stock: InvoiceStock; value: ShipInput; onChange: (v: ShipInput) => void }) {
+  if (!stock.toShip.length) return null;
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+      <div>
+        <p className="text-sm font-medium text-slate-900">Stock out</p>
+        <p className="text-xs text-slate-500">Issuing this invoice takes these goods out of stock.</p>
+      </div>
+      <WarehouseSelect value={value.warehouseId} onChange={(w) => onChange({ warehouseId: w, serials: {} })} />
+      <ul className="space-y-3">
+        {stock.toShip.map((l) => (
+          <li key={l.lineId} className="border-t border-slate-100 pt-3">
+            <p className="text-sm text-slate-800">{qty(l.quantity)} × {l.product}</p>
+            {l.trackSerial && (
+              <div className="mt-2">
+                <SerialEntry mode="pick" productId={l.productId} warehouseId={value.warehouseId} salesOrderId={stock.salesOrderId ?? undefined}
+                  count={qty(l.quantity)} value={value.serials[l.lineId] ?? []}
+                  exclude={stock.toShip.filter((o) => o.lineId !== l.lineId && o.productId === l.productId).flatMap((o) => value.serials[o.lineId] ?? [])}
+                  onChange={(v) => onChange({ ...value, serials: { ...value.serials, [l.lineId]: v } })} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Serial numbers that went to the customer against an invoice: from its own stock out, or from the order's delivery challans. */
+function InvoiceSerialsPanel({ stock, status }: { stock: InvoiceStock; status: string }) {
+  const pending = stock.mode === 'INVOICE' && status === 'Draft' ? 'Picked when the invoice is issued.' : 'Not delivered yet.';
+  return (
+    <Card>
+      <CardHeader title="Serial numbers" icon={<Hash />}
+        description={stock.warehouse ? `Taken out of ${stock.warehouse.name} when the invoice was issued` : stock.mode === 'INVOICE' ? 'Stock goes out when the invoice is issued' : 'From the delivery challans of the sales order'} />
+      <ul className="divide-y divide-slate-100">
+        {stock.serials.map((l) => (
+          <li key={l.lineId} className="px-5 py-3">
+            <p className="text-sm font-medium text-slate-900">{qty(l.quantity)} × {l.product}</p>
+            {!l.sources.length ? <p className="mt-1 text-xs text-slate-500">{pending}</p> : (
+              <ul className="mt-1.5 space-y-1.5">
+                {l.sources.map((src, i) => (
+                  <li key={i} className="text-xs text-slate-600">
+                    <span className="text-slate-500">{src.kind === 'INVOICE' ? 'This invoice' : 'Delivery challan'}{src.number ? ` ${src.number}` : ''}{src.date ? ` · ${formatCalendarDate(src.date)}` : ''}</span>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {src.serials.map((n) => <span key={n} className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700">{n}</span>)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 // ───────────── Panels ─────────────
 
 function DocumentsPanel({ title, icon, items, dateKey, empty }: { title: string; icon: ReactNode; items: Receipt[] | undefined; dateKey: 'receivedDate' | 'deliveryDate'; empty: string }) {
@@ -509,7 +606,7 @@ function ProductStockPanel({ row }: { row: RecordRow }) {
   );
 }
 
-export const MOVE_LABEL: Record<string, string> = { RECEIPT: 'Received', DELIVERY: 'Delivered', ADJUSTMENT: 'Adjusted', TRANSFER_IN: 'Transfer in', TRANSFER_OUT: 'Transfer out', RETURN: 'Returned' };
+export const MOVE_LABEL: Record<string, string> = { RECEIPT: 'Received', DELIVERY: 'Delivered', INVOICE: 'Invoiced', ADJUSTMENT: 'Adjusted', TRANSFER_IN: 'Transfer in', TRANSFER_OUT: 'Transfer out', RETURN: 'Returned' };
 
 // ───────────── Hook used by the record detail page ─────────────
 
@@ -541,6 +638,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not create the purchase order', 'error'),
   });
 
+  const invoiceStock = useInvoiceStock(row.id, m === 'INVOICE' && row.status !== 'Cancelled');
   const dealSubs = useDealSubscriptionFeatures(row, m === 'DEAL');
 
   const close = () => setDialog(null);
@@ -568,6 +666,9 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
 
   if (m === 'INVOICE' && row.status === 'Issued' && can('INVOICE', 'edit')) {
     btns.push(<ConfirmPaymentButton key="pay" invoice={row} />);
+  }
+  if (m === 'INVOICE' && invoiceStock.data?.serials.length) {
+    panels.push(<InvoiceSerialsPanel key="inv-serials" stock={invoiceStock.data} status={String(row.status)} />);
   }
 
   if (m === 'SALES_ORDER') {
@@ -619,7 +720,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
   }
 
   if (m === 'ASSET') {
-    banner = <Notice tone="slate" icon={<FileClock />}>Serial numbers enter stock on a goods receipt and leave on a delivery; their history is in the timeline below.</Notice>;
+    banner = <Notice tone="slate" icon={<FileClock />}>Serial numbers enter stock on a goods receipt and leave on a delivery or an invoice; their history is in the timeline below.</Notice>;
   }
 
   return { actions: btns.length ? <>{btns}</> : null, panels: panels.length ? <>{panels}</> : null, banner };

@@ -13,6 +13,7 @@ import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import { RECURRING_CATEGORIES } from '../defs';
+import { DocumentsService, type IssueInput } from '../documents/documents.service';
 import { BILLING_TERMS, FREQUENCY_MONTHS, PRICE_FIELDS, termPrice, type BillingTerm } from '../licences/schedule';
 
 const ymd = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' ? v.slice(0, 10) : null);
@@ -26,7 +27,8 @@ interface Move {
   warehouseId: string;
   /** Signed: + in, − out. */
   quantity: Decimal;
-  kind: 'RECEIPT' | 'DELIVERY' | 'ADJUSTMENT';
+  /** INVOICE: goods out when an invoice is issued; RETURN: back in when that invoice is cancelled. */
+  kind: 'RECEIPT' | 'DELIVERY' | 'ADJUSTMENT' | 'INVOICE' | 'RETURN';
   date: string;
   refModule?: string;
   refId?: string;
@@ -47,9 +49,11 @@ export class InventoryService implements OnModuleInit {
     private readonly access: AccessService,
     private readonly records: RecordsService,
     private readonly numbering: NumberingService,
+    private readonly documents: DocumentsService,
   ) {}
 
   onModuleInit(): void {
+    this.documents.onBeforeIssue((tx, invoiceId, input, number) => this.shipInvoice(tx, invoiceId, input, number));
     moduleDef('PRODUCT')!.hooks = { beforeWrite: (ctx) => this.checkProduct(ctx) };
     moduleDef('ASSET')!.hooks = { beforeWrite: (ctx) => this.checkAsset(ctx) };
   }
@@ -255,6 +259,154 @@ export class InventoryService implements OnModuleInit {
       const ids = await tx.goodsReceipt.findMany({ where: { purchaseOrderId }, orderBy: { createdAt: 'asc' }, select: { id: true } });
       return Promise.all(ids.map((r) => this.receipt(tx, r.id)));
     });
+  }
+
+  // ─────────────── Stock out on invoice ───────────────
+
+  private async stockOutOn(tx: Tx): Promise<'DELIVERY' | 'INVOICE'> {
+    const s = await tx.orgSettings.findUnique({ where: { tenantId: RequestContext.principal().tenantId }, select: { stockOutOn: true } });
+    return s?.stockOutOn === 'INVOICE' ? 'INVOICE' : 'DELIVERY';
+  }
+
+  /**
+   * What an invoice would take out of stock: its goods lines of stock-tracked products. A line billing a sales order line
+   * takes only what has not been delivered on that order line yet, so a delivery and an invoice never both take it.
+   */
+  private async shipPlan(tx: Tx, invoiceId: string) {
+    const inv = await tx.invoice.findUniqueOrThrow({
+      where: { id: invoiceId },
+      include: { lines: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { id: true, name: true, trackInventory: true, trackSerial: true } } } } },
+    });
+    const plan: { index: number; line: (typeof inv.lines)[number]; qty: Decimal; soLine: { id: string; salesOrderId: string } | null }[] = [];
+    for (const [index, line] of inv.lines.entries()) {
+      if (line.isService || !line.productId || !line.product?.trackInventory) continue;
+      let qty = new Decimal(line.quantity.toString());
+      let soLine: { id: string; salesOrderId: string } | null = null;
+      if (line.orderLineId) {
+        const so = await tx.salesOrderLine.findUnique({ where: { id: line.orderLineId }, select: { id: true, salesOrderId: true, quantity: true, deliveredQty: true } });
+        if (so) {
+          const open = new Decimal(so.quantity.toString()).minus(so.deliveredQty.toString());
+          qty = Decimal.min(qty, Decimal.max(open, 0));
+          soLine = { id: so.id, salesOrderId: so.salesOrderId };
+        }
+      }
+      if (qty.greaterThan(0)) plan.push({ index, line, qty, soLine });
+    }
+    return { inv, plan };
+  }
+
+  /** On issue, when the organisation takes stock out on invoice: move the goods out, with their serial numbers. */
+  private async shipInvoice(tx: Tx, invoiceId: string, input: IssueInput, number: string): Promise<void> {
+    if ((await this.stockOutOn(tx)) !== 'INVOICE') return;
+    const { inv, plan } = await this.shipPlan(tx, invoiceId);
+    if (!plan.length) return;
+    const wh = await this.warehouse(tx, input.warehouseId ?? inv.warehouseId);
+    const serialsByLine = new Map((input.lines ?? []).map((l) => [l.lineId, l.serials ?? []]));
+    const date = ymd(inv.invoiceDate) ?? todayIst();
+    const orders = new Set<string>();
+    for (const { index, line, qty, soLine } of plan) {
+      const path = `lines.${index}`;
+      const productId = line.productId!;
+      const serials = line.product!.trackSerial ? this.serialsFor(path, qty, serialsByLine.get(line.id)) : [];
+      if (serials.length) await this.inStockSerials(tx, productId, wh.id, serials, path);
+      await this.move(tx, { productId, warehouseId: wh.id, quantity: qty.negated(), kind: 'INVOICE', date, refModule: 'INVOICE', refId: invoiceId, refNumber: number, serials });
+      await tx.invoiceLine.update({ where: { id: line.id }, data: { shippedQty: qty.toFixed(3), serials } });
+      if (soLine) {
+        await tx.salesOrderLine.update({ where: { id: soLine.id }, data: { deliveredQty: { increment: qty.toFixed(3) } } });
+        orders.add(soLine.salesOrderId);
+      }
+      if (serials.length) {
+        await tx.asset.updateMany({
+          where: { productId, warehouseId: wh.id, status: 'In stock', serialNumber: { in: serials } },
+          data: {
+            status: 'Delivered', warehouseId: null, accountId: inv.accountId, invoiceId, salesOrderId: soLine?.salesOrderId ?? inv.salesOrderId,
+            deliveredDate: asDate(date), version: { increment: 1 },
+          },
+        });
+      }
+    }
+    await tx.invoice.update({ where: { id: invoiceId }, data: { warehouseId: wh.id } });
+    for (const so of orders) await this.markDeliveredIfComplete(tx, so);
+  }
+
+  private async markDeliveredIfComplete(tx: Tx, salesOrderId: string) {
+    const goods = await tx.salesOrderLine.findMany({ where: { salesOrderId, isService: false, productId: { not: null } } });
+    if (goods.every((l) => new Decimal(l.deliveredQty.toString()).greaterThanOrEqualTo(l.quantity.toString()))) {
+      await tx.salesOrder.updateMany({ where: { id: salesOrderId, status: 'Confirmed' }, data: { status: 'Delivered', version: { increment: 1 } } });
+    }
+  }
+
+  /** A cancelled invoice that took stock out puts it back: the goods return to its warehouse and the serials to stock. */
+  async returnInvoiceStock(tx: Tx, invoiceId: string): Promise<number> {
+    const inv = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { lines: true } });
+    const shipped = inv.lines.filter((l) => new Decimal(l.shippedQty.toString()).greaterThan(0) && l.productId);
+    if (!shipped.length || !inv.warehouseId) return 0;
+    const date = todayIst();
+    for (const l of shipped) {
+      const qty = new Decimal(l.shippedQty.toString());
+      await this.move(tx, {
+        productId: l.productId!, warehouseId: inv.warehouseId, quantity: qty, kind: 'RETURN', date,
+        refModule: 'INVOICE', refId: invoiceId, refNumber: inv.number ?? undefined, reason: 'Invoice cancelled', serials: l.serials,
+      });
+      if (l.serials.length) {
+        await tx.asset.updateMany({
+          where: { productId: l.productId!, invoiceId, serialNumber: { in: l.serials } },
+          data: { status: 'In stock', warehouseId: inv.warehouseId, accountId: null, invoiceId: null, salesOrderId: null, deliveredDate: null, version: { increment: 1 } },
+        });
+      }
+      if (l.orderLineId) {
+        const so = await tx.salesOrderLine.update({ where: { id: l.orderLineId }, data: { deliveredQty: { decrement: qty.toFixed(3) } }, select: { salesOrderId: true } });
+        await tx.salesOrder.updateMany({ where: { id: so.salesOrderId, status: 'Delivered' }, data: { status: 'Confirmed', version: { increment: 1 } } });
+      }
+    }
+    return shipped.length;
+  }
+
+  /**
+   * An invoice's stock: for a draft when stock goes out on invoice, what issuing it will take (so the serials can be
+   * chosen); for every invoice, the serial numbers of its goods, from the invoice itself or the order's delivery challans.
+   */
+  async invoiceStock(invoiceId: string) {
+    const row = await this.records.get('INVOICE', invoiceId);
+    return this.db.tx(async (tx) => {
+      const mode = await this.stockOutOn(tx);
+      const toShip = mode === 'INVOICE' && row.status === 'Draft'
+        ? (await this.shipPlan(tx, invoiceId)).plan.map(({ line, qty }) => ({
+          lineId: line.id, productId: line.productId!, product: line.product!.name, description: line.description,
+          quantity: qty.toFixed(3), trackSerial: line.product!.trackSerial,
+        }))
+        : [];
+      const lines = await tx.invoiceLine.findMany({
+        where: { invoiceId, productId: { not: null }, isService: false }, orderBy: { sortOrder: 'asc' },
+        include: { product: { select: { name: true, trackSerial: true } } },
+      });
+      const serials = [];
+      for (const l of lines) {
+        const sources: { kind: 'INVOICE' | 'DELIVERY'; number: string | null; date: string | null; serials: string[] }[] = [];
+        if (l.serials.length) sources.push({ kind: 'INVOICE', number: row.number as string | null, date: ymd(row.invoiceDate), serials: l.serials });
+        if (l.orderLineId) {
+          const dl = await tx.deliveryLine.findMany({
+            where: { salesOrderLineId: l.orderLineId }, include: { delivery: { select: { number: true, deliveryDate: true } } }, orderBy: { delivery: { createdAt: 'asc' } },
+          });
+          for (const d of dl) if (d.serials.length) sources.push({ kind: 'DELIVERY', number: d.delivery.number, date: ymd(d.delivery.deliveryDate), serials: d.serials });
+        }
+        if (sources.length || l.product?.trackSerial) {
+          serials.push({ lineId: l.id, product: l.product?.name ?? l.description, quantity: q3(l.quantity), sources });
+        }
+      }
+      const warehouse = row.warehouseId ? await tx.warehouse.findUnique({ where: { id: row.warehouseId as string }, select: { id: true, name: true } }) : null;
+      return { mode, salesOrderId: (row.salesOrderId as string | null) ?? null, warehouse, toShip, serials };
+    });
+  }
+
+  async stockSettings() {
+    return this.db.tx(async (tx) => ({ stockOutOn: await this.stockOutOn(tx) }));
+  }
+
+  async updateStockSettings(body: { stockOutOn: 'DELIVERY' | 'INVOICE' }) {
+    const tenantId = RequestContext.principal().tenantId;
+    await this.db.tx((tx) => tx.orgSettings.upsert({ where: { tenantId }, create: { tenantId, stockOutOn: body.stockOutOn }, update: { stockOutOn: body.stockOutOn } }));
+    return this.stockSettings();
   }
 
   // ─────────────── Deliveries ───────────────
@@ -522,6 +674,7 @@ const MovementsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 }).strict();
 const SerialsQuery = z.object({ productId: zUuid, warehouseId: zUuid.optional(), salesOrderId: zUuid.optional() }).strict();
+const StockSettingsBody = z.object({ stockOutOn: z.enum(['DELIVERY', 'INVOICE']) }).strict();
 const SerialsCheck = z.object({ productId: zUuid, serials: z.array(z.string().max(100)).max(5000) }).strict();
 
 @Controller()
@@ -543,6 +696,18 @@ export class InventoryController {
   @Get('inventory/serials/available')
   @RequirePermission('INVENTORY', 'view')
   serials(@Query(new ZodPipe(SerialsQuery)) q: z.infer<typeof SerialsQuery>) { return this.inv.availableSerials(q.productId, q.warehouseId, q.salesOrderId); }
+
+  @Get('invoices/:id/stock')
+  @RequirePermission('INVOICE', 'view')
+  invoiceStock(@Param('id', ParseUUIDPipe) id: string) { return this.inv.invoiceStock(id); }
+
+  @Get('admin/inventory-settings')
+  @RequireSystemPermission('settings.manage')
+  stockSettings() { return this.inv.stockSettings(); }
+
+  @Patch('admin/inventory-settings')
+  @RequireSystemPermission('settings.manage')
+  updateStockSettings(@Body(new ZodPipe(StockSettingsBody)) b: z.infer<typeof StockSettingsBody>) { return this.inv.updateStockSettings(b); }
 
   @Post('inventory/serials/check')
   @HttpCode(200)

@@ -11,6 +11,7 @@ import { zUuid, ZodPipe } from '../../core/validation/zod';
 import type { LineSnapshot } from '../defs';
 import { BILLING_TERMS, PRICE_FIELDS, termPrice, wholeTermMonths, type BillingTerm } from '../licences/schedule';
 import { DocumentsService } from '../documents/documents.service';
+import { InventoryService } from '../inventory/inventory.service';
 import { QuoteVersionsService } from '../documents/quote-versions';
 import { recordEvent } from './events';
 import {
@@ -68,6 +69,7 @@ export class SubscriptionsService implements OnModuleInit {
     private readonly records: RecordsService,
     private readonly documents: DocumentsService,
     private readonly versions: QuoteVersionsService,
+    private readonly inventory: InventoryService,
   ) {}
 
   onModuleInit(): void {
@@ -496,7 +498,8 @@ export class SubscriptionsService implements OnModuleInit {
         });
         reversed.push(r.id);
       }
-      await recordEvent(tx, 'INVOICE', invoiceId, 'INVOICE_CANCELLED', { from: row.status, reason: reason?.trim() || null, reversed, voided });
+      const stockReturned = row.status === 'Draft' ? 0 : await this.inventory.returnInvoiceStock(tx, invoiceId);
+      await recordEvent(tx, 'INVOICE', invoiceId, 'INVOICE_CANCELLED', { from: row.status, reason: reason?.trim() || null, reversed, voided, stockReturned });
       return this.records.get('INVOICE', invoiceId);
     });
   }

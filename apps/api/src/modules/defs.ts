@@ -502,6 +502,7 @@ const ASSET: ModuleDef = {
     { name: 'receivedDate', label: 'Received', type: 'date', section: 'Purchase' },
     { name: 'accountId', label: 'Customer', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section: 'Customer', list: true },
     { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, readOnly: true, section: 'Customer' },
+    { name: 'invoiceId', label: 'Invoice', type: 'lookup', lookup: { module: 'INVOICE', relation: 'invoice' }, readOnly: true, section: 'Customer' },
     { name: 'deliveredDate', label: 'Delivered', type: 'date', section: 'Customer' },
     { name: 'notes', label: 'Notes', type: 'textarea', section: 'Notes' },
     ...SYSTEM,
