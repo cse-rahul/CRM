@@ -218,12 +218,11 @@ describe('licences', () => {
     expect(order.lines[0]).toMatchObject({ billingTerm: 'Annual' });
   });
 
-  it('previews 5 more licences at the same price: ₹1,000 a month × (3 months + 10/31 of December)', async () => {
+  it('previews 5 more licences at the same price: ₹12,000 × 100/365 days each', async () => {
     const r = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }] }).expect(200);
     expect(r.body.items[0]).toMatchObject({
       currentQuantity: '10.000', newQuantity: '15.000', unitPrice: '12000.00', periodStart: '2026-03-26', periodEnd: '2027-03-25',
-      days: 100, periodDays: 365, monthlyRate: '1000.00', months: 3, amount: '16612.90', termEnd: '2027-03-25',
-      partMonths: [{ from: '2026-12-16', to: '2026-12-25', days: 10, daysInMonth: 31 }],
+      days: 100, periodDays: 365, perUnit: '3287.67', amount: '16438.35', termEnd: '2027-03-25',
     });
     const out = await post(exec, `/sales-orders/${order.id}/add-on/preview`, { effectiveDate: '2027-04-01', items: [{ lineId, quantity: '5' }] }).expect(400);
     expect(out.body.code).toBe('VALIDATION_FAILED');
@@ -233,22 +232,22 @@ describe('licences', () => {
     const r = await post(exec, `/sales-orders/${order.id}/add-on`, { effectiveDate: '2026-12-16', items: [{ lineId, quantity: '5' }], confirm: true }).expect(201);
     expect(r.body).toMatchObject({
       orderType: 'Add-on', parentOrder: { id: order.id }, status: 'Confirmed', taxMode: 'INTRA',
-      taxableTotal: '16612.90', cgstTotal: '1495.16', sgstTotal: '1495.16', grandTotal: '19603.22',
+      taxableTotal: '16438.35', cgstTotal: '1479.45', sgstTotal: '1479.45', grandTotal: '19397.25',
     });
     expect(r.body.lines[0]).toMatchObject({
       parentLineId: lineId, unitPrice: '12000.00', quantity: '5.000', serviceStart: '2026-12-16', serviceEnd: '2027-03-25', termEnd: '2027-03-25',
-      billingTerm: 'Annual', prorata: { months: 3, amount: '16612.90' },
+      billingTerm: 'Annual', prorata: { days: 100, amount: '16438.35' },
     });
     const pos = (await get(exec, `/sales-orders/${order.id}/licences`).expect(200)).body.lines[0];
     expect(pos).toMatchObject({ added: '5.000', current: '15.000' });
-    expect(pos.addOns[0]).toMatchObject({ quantity: '5.000', amount: '16612.90', order: { id: r.body.id, status: 'Confirmed' } });
+    expect(pos.addOns[0]).toMatchObject({ quantity: '5.000', amount: '16438.35', order: { id: r.body.id, status: 'Confirmed' } });
     // The same view from the add-on order shows the original licence.
     expect((await get(exec, `/sales-orders/${r.body.id}/licences`).expect(200)).body.order.id).toBe(order.id);
     // The original lines are locked now.
     expect((await patch(exec, `/sales-orders/${order.id}`, { lines: [] }).expect(409)).body.code).toBe('LINES_LOCKED');
 
     const inv = await post(admin, `/sales-orders/${r.body.id}/convert`, { to: 'INVOICE' }).expect(201);
-    expect(inv.body).toMatchObject({ taxableTotal: '16612.90', grandTotal: '19603.22' });
+    expect(inv.body).toMatchObject({ taxableTotal: '16438.35', grandTotal: '19397.25' });
     expect(inv.body.lines[0]).toMatchObject({ parentLineId: lineId, serviceStart: '2026-12-16', serviceEnd: '2027-03-25' });
 
     // A draft add-on counts as pending, not as licences.
@@ -288,7 +287,7 @@ describe('licences', () => {
       lines: [{ productId: annual, description: 'M365 monthly', quantity: '3', unitPrice: '1100', taxRate: '18', billingTerm: 'Monthly', serviceStart: '2027-01-10' }],
     }).expect(201);
     expect(so.body.lines[0]).toMatchObject({ billingTerm: 'Monthly', serviceEnd: '2027-02-09', termEnd: '2028-01-09', taxable: '3300.00' });
-    // 20 Jan to 9 Feb: 21 days of a ₹1,100 month, January has 31 days.
+    // 20 Jan to 9 Feb: 21 of the 31 days of that billing month.
     const addOn = await post(admin, `/sales-orders/${so.body.id}/add-on`, { effectiveDate: '2027-01-20', items: [{ lineId: so.body.lines[0].id, quantity: '1' }], confirm: true }).expect(201);
     expect(addOn.body.lines[0]).toMatchObject({ billingTerm: 'Monthly', serviceEnd: '2027-02-09', termEnd: '2028-01-09', taxable: '745.16' });
   });

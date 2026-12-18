@@ -1,4 +1,4 @@
-import { addDays, addMonths, compareDates, daysBetween, type LocalDate } from '@crm/prorata';
+import { addDays, addMonths, compareDates, daysBetween, fromPaise, prorate, toPaise, type LocalDate } from '@crm/prorata';
 import { Decimal } from '@crm/money';
 
 /** Billing terms offered on recurring products and lines. */
@@ -78,75 +78,34 @@ export interface ProrataBreakdown {
   serviceStart: LocalDate;
   /** Days billed: serviceStart to periodEnd, both included. */
   days: number;
+  /** Days in a full billing period (365 or 366 a year; 28 to 31 a month). */
   periodDays: number;
-  /** Price per month: the unit price divided by the months in a billing period. */
-  monthlyRate: string;
-  /** Whole months billed at the monthly rate. */
-  months: number;
-  /** Part months: each billed as monthly rate × days / days in that calendar month. */
-  partMonths: { from: LocalDate; to: LocalDate; days: number; daysInMonth: number }[];
-  /** Share of a full billing period billed, 10 dp. 1 for a whole period. */
+  /** Price per unit for the days billed: round(unit price × days / periodDays), in rupees. */
+  perUnit: string;
+  /** days / periodDays, 10 dp. 1 for a whole period. */
   factor: string;
-  /** Pre-discount amount for the line, rounded half-up to paise. */
+  /** Pre-discount amount for the line: perUnit × quantity, in rupees. */
   amount: string;
 }
 
-const daysInMonth = (d: LocalDate) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
-
 /**
- * What a recurring line from serviceStart bills: the rest of its billing period. Billing months follow the term's
- * start day (26 Dec to 25 Jan is one month). Whole months bill the monthly rate (unit price / months per period);
- * a part month bills the monthly rate / days in the calendar month it starts in × the days used.
+ * What a recurring line from serviceStart bills: the rest of its billing period, by calendar days.
+ * perUnit = round(unit price × days left in the period / days in the period), in whole paise; then × quantity.
  * Add-ons therefore end with the original line and the next period bills the full new quantity.
  *
- * Annual ₹12,000 (₹1,000 a month) from 26 Mar, added on 16 Dec: 16–25 Dec is 10/31 of a month, then 3 whole
- * months to 25 Mar: ₹1,000 × (3 + 10/31) = ₹3,322.58 per licence.
+ * Annual ₹12,000 for 1 Apr 2026 to 31 Mar 2027, added on 18 Dec 2026: 104/365 days = ₹3,419.18 a licence.
  */
 export function billLine(s: Schedule, serviceStart: LocalDate, unitPrice: string, quantity: string): ProrataBreakdown | null {
   const period = periodContaining(s, serviceStart);
   if (!period) return null;
-  const m = frequencyMonths(s.billingFrequency);
-  const anchor = Number(s.termStart.slice(8, 10));
-  const monthly = new Decimal(unitPrice).dividedBy(m);
-  const stop = addDays(period.end, 1);
-
-  // Month boundaries of the period, on the term's day of month.
-  let j = period.index * m;
-  while (compareDates(addMonths(s.termStart, j, anchor), serviceStart) < 0) j += 1;
-  const partMonths: ProrataBreakdown['partMonths'] = [];
-  let fraction = new Decimal(0);
-  let months = 0;
-  const firstBoundary = addMonths(s.termStart, j, anchor);
-  const leadEnd = compareDates(firstBoundary, stop) < 0 ? firstBoundary : stop;
-  if (compareDates(serviceStart, leadEnd) < 0) {
-    const days = daysBetween(serviceStart, leadEnd);
-    const dim = daysInMonth(serviceStart);
-    partMonths.push({ from: serviceStart, to: addDays(leadEnd, -1), days, daysInMonth: dim });
-    fraction = fraction.plus(new Decimal(days).dividedBy(dim));
-  }
-  let cursor = leadEnd;
-  while (compareDates(cursor, stop) < 0) {
-    j += 1;
-    const next = addMonths(s.termStart, j, anchor);
-    if (compareDates(next, stop) <= 0) {
-      months += 1;
-      cursor = next;
-    } else {
-      // The term ends part-way through a month.
-      const days = daysBetween(cursor, stop);
-      const dim = daysInMonth(cursor);
-      partMonths.push({ from: cursor, to: period.end, days, daysInMonth: dim });
-      fraction = fraction.plus(new Decimal(days).dividedBy(dim));
-      cursor = stop;
-    }
-  }
-  const units = fraction.plus(months);
-  const amount = monthly.times(units).times(quantity).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
-  const fullEnd = addDays(addMonths(period.start, m, anchor), -1);
+  const r = prorate({
+    unitPricePaise: toPaise(new Decimal(unitPrice).toFixed(2)), seats: 1, cycle: frequencyMonths(s.billingFrequency) === 1 ? 'MONTHLY' : 'ANNUAL',
+    termStart: s.termStart, termEnd: s.termEnd, effectiveDate: serviceStart,
+  });
+  const perUnit = fromPaise(r.perUserPaise);
   return {
-    periodStart: period.start, periodEnd: period.end, serviceStart,
-    days: daysBetween(serviceStart, stop), periodDays: daysBetween(period.start, addDays(fullEnd, 1)),
-    monthlyRate: monthly.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2), months, partMonths,
-    factor: units.dividedBy(m).toDecimalPlaces(10).toString(), amount: amount.toFixed(2),
+    periodStart: r.periodStart, periodEnd: r.periodEnd, serviceStart, days: r.remainingDays, periodDays: r.cycleDays, perUnit,
+    factor: new Decimal(r.remainingDays).dividedBy(r.cycleDays).toDecimalPlaces(10).toString(),
+    amount: new Decimal(perUnit).times(quantity).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2),
   };
 }

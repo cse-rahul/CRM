@@ -43,8 +43,7 @@ interface OrderLicences { order: { id: string; number: string | null; status: st
 interface PreviewItem {
   lineId: string; description: string; product: string; currentQuantity: string; addQuantity: string; newQuantity: string; unitPrice: string;
   billingFrequency: string; termEnd: string; periodStart: string; periodEnd: string; serviceStart: string; days: number; periodDays: number;
-  factor: string; amount: string; monthlyRate: string; months: number;
-  partMonths: { from: string; to: string; days: number; daysInMonth: number }[];
+  factor: string; amount: string; perUnit: string;
 }
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -140,7 +139,7 @@ export function AddLicencesDialog({ open, onClose, orderId, positions }: {
 
   return (
     <Dialog open={open} onClose={onClose} className="max-w-3xl" title="Add licences"
-      description="Creates an add-on sales order at the same price and the same end date, so renewals stay on one cycle. Billed pro rata to the end of the current billing period: the monthly charge for whole months, and the monthly charge ÷ days in the month for part months."
+      description="Creates an add-on sales order at the same price and the same end date, so renewals stay on one cycle. Billed pro rata to the end of the current billing period: price × days left ÷ days in the period, rounded per licence."
       footer={(
         <>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -201,10 +200,7 @@ export function AddLicencesDialog({ open, onClose, orderId, positions }: {
                       <div>
                         <p className="font-medium text-slate-900">{i.product}: {qty(i.currentQuantity)} → {qty(i.newQuantity)}</p>
                         <p className="text-xs text-slate-600">
-                          {qty(i.addQuantity)} × {inr(i.monthlyRate)} a month × ({[
-                            ...(i.months ? [`${i.months} month${i.months === 1 ? '' : 's'}`] : []),
-                            ...i.partMonths.map((pm) => `${pm.days}/${pm.daysInMonth} days`),
-                          ].join(' + ')}), {formatCalendarDate(i.serviceStart)} to {formatCalendarDate(i.periodEnd)}
+                          {qty(i.addQuantity)} × {inr(i.perUnit)} ({inr(i.unitPrice)} × {i.days}/{i.periodDays} days), {formatCalendarDate(i.serviceStart)} to {formatCalendarDate(i.periodEnd)}
                         </p>
                         {i.periodEnd < i.termEnd && <p className="text-xs text-slate-500">Later periods bill the new total, until {formatCalendarDate(i.termEnd)}</p>}
                       </div>
