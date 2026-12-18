@@ -124,7 +124,7 @@ immutable (UPDATE/DELETE revoked).
 
 **When seats change**: on invoice issue (default) or on payment, per organisation:
 `GET|PATCH /admin/subscription-settings { seatApplyOn: INVOICE_ISSUED | PAYMENT_CONFIRMED }` (`settings.manage`).
-`POST /invoices/:id/confirm-payment` marks an issued invoice Paid and applies what was waiting. Applying locks the
+`POST /invoices/:id/confirm-payment` marks an issued invoice Paid and applies what was waiting. `POST /invoices/:id/mark-unpaid` takes a paid invoice back to Issued (licences stay). `POST /invoices/:id/cancel { reason? }` cancels a draft, issued or paid invoice: it keeps its number and amounts, licences it added are taken back with a REVERSAL ledger row, and changes still waiting are voided (`voidedAt`); a renewal that has taken effect cannot be cancelled. Invoicing the same order line again after a cancel counts it again. Applying locks the
 subscription row (`SELECT … FOR UPDATE`) and is idempotent: one ledger row per invoice line (unique), applied once, so a
 retried or concurrent issue never adds seats twice.
 

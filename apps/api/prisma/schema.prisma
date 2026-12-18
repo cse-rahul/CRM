@@ -1590,7 +1590,7 @@ model SubscriptionChange {
   tenantId       String       @db.Uuid
   subscriptionId String       @db.Uuid
   subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  /// NEW, ADD_SEATS or RENEWAL.
+  /// NEW, ADD_SEATS, RENEWAL, or REVERSAL (an applied change taken back when its invoice was cancelled).
   type           String
   seatsDelta     Int
   seatsAfter     Int?
@@ -1607,6 +1607,8 @@ model SubscriptionChange {
   /// The sales order line the change came from, so invoicing an order that was already counted adds nothing twice.
   orderLineId    String?      @db.Uuid
   appliedAt      DateTime?
+  /// A change that was waiting (for issue or payment) when its invoice was cancelled: never applied.
+  voidedAt       DateTime?
   createdBy      String?      @db.Uuid
   createdAt      DateTime     @default(now())
 

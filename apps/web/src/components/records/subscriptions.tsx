@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 // ───────────── Shapes ─────────────
 
 export interface SubscriptionChange {
-  id: string; type: 'NEW' | 'ADD_SEATS' | 'RENEWAL'; seatsDelta: number; seatsAfter: number | null; effectiveDate: string; endDateAfter: string | null;
+  id: string; type: 'NEW' | 'ADD_SEATS' | 'RENEWAL' | 'REVERSAL'; seatsDelta: number; seatsAfter: number | null; effectiveDate: string; endDateAfter: string | null;
   prorationDays: number | null; cycleDays: number | null; amount: string; dealId: string | null; invoiceId: string | null; appliedAt: string | null; createdAt: string;
 }
 export interface Subscription {
@@ -33,7 +33,7 @@ interface Created { deal: RecordRow; quote: RecordRow | null; replayed: boolean 
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL';
-const CHANGE_LABEL: Record<SubscriptionChange['type'], string> = { NEW: 'Sold', ADD_SEATS: 'Users added', RENEWAL: 'Renewed' };
+const CHANGE_LABEL: Record<SubscriptionChange['type'], string> = { NEW: 'Sold', ADD_SEATS: 'Users added', RENEWAL: 'Renewed', REVERSAL: 'Invoice cancelled' };
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, '');
 
 function useDebounced<T>(value: T, ms: number): T {

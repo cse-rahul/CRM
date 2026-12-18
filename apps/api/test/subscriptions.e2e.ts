@@ -12,6 +12,7 @@ let backupProduct: string;
 let wonStage: string;
 let parentDeal: { id: string };
 let sub: { id: string; seats: number };
+let renewalInvoiceId: string;
 let upsell: { deal: { id: string; kind: string; parentDeal: { id: string } }; quote: { id: string; lines: Record<string, unknown>[] } };
 
 
@@ -230,11 +231,57 @@ describe('cross-sell and renewal', () => {
     });
     expect(r.body.quote.taxableTotal).toBe('303600.00');
     const { invoice } = await invoiceQuote(r.body.quote.id);
+    renewalInvoiceId = invoice.id;
     await issue(invoice.id).expect(200);
     const s = (await subscriptions(parentDeal.id)).subscriptions[0];
     // From the new term every user is on the renewed price.
     expect(s).toMatchObject({ seats: 23, endDate: '2028-03-31', unitPrice: '13200.00' });
     expect(s.changes[0]).toMatchObject({ type: 'RENEWAL', seatsDelta: 0, seatsAfter: 23, endDateAfter: '2028-03-31' });
+  });
+
+  it('takes licences back when their invoice is cancelled, and counts the order line again on a new invoice', async () => {
+    const up = (await post(exec, `/deals/${parentDeal.id}/upsell`, { subscriptionId: sub.id, seats: 2, effectiveDate: '2027-05-01' }).expect(201)).body;
+    const { so, invoice } = await invoiceQuote(up.quote.id);
+    await issue(invoice.id).expect(200);
+    expect((await subscriptions(parentDeal.id)).subscriptions[0].seats).toBe(25);
+
+    const cancelled = await post(admin, `/invoices/${invoice.id}/cancel`, { reason: 'Customer withdrew' }).expect(200);
+    expect(cancelled.body).toMatchObject({ status: 'Cancelled' });
+    expect(cancelled.body.notes).toMatch(/Cancelled: Customer withdrew/);
+    let s = (await subscriptions(parentDeal.id)).subscriptions[0];
+    expect(s.seats).toBe(23);
+    expect(s.changes[0]).toMatchObject({ type: 'REVERSAL', seatsDelta: -2, seatsAfter: 23, invoiceId: invoice.id });
+    expect((await post(admin, `/invoices/${invoice.id}/cancel`, {}).expect(409)).body.code).toBe('ALREADY_CANCELLED');
+    const timeline = (await get(admin, `/invoices/${invoice.id}/timeline`).expect(200)).body.items;
+    expect(timeline[0]).toMatchObject({ action: 'INVOICE_CANCELLED', metadata: { from: 'Issued', reason: 'Customer withdrew' } });
+
+    // The same order invoiced again adds the users again.
+    const again = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
+    await issue(again.id).expect(200);
+    s = (await subscriptions(parentDeal.id)).subscriptions[0];
+    expect(s.seats).toBe(25);
+  });
+
+  it('voids licences still waiting for payment, and refuses to cancel a renewal that took effect', async () => {
+    await w.http().patch(api('/admin/subscription-settings')).set(bearer(admin)).send({ seatApplyOn: 'PAYMENT_CONFIRMED' }).expect(200);
+    const up = (await post(exec, `/deals/${parentDeal.id}/upsell`, { subscriptionId: sub.id, seats: 1, effectiveDate: '2027-05-02' }).expect(201)).body;
+    const { invoice } = await invoiceQuote(up.quote.id);
+    await issue(invoice.id).expect(200);
+    expect((await subscriptions(parentDeal.id)).subscriptions[0]).toMatchObject({ seats: 25, pendingSeats: 1 });
+    await post(admin, `/invoices/${invoice.id}/cancel`, {}).expect(200);
+    expect((await subscriptions(parentDeal.id)).subscriptions[0]).toMatchObject({ seats: 25, pendingSeats: 0 });
+    expect((await post(admin, `/invoices/${invoice.id}/confirm-payment`).expect(409)).body.code).toBe('NOT_ISSUED');
+    await w.http().patch(api('/admin/subscription-settings')).set(bearer(admin)).send({ seatApplyOn: 'INVOICE_ISSUED' }).expect(200);
+
+    expect((await post(admin, `/invoices/${renewalInvoiceId}/cancel`, {}).expect(409)).body.code).toBe('RENEWAL_APPLIED');
+  });
+
+  it('marks a paid invoice unpaid without touching its licences', async () => {
+    await post(admin, `/invoices/${renewalInvoiceId}/confirm-payment`).expect(200);
+    const r = await post(admin, `/invoices/${renewalInvoiceId}/mark-unpaid`).expect(200);
+    expect(r.body).toMatchObject({ status: 'Issued', amountPaid: '0.00' });
+    expect((await post(admin, `/invoices/${renewalInvoiceId}/mark-unpaid`).expect(409)).body.code).toBe('NOT_PAID');
+    expect((await subscriptions(parentDeal.id)).subscriptions[0].seats).toBe(25);
   });
 
   it('hides subscriptions of deals the caller cannot see', async () => {

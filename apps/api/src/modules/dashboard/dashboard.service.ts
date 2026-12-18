@@ -93,14 +93,14 @@ export class DashboardService {
 
       if (invW) {
         const issued = await tx.invoice.aggregate({
-          where: { ...invW, status: 'Issued', invoiceDate: { gte: from, lt: to } }, _count: { _all: true }, _sum: { grandTotal: true },
+          where: { ...invW, status: { in: ['Issued', 'Paid'] }, invoiceDate: { gte: from, lt: to } }, _count: { _all: true }, _sum: { grandTotal: true },
         });
         const months: { month: string; value: string; count: number }[] = [];
         for (let i = 5; i >= 0; i--) {
           const [y, m] = today.split('-').map(Number);
           const a = new Date(Date.UTC(y, m - 1 - i, 1));
           const b = new Date(Date.UTC(y, m - i, 1));
-          const agg = await tx.invoice.aggregate({ where: { ...invW, status: 'Issued', invoiceDate: { gte: a, lt: b } }, _count: { _all: true }, _sum: { grandTotal: true } });
+          const agg = await tx.invoice.aggregate({ where: { ...invW, status: { in: ['Issued', 'Paid'] }, invoiceDate: { gte: a, lt: b } }, _count: { _all: true }, _sum: { grandTotal: true } });
           months.push({ month: a.toISOString().slice(0, 7), value: money(agg._sum.grandTotal), count: agg._count._all });
         }
         r.invoices = {

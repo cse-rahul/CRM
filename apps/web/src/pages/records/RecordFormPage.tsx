@@ -38,9 +38,36 @@ function initialValues(meta: ModuleMeta, record: RecordRow | null, params: URLSe
     const raw = record ? record[f.name] : params.get(f.name) ?? f.defaultValue ?? null;
     v[f.name] = f.type === 'address' ? addressToForm(raw as Address | null) : raw ?? null;
   }
-  if (!record && meta.features.lines) {
+  return v;
+}
+
+/** Document dates that a copy starts on today. */
+const DOC_DATES = ['quoteDate', 'orderDate', 'invoiceDate'];
+
+/**
+ * A new record prefilled from another (Clone): every writable field and custom field, with the status back to its
+ * default, document dates today, and lines copied as new lines, without their links to orders or subscriptions.
+ */
+function cloneValues(meta: ModuleMeta, source: RecordRow): Values {
+  const v = initialValues(meta, source, new URLSearchParams());
+  const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  for (const f of meta.fields) {
+    if (f.name === 'status') v.status = f.defaultValue ?? null;
+    if (DOC_DATES.includes(f.name)) v[f.name] = today;
+  }
+  return v;
+}
+
+const cloneLine = (l: DocLine): DocLine => {
+  const { id: _id, parentLineId: _p, subscriptionId: _s, subscriptionAction: _a, snapshot: _sn, orderLineId: _o, ...rest } = l;
+  return { ...rest, serviceStart: null, serviceEnd: null, termEnd: null };
+};
+
+function newValues(meta: ModuleMeta, params: URLSearchParams): Values {
+  const v = initialValues(meta, null, params);
+  if (meta.features.lines) {
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-    for (const d of ['quoteDate', 'orderDate', 'invoiceDate']) if (d in v && !v[d]) v[d] = today;
+    for (const d of DOC_DATES) if (d in v && !v[d]) v[d] = today;
   }
   return v;
 }
@@ -92,31 +119,46 @@ export function RecordFormPage() {
     queryFn: ({ signal }) => api<RecordRow>(`/${modulePath}/${id}`, { signal }),
     enabled: !!id && !!summary.data,
   });
+  // /:module/new?clone=<id>: a new record prefilled from that one.
+  const [search] = useSearchParams();
+  const cloneId = !id ? search.get('clone') : null;
+  const source = useQuery({
+    queryKey: ['records', summary.data?.module, cloneId],
+    queryFn: ({ signal }) => api<RecordRow>(`/${modulePath}/${cloneId}`, { signal }),
+    enabled: !!cloneId && !!summary.data,
+  });
   if (summary.known && !summary.data) return <NotFoundPage />;
   if (record.error instanceof ApiError && record.error.status === 404) return <NotFoundPage />;
-  if (!meta.data || (id && !record.data)) {
-    const err = meta.error ?? record.error;
+  if (source.error instanceof ApiError && source.error.status === 404) return <NotFoundPage />;
+  if (!meta.data || (id && !record.data) || (cloneId && !source.data)) {
+    const err = meta.error ?? record.error ?? source.error;
     return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <PageSkeleton />;
   }
-  return <RecordForm key={`${meta.data.module}:${id ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} />;
+  return <RecordForm key={`${meta.data.module}:${id ?? cloneId ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} source={source.data ?? null} />;
 }
 
-function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | null }) {
+function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: RecordRow | null; source: RecordRow | null }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const isEdit = !!record;
-  const [values, setValues] = useState<Values>(() => initialValues(meta, record, params));
-  const [custom, setCustom] = useState<Values>(() => ({ ...(record?.customFields ?? {}) }));
-  const [lines, setLines] = useState<DocLine[] | null>(() => (meta.features.lines ? ((record?.lines as DocLine[] | undefined) ?? [emptyLine()]) : null));
+  const [values, setValues] = useState<Values>(() => (record ? initialValues(meta, record, params) : source ? cloneValues(meta, source) : newValues(meta, params)));
+  const [custom, setCustom] = useState<Values>(() => ({ ...((record ?? source)?.customFields ?? {}) }));
+  const [lines, setLines] = useState<DocLine[] | null>(() => {
+    if (!meta.features.lines) return null;
+    if (record) return (record.lines as DocLine[] | undefined) ?? [emptyLine()];
+    const copied = (source?.lines as DocLine[] | undefined)?.map(cloneLine);
+    return copied?.length ? copied : [emptyLine()];
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Display text for prefilled lookups (?accountId=…&accountId__text=…).
   const lookupRecord = useMemo(() => {
     if (record) return record;
+    if (source) return source;
     const r: Values = {};
     for (const f of meta.fields) if (f.lookup && params.get(`${f.name}__text`)) r[f.lookup.relation] = { id: params.get(f.name), name: params.get(`${f.name}__text`) };
     return r;
-  }, [record, meta.fields, params]);
+  }, [record, source, meta.fields, params]);
 
   const entities = useMyEntities(!!meta.features.lines);
   const accountId = values.accountId as string | null;
@@ -243,7 +285,7 @@ function RecordForm({ meta, record }: { meta: ModuleMeta; record: RecordRow | nu
       <Link to={isEdit ? `/${meta.path}/${record.id}` : `/${meta.path}`} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" aria-hidden /> {isEdit ? recordTitle(meta, record) : meta.plural}
       </Link>
-      <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : `New ${meta.label.toLowerCase()}`}</h1>
+      <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : source ? `New ${meta.label.toLowerCase()} (copy of ${recordTitle(meta, source)})` : `New ${meta.label.toLowerCase()}`}</h1>
 
       <form onSubmit={submit} noValidate className="space-y-5">
         {sections.map((section) => {

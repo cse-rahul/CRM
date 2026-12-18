@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Columns3, Filter, KanbanSquare, List, Plus, RotateC
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
+import { BulkDeleteButton } from '@/components/records/BulkDelete';
 import { FilterPanel } from '@/components/records/FilterPanel';
 import { KanbanBoard } from '@/components/records/KanbanBoard';
 import { Badge, Button, Checkbox, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select, Spinner } from '@/components/ui';
@@ -202,7 +203,15 @@ function ListView({ meta }: { meta: ModuleMeta }) {
           <Segmented label="View mode" value={mode} onChange={(v) => update({ mode: v === 'list' ? null : v })}
             items={[{ id: 'list', label: <><List className="size-3.5" /> List</>, title: 'List view' }, { id: 'kanban', label: <><KanbanSquare className="size-3.5" /> Board</>, title: 'Kanban view' }]} />
         )}
-        {selected.size > 0 && <span className="text-sm text-slate-600">{selected.size} selected</span>}
+        {selected.size > 0 && (
+          <>
+            <span className="text-sm text-slate-600">{selected.size} selected</span>
+            <BulkDeleteButton meta={meta} ids={[...selected]}
+              titleOf={(id) => { const r = rows.find((x) => x.id === id); return r ? recordTitle(meta, r) : id; }}
+              onDone={(gone) => setSelected((s) => { const n = new Set(s); for (const id of gone) n.delete(id); return n; })} />
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>Clear</Button>
+          </>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {mode === 'list' && <ColumnChooser meta={meta} chosen={columns.chosen} onChange={columns.save} onReset={columns.reset} />}
         </div>

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, Clock, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
@@ -9,7 +9,7 @@ import { RelatedList } from '@/components/records/RelatedList';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
 import { useToast } from '@/components/Toast';
 import {
-  Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs,
+  Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs, Textarea,
 } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
@@ -38,7 +38,7 @@ export function RecordDetailPage() {
   return <Detail key={record.data.id} meta={meta.data} row={record.data} />;
 }
 
-const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500', SEATS_APPLIED: 'bg-emerald-500', PAYMENT_CONFIRMED: 'bg-emerald-500' };
+const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500', SEATS_APPLIED: 'bg-emerald-500', PAYMENT_CONFIRMED: 'bg-emerald-500', INVOICE_CANCELLED: 'bg-red-500' };
 /** Business events written next to field changes (quote versions, upsells, seats reaching a subscription). */
 function eventVerb(action: string, meta: Record<string, unknown>): { text: string; link?: { to: string; label: string } } | null {
   const n = (k: string) => (typeof meta[k] === 'number' ? (meta[k] as number) : Array.isArray(meta[k]) ? (meta[k] as unknown[]).length : 0);
@@ -50,6 +50,8 @@ function eventVerb(action: string, meta: Record<string, unknown>): { text: strin
     case 'RENEWAL_CREATED': return { text: `Renewal deal created for ${n('seats')} users`, link: deal };
     case 'SEATS_APPLIED': return { text: `Licences applied to the subscription (${n('changes')} line${n('changes') === 1 ? '' : 's'})` };
     case 'SEATS_PENDING': return { text: 'Licences recorded; they reach the subscription when payment is confirmed' };
+    case 'INVOICE_CANCELLED': return { text: `Invoice cancelled${typeof meta.reason === 'string' && meta.reason ? `: ${meta.reason}` : ''}${n('reversed') ? '; licences taken back' : ''}` };
+    case 'PAYMENT_REVERSED': return { text: 'Marked unpaid' };
     case 'PAYMENT_CONFIRMED': return { text: `Payment confirmed${n('appliedChanges') ? '; pending licences applied' : ''}` };
     default: return null;
   }
@@ -255,6 +257,13 @@ function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
 /** Invoice fields that can still change after issue (the API and the invoice_lock trigger allow the same). */
 const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'ownerId']);
 
+/** Where an invoice can go from each status. Each move runs its own flow (issue numbers it, Paid applies waiting licences, Cancelled takes licences back). */
+const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {
+  Draft: [{ to: 'Issued', label: 'Issued (issue the invoice)' }, { to: 'Cancelled', label: 'Cancelled' }],
+  Issued: [{ to: 'Paid', label: 'Paid (payment received)' }, { to: 'Cancelled', label: 'Cancelled' }],
+  Paid: [{ to: 'Issued', label: 'Issued (mark unpaid)' }, { to: 'Cancelled', label: 'Cancelled' }],
+};
+
 type TabId = 'overview' | 'timeline' | 'lines' | 'related';
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
@@ -292,6 +301,18 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onSuccess: async (inv) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); setIssuing(false); toast(`Invoice ${String(inv.number)} issued`); },
   });
 
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const invoiceMove = useMutation({
+    mutationFn: (to: string) => api<RecordRow>(`/invoices/${row.id}/${to === 'Paid' ? 'confirm-payment' : 'mark-unpaid'}`, { method: 'POST' }),
+    onSuccess: async (inv, to) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); toast(to === 'Paid' ? 'Invoice marked paid' : 'Invoice marked unpaid'); },
+    onError: (err) => toast(err instanceof Error ? err.message : 'Could not change the status', 'error'),
+  });
+  const cancelInvoice = useMutation({
+    mutationFn: () => api<RecordRow>(`/invoices/${row.id}/cancel`, { method: 'POST', body: { reason: cancelReason.trim() || null } }),
+    onSuccess: async (inv) => { queryClient.setQueryData(['records', meta.module, row.id], inv); await refresh(); setCancelling(false); toast('Invoice cancelled'); },
+  });
+
   const custom = (row.customFields as Record<string, unknown> | null) ?? {};
   const rules = evaluateRules(meta, row, custom);
   const shown = meta.fields.filter((f) => isFieldVisible(f, row) && rules.isVisible(f.name));
@@ -300,6 +321,12 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;
+  const invoiceNext = meta.module === 'INVOICE' && meta.can.edit ? INVOICE_NEXT[statusValue] ?? [] : [];
+  const moveInvoice = (to: string) => {
+    if (to === 'Issued' && statusValue === 'Draft') { issue.reset(); setIssuing(true); return; }
+    if (to === 'Cancelled') { cancelInvoice.reset(); setCancelReason(''); setCancelling(true); return; }
+    invoiceMove.mutate(to);
+  };
   const patcher = useRecordPatch(meta, row);
   const [editingField, setEditingField] = useState<string | null>(null);
   const pickStatus = (value: string) => {
@@ -401,6 +428,23 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                         <MenuItem key={o} icon={o === statusValue ? <Check /> : <span className="size-4" />} onClick={() => { close(); pickStatus(o); }}>{o}</MenuItem>
                       ))}
                     </Menu>
+                  ) : invoiceNext.length ? (
+                    <Menu align="left" button={(t) => (
+                      <button type="button" onClick={t} disabled={invoiceMove.isPending} aria-label="Change status"
+                        className="inline-flex cursor-pointer items-center gap-0.5 rounded-full focus-visible:outline-2 focus-visible:outline-brand-500">
+                        <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge>
+                        {invoiceMove.isPending ? <Spinner className="size-3.5" /> : <ChevronDown className="size-3.5 text-slate-400" aria-hidden />}
+                      </button>
+                    )}>
+                      {(close) => (
+                        <>
+                          <MenuItem icon={<Check />} onClick={close}>{statusValue}</MenuItem>
+                          {invoiceNext.map((o) => (
+                            <MenuItem key={o.to} danger={o.to === 'Cancelled'} icon={<span className="size-4" />} onClick={() => { close(); moveInvoice(o.to); }}>{o.label}</MenuItem>
+                          ))}
+                        </>
+                      )}
+                    </Menu>
                   ) : statusValue && <Badge tone={statusTone(statusValue)} dot>{statusValue}</Badge>}
                   {meta.module === 'SALES_ORDER' && !!row.orderType && row.orderType !== 'New' && <Badge tone="violet">{String(row.orderType)}</Badge>}
                 </div>
@@ -434,9 +478,18 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               {meta.can.edit && !converted && (
                 <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>
               )}
-              {meta.can.delete && !issued && (
+              {(meta.can.create || (meta.can.delete && !issued)) && (
                 <Menu button={(t) => <Button variant="outline" size="icon" onClick={t} aria-label="More actions"><MoreHorizontal className="size-4" /></Button>}>
-                  {(close) => <MenuItem danger icon={<Trash2 />} onClick={() => { close(); remove.reset(); setConfirmDelete(true); }}>Delete</MenuItem>}
+                  {(close) => (
+                    <>
+                      {meta.can.create && (
+                        <MenuItem icon={<Copy />} onClick={() => { close(); navigate(`/${meta.path}/new?clone=${row.id}`); }}>Clone</MenuItem>
+                      )}
+                      {meta.can.delete && !issued && (
+                        <MenuItem danger icon={<Trash2 />} onClick={() => { close(); remove.reset(); setConfirmDelete(true); }}>Delete</MenuItem>
+                      )}
+                    </>
+                  )}
                 </Menu>
               )}
             </div>
@@ -497,6 +550,19 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           </p>
           <Field label="Invoice date">{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
           <ErrorAlert error={issue.error} />
+        </div>
+      </Dialog>
+
+      <Dialog open={cancelling} onClose={() => setCancelling(false)} title="Cancel invoice?"
+        footer={<><Button variant="outline" onClick={() => setCancelling(false)}>Keep it</Button><Button variant="destructive" loading={cancelInvoice.isPending} onClick={() => cancelInvoice.mutate()}>Cancel invoice</Button></>}>
+        <div className="space-y-4 px-5 py-4">
+          <p className="text-sm text-slate-600">
+            {statusValue === 'Draft'
+              ? 'The draft is kept, marked cancelled.'
+              : 'The invoice keeps its number and amounts, marked cancelled. Licences it added to a subscription are taken back; licences waiting for payment will not be added.'}
+          </p>
+          <Field label="Reason">{(p) => <Textarea {...p} rows={2} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} />}</Field>
+          <ErrorAlert error={cancelInvoice.error} />
         </div>
       </Dialog>
 

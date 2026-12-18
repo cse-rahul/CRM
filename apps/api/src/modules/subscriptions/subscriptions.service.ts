@@ -39,6 +39,7 @@ const CrossSellPreviewBody = z.object({
 }).strict();
 const CrossSellBody = CrossSellPreviewBody.extend({ requestKey: zRequestKey.optional() }).strict();
 const RenewBody = z.object({ entityId: zUuid.optional(), requestKey: zRequestKey.optional() }).strict();
+const CancelBody = z.object({ reason: z.string().trim().max(500).nullable().optional() }).strict();
 const SettingsBody = z.object({ seatApplyOn: z.enum(['INVOICE_ISSUED', 'PAYMENT_CONFIRMED']) }).strict();
 type UpsellBody = z.infer<typeof UpsellBody>;
 type CrossSellBody = z.infer<typeof CrossSellBody>;
@@ -93,7 +94,7 @@ export class SubscriptionsService implements OnModuleInit {
   }
 
   private present(s: Subscription & { product?: { id: string; name: string } | null }, changes: SubscriptionChange[]) {
-    const pending = changes.filter((c) => !c.appliedAt).reduce((n, c) => n + c.seatsDelta, 0);
+    const pending = changes.filter((c) => !c.appliedAt && !c.voidedAt).reduce((n, c) => n + c.seatsDelta, 0);
     return {
       id: s.id, name: s.name, product: s.product ?? null, accountId: s.accountId, dealId: s.dealId, billingCycle: s.billingCycle,
       unitPrice: s.unitPrice.toFixed(2), discountPercent: s.discountPercent.toFixed(2), taxRate: s.taxRate.toFixed(2),
@@ -366,7 +367,7 @@ export class SubscriptionsService implements OnModuleInit {
     const seats = Math.floor(Number(line.quantity));
     if (seats < 1) return null;
     // An order line already counted (licences sold before subscriptions existed, or invoiced before) adds nothing again.
-    if (line.orderLineId && (await tx.subscriptionChange.findFirst({ where: { orderLineId: line.orderLineId } }))) return null;
+    if (line.orderLineId && (await this.orderLineCounted(tx, line.orderLineId))) return null;
 
     const base = {
       tenantId: RequestContext.principal().tenantId, effectiveDate: line.serviceStart ?? invoice.invoiceDate, amount: line.taxable,
@@ -391,9 +392,17 @@ export class SubscriptionsService implements OnModuleInit {
     }
     if (line.billingTerm && line.serviceStart && line.termEnd) {
       // A new licence: a new subscription, which the change then fills.
-      if (line.orderLineId && (await tx.subscription.findUnique({ where: { salesOrderLineId: line.orderLineId } }))) return null;
+      const earlier = line.orderLineId ? await tx.subscription.findUnique({ where: { salesOrderLineId: line.orderLineId } }) : null;
+      if (earlier && earlier.status !== 'CANCELLED') return null;
       const product = line.productId ? await tx.product.findUnique({ where: { id: line.productId }, select: { name: true } }) : null;
-      const sub = await tx.subscription.create({
+      // Invoiced again after its first invoice was cancelled: the same subscription starts over.
+      const sub = earlier ? await tx.subscription.update({
+        where: { id: earlier.id },
+        data: {
+          status: 'ACTIVE', seats: 0, startDate: line.serviceStart, endDate: line.termEnd, dealId: dealId ?? earlier.dealId, version: { increment: 1 },
+          unitPrice: new Prisma.Decimal(snap?.listPrice ?? line.unitPrice.toFixed(2)), discountPercent: line.discountPercent, taxRate: line.taxRate,
+        },
+      }) : await tx.subscription.create({
         data: {
           tenantId: base.tenantId, accountId: invoice.accountId, productId: line.productId, dealId, salesOrderLineId: line.orderLineId,
           name: product?.name ?? line.description.slice(0, 200), billingCycle: cycleOf(line.billingTerm),
@@ -429,6 +438,85 @@ export class SubscriptionsService implements OnModuleInit {
     await tx.subscriptionChange.update({ where: { id: changeId }, data: { appliedAt: new Date(), seatsAfter: Math.max(0, seats) } });
   }
 
+  /** An order line counts once: a change from it still stands (not voided, its invoice not cancelled). Rows from before invoices (backfill) count. */
+  private async orderLineCounted(tx: Tx, orderLineId: string): Promise<boolean> {
+    const changes = await tx.subscriptionChange.findMany({
+      where: { orderLineId, voidedAt: null, type: { not: 'REVERSAL' } }, select: { id: true, invoiceId: true },
+    });
+    if (changes.some((c) => !c.invoiceId)) return true;
+    const ids = changes.map((c) => c.invoiceId!);
+    if (!ids.length) return false;
+    return (await tx.invoice.count({ where: { id: { in: ids }, status: { not: 'Cancelled' } } })) > 0;
+  }
+
+  /**
+   * Cancel an invoice (draft, issued or paid). Its amounts stay as issued; licences it added are taken back with a
+   * REVERSAL row each, and changes still waiting for issue or payment are voided. A renewal that has taken effect
+   * cannot be cancelled here: its end date and price have moved on.
+   */
+  async cancelInvoice(invoiceId: string, reason: string | null) {
+    await this.access.assertCan('INVOICE', 'edit');
+    return this.db.tx(async (tx) => {
+      const row = await this.records.findVisible(this.records.def('INVOICE'), invoiceId, 'edit');
+      if (row.status === 'Cancelled') throw AppError.conflict('ALREADY_CANCELLED', 'This invoice is already cancelled');
+      const changes = await tx.subscriptionChange.findMany({ where: { invoiceId, type: { not: 'REVERSAL' }, voidedAt: null } });
+      if (changes.some((c) => c.type === 'RENEWAL' && c.appliedAt)) {
+        throw AppError.conflict('RENEWAL_APPLIED', 'This invoice renewed a subscription. Renewals that have taken effect cannot be cancelled here');
+      }
+      const note = reason?.trim() ? `Cancelled: ${reason.trim()}` : null;
+      const { count } = await tx.invoice.updateMany({
+        where: { id: invoiceId, version: row.version as number, status: row.status as string },
+        data: {
+          status: 'Cancelled', version: { increment: 1 },
+          ...(note ? { notes: row.notes ? `${String(row.notes)}\n${note}` : note } : {}),
+        },
+      });
+      if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this invoice. Reload and try again');
+      const reversed: string[] = [];
+      const voided: string[] = [];
+      for (const c of changes) {
+        if (!c.appliedAt) {
+          await tx.subscriptionChange.update({ where: { id: c.id }, data: { voidedAt: new Date() } });
+          voided.push(c.id);
+          continue;
+        }
+        await tx.$queryRaw`SELECT id FROM "Subscription" WHERE id = ${c.subscriptionId}::uuid FOR UPDATE`;
+        const sub = await tx.subscription.findUniqueOrThrow({ where: { id: c.subscriptionId } });
+        const seats = Math.max(0, sub.seats - c.seatsDelta);
+        await tx.subscription.update({
+          where: { id: sub.id },
+          data: { seats, version: { increment: 1 }, ...(c.type === 'NEW' && seats === 0 ? { status: 'CANCELLED' } : {}) },
+        });
+        const r = await tx.subscriptionChange.create({
+          data: {
+            tenantId: c.tenantId, subscriptionId: c.subscriptionId, type: 'REVERSAL', seatsDelta: -c.seatsDelta, seatsAfter: seats,
+            effectiveDate: c.effectiveDate, amount: c.amount.negated(), dealId: c.dealId, invoiceId, orderLineId: c.orderLineId,
+            appliedAt: new Date(), createdBy: RequestContext.principal().userId,
+          },
+        });
+        reversed.push(r.id);
+      }
+      await recordEvent(tx, 'INVOICE', invoiceId, 'INVOICE_CANCELLED', { from: row.status, reason: reason?.trim() || null, reversed, voided });
+      return this.records.get('INVOICE', invoiceId);
+    });
+  }
+
+  /** A paid invoice back to issued (payment bounced or recorded by mistake). Licences already applied stay. */
+  async markUnpaid(invoiceId: string) {
+    await this.access.assertCan('INVOICE', 'edit');
+    return this.db.tx(async (tx) => {
+      const row = await this.records.findVisible(this.records.def('INVOICE'), invoiceId, 'edit');
+      if (row.status !== 'Paid') throw AppError.conflict('NOT_PAID', 'Only a paid invoice can be marked unpaid');
+      const { count } = await tx.invoice.updateMany({
+        where: { id: invoiceId, version: row.version as number, status: 'Paid' },
+        data: { status: 'Issued', amountPaid: new Prisma.Decimal(0), version: { increment: 1 } },
+      });
+      if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this invoice. Reload and try again');
+      await recordEvent(tx, 'INVOICE', invoiceId, 'PAYMENT_REVERSED', {});
+      return this.records.get('INVOICE', invoiceId);
+    });
+  }
+
   /** Mark an issued invoice paid, and apply any licences that were waiting for the payment. */
   async confirmPayment(invoiceId: string) {
     await this.access.assertCan('INVOICE', 'edit');
@@ -440,7 +528,7 @@ export class SubscriptionsService implements OnModuleInit {
         data: { status: 'Paid', amountPaid: row.grandTotal as Prisma.Decimal, version: { increment: 1 } },
       });
       if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this invoice. Reload and try again');
-      const pending = await tx.subscriptionChange.findMany({ where: { invoiceId, appliedAt: null }, select: { id: true } });
+      const pending = await tx.subscriptionChange.findMany({ where: { invoiceId, appliedAt: null, voidedAt: null }, select: { id: true } });
       for (const c of pending) await this.apply(tx, c.id);
       await recordEvent(tx, 'INVOICE', invoiceId, 'PAYMENT_CONFIRMED', { appliedChanges: pending.map((c) => c.id) });
       return this.records.get('INVOICE', invoiceId);
@@ -508,6 +596,16 @@ export class SubscriptionsController {
   @HttpCode(201)
   @RequirePermission('DEAL', 'create')
   renew(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(RenewBody)) body: z.infer<typeof RenewBody>) { return this.subs.renew(id, body); }
+
+  @Post('invoices/:id/cancel')
+  @HttpCode(200)
+  @RequirePermission('INVOICE', 'edit')
+  cancelInvoice(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CancelBody)) body: z.infer<typeof CancelBody>) { return this.subs.cancelInvoice(id, body.reason ?? null); }
+
+  @Post('invoices/:id/mark-unpaid')
+  @HttpCode(200)
+  @RequirePermission('INVOICE', 'edit')
+  markUnpaid(@Param('id', ParseUUIDPipe) id: string) { return this.subs.markUnpaid(id); }
 
   @Post('invoices/:id/confirm-payment')
   @HttpCode(200)
