@@ -173,6 +173,7 @@ const DEAL: ModuleDef = {
   related: [
     { module: 'QUOTE', field: 'dealId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'dealId', label: 'Sales orders' },
+    { module: 'INVOICE', field: 'dealId', label: 'Invoices' },
     { module: 'DEAL', field: 'parentDealId', label: 'Upsell, cross-sell and renewal deals' },
   ],
   features: { kanban: 'stageId' },
@@ -415,6 +416,7 @@ const INVOICE: ModuleDef = {
     { name: 'status', label: 'Status', type: 'picklist', options: INVOICE_STATUSES, readOnly: true, section: 'Details', list: true },
     ...docCategory('Details'),
     ...docParty('Details'),
+    { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
     { name: 'quoteId', label: 'Quote', type: 'lookup', lookup: { module: 'QUOTE', relation: 'quote' }, section: 'Details' },
     { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, section: 'Details' },
     { name: 'invoiceDate', label: 'Invoice date', type: 'date', required: true, section: 'Details', list: true },

@@ -615,12 +615,12 @@ model Account {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  contacts    Contact[]
-  deals       Deal[]
-  quotes      Quote[]
-  salesOrders SalesOrder[]
-  invoices    Invoice[]
-  assets      Asset[]
+  contacts      Contact[]
+  deals         Deal[]
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  assets        Asset[]
   subscriptions Subscription[]
 
   @@index([tenantId, ownerId])
@@ -810,6 +810,7 @@ model Deal {
 
   quotes        Quote[]
   salesOrders   SalesOrder[]
+  invoices      Invoice[]
   subscriptions Subscription[] @relation("SubscriptionOrigin")
 
   @@unique([tenantId, requestKey])
@@ -881,7 +882,8 @@ model Product {
   goodsReceiptLines  GoodsReceiptLine[]
   deliveryLines      DeliveryLine[]
 
-  subscriptions      Subscription[]
+  subscriptions Subscription[]
+
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
@@ -938,7 +940,7 @@ model Quote {
   updatedAt         DateTime      @updatedAt
 
   lines       QuoteLine[]
-  versions          QuoteVersion[]
+  versions    QuoteVersion[]
   salesOrders SalesOrder[]
   invoices    Invoice[]
 
@@ -950,35 +952,35 @@ model Quote {
 }
 
 model QuoteLine {
-  id              String    @id @default(uuid()) @db.Uuid
-  tenantId        String    @db.Uuid
-  quoteId         String    @db.Uuid
-  quote           Quote     @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  sortOrder       Int       @default(0)
-  productId       String?   @db.Uuid
-  product         Product?  @relation(fields: [productId], references: [id])
-  description     String
-  hsnSac          String?
-  isService       Boolean   @default(true)
-  quantity        Decimal   @db.Decimal(14, 3)
-  unit            String?
-  unitPrice       Decimal   @db.Decimal(14, 2)
-  discountPercent Decimal   @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal   @db.Decimal(5, 2)
-  taxable         Decimal   @db.Decimal(16, 2)
-  cgst            Decimal   @db.Decimal(16, 2)
-  sgst            Decimal   @db.Decimal(16, 2)
-  igst            Decimal   @db.Decimal(16, 2)
-  total           Decimal   @db.Decimal(16, 2)
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @db.Uuid
+  quoteId            String        @db.Uuid
+  quote              Quote         @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  sortOrder          Int           @default(0)
+  productId          String?       @db.Uuid
+  product            Product?      @relation(fields: [productId], references: [id])
+  description        String
+  hsnSac             String?
+  isService          Boolean       @default(true)
+  quantity           Decimal       @db.Decimal(14, 3)
+  unit               String?
+  unitPrice          Decimal       @db.Decimal(14, 2)
+  discountPercent    Decimal       @default(0) @db.Decimal(5, 2)
+  taxRate            Decimal       @db.Decimal(5, 2)
+  taxable            Decimal       @db.Decimal(16, 2)
+  cgst               Decimal       @db.Decimal(16, 2)
+  sgst               Decimal       @db.Decimal(16, 2)
+  igst               Decimal       @db.Decimal(16, 2)
+  total              Decimal       @db.Decimal(16, 2)
   /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
-  billingTerm     String?
+  billingTerm        String?
   /// Recurring lines: the service period the line covers.
-  serviceStart    DateTime? @db.Date
-  serviceEnd      DateTime? @db.Date
+  serviceStart       DateTime?     @db.Date
+  serviceEnd         DateTime?     @db.Date
   /// New licences: last day of the licence term.
-  termEnd         DateTime? @db.Date
+  termEnd            DateTime?     @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
-  prorata         Json?
+  prorata            Json?
   /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
   subscriptionId     String?       @db.Uuid
   subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
@@ -1061,50 +1063,50 @@ model SalesOrder {
 }
 
 model SalesOrderLine {
-  id              String           @id @default(uuid()) @db.Uuid
-  tenantId        String           @db.Uuid
-  salesOrderId    String           @db.Uuid
-  salesOrder      SalesOrder       @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
-  sortOrder       Int              @default(0)
-  productId       String?          @db.Uuid
-  product         Product?         @relation(fields: [productId], references: [id])
-  description     String
-  hsnSac          String?
-  isService       Boolean          @default(true)
-  quantity        Decimal          @db.Decimal(14, 3)
-  unit            String?
-  unitPrice       Decimal          @db.Decimal(14, 2)
-  discountPercent Decimal          @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal          @db.Decimal(5, 2)
-  taxable         Decimal          @db.Decimal(16, 2)
-  cgst            Decimal          @db.Decimal(16, 2)
-  sgst            Decimal          @db.Decimal(16, 2)
-  igst            Decimal          @db.Decimal(16, 2)
-  total           Decimal          @db.Decimal(16, 2)
+  id                 String           @id @default(uuid()) @db.Uuid
+  tenantId           String           @db.Uuid
+  salesOrderId       String           @db.Uuid
+  salesOrder         SalesOrder       @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  sortOrder          Int              @default(0)
+  productId          String?          @db.Uuid
+  product            Product?         @relation(fields: [productId], references: [id])
+  description        String
+  hsnSac             String?
+  isService          Boolean          @default(true)
+  quantity           Decimal          @db.Decimal(14, 3)
+  unit               String?
+  unitPrice          Decimal          @db.Decimal(14, 2)
+  discountPercent    Decimal          @default(0) @db.Decimal(5, 2)
+  taxRate            Decimal          @db.Decimal(5, 2)
+  taxable            Decimal          @db.Decimal(16, 2)
+  cgst               Decimal          @db.Decimal(16, 2)
+  sgst               Decimal          @db.Decimal(16, 2)
+  igst               Decimal          @db.Decimal(16, 2)
+  total              Decimal          @db.Decimal(16, 2)
   /// Add-on lines: the original order line whose licences they add to (same price, same end date).
-  parentLineId    String?          @db.Uuid
-  parentLine      SalesOrderLine?  @relation("AddOnLines", fields: [parentLineId], references: [id])
-  addOnLines      SalesOrderLine[] @relation("AddOnLines")
-  invoiceLines    InvoiceLine[]
+  parentLineId       String?          @db.Uuid
+  parentLine         SalesOrderLine?  @relation("AddOnLines", fields: [parentLineId], references: [id])
+  addOnLines         SalesOrderLine[] @relation("AddOnLines")
+  invoiceLines       InvoiceLine[]
   /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
-  billingTerm     String?
+  billingTerm        String?
   /// Recurring lines: the service period the line covers.
-  serviceStart    DateTime?        @db.Date
-  serviceEnd      DateTime?        @db.Date
+  serviceStart       DateTime?        @db.Date
+  serviceEnd         DateTime?        @db.Date
   /// New licences: last day of the licence term.
-  termEnd         DateTime?        @db.Date
+  termEnd            DateTime?        @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
-  prorata         Json?
+  prorata            Json?
   /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
-  subscriptionId     String?       @db.Uuid
-  subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
+  subscriptionId     String?          @db.Uuid
+  subscription       Subscription?    @relation(fields: [subscriptionId], references: [id])
   subscriptionAction String?
   /// Frozen pricing facts (list price, prorated price, days, end date, cycle), so later changes never alter this line.
   snapshot           Json?
-  originOf           Subscription? @relation("SubscriptionLine")
+  originOf           Subscription?    @relation("SubscriptionLine")
   /// Goods delivered against this line so far.
-  deliveredQty    Decimal          @default(0) @db.Decimal(14, 3)
-  deliveryLines   DeliveryLine[]
+  deliveredQty       Decimal          @default(0) @db.Decimal(14, 3)
+  deliveryLines      DeliveryLine[]
 
   @@index([salesOrderId])
   @@index([parentLineId])
@@ -1122,6 +1124,8 @@ model Invoice {
   account           Account       @relation(fields: [accountId], references: [id])
   contactId         String?       @db.Uuid
   contact           Contact?      @relation(fields: [contactId], references: [id])
+  dealId            String?       @db.Uuid
+  deal              Deal?         @relation(fields: [dealId], references: [id])
   quoteId           String?       @db.Uuid
   quote             Quote?        @relation(fields: [quoteId], references: [id])
   salesOrderId      String?       @db.Uuid
@@ -1165,63 +1169,64 @@ model Invoice {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  lines InvoiceLine[]
+  lines       InvoiceLine[]
   /// Warehouse the goods left from, when stock goes out on invoice.
-  warehouseId String?    @db.Uuid
-  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id])
+  warehouseId String?       @db.Uuid
+  warehouse   Warehouse?    @relation(fields: [warehouseId], references: [id])
   assets      Asset[]
 
   @@unique([entityId, number])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@index([dealId])
   @@index([accountId])
 }
 
 model InvoiceLine {
-  id              String          @id @default(uuid()) @db.Uuid
-  tenantId        String          @db.Uuid
-  invoiceId       String          @db.Uuid
-  invoice         Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  sortOrder       Int             @default(0)
-  productId       String?         @db.Uuid
-  product         Product?        @relation(fields: [productId], references: [id])
-  description     String
-  hsnSac          String?
-  isService       Boolean         @default(true)
-  quantity        Decimal         @db.Decimal(14, 3)
-  unit            String?
-  unitPrice       Decimal         @db.Decimal(14, 2)
-  discountPercent Decimal         @default(0) @db.Decimal(5, 2)
-  taxRate         Decimal         @db.Decimal(5, 2)
-  taxable         Decimal         @db.Decimal(16, 2)
-  cgst            Decimal         @db.Decimal(16, 2)
-  sgst            Decimal         @db.Decimal(16, 2)
-  igst            Decimal         @db.Decimal(16, 2)
-  total           Decimal         @db.Decimal(16, 2)
+  id                 String          @id @default(uuid()) @db.Uuid
+  tenantId           String          @db.Uuid
+  invoiceId          String          @db.Uuid
+  invoice            Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sortOrder          Int             @default(0)
+  productId          String?         @db.Uuid
+  product            Product?        @relation(fields: [productId], references: [id])
+  description        String
+  hsnSac             String?
+  isService          Boolean         @default(true)
+  quantity           Decimal         @db.Decimal(14, 3)
+  unit               String?
+  unitPrice          Decimal         @db.Decimal(14, 2)
+  discountPercent    Decimal         @default(0) @db.Decimal(5, 2)
+  taxRate            Decimal         @db.Decimal(5, 2)
+  taxable            Decimal         @db.Decimal(16, 2)
+  cgst               Decimal         @db.Decimal(16, 2)
+  sgst               Decimal         @db.Decimal(16, 2)
+  igst               Decimal         @db.Decimal(16, 2)
+  total              Decimal         @db.Decimal(16, 2)
   /// Add-on lines: the original sales order line they add licences to.
-  parentLineId    String?         @db.Uuid
-  parentLine      SalesOrderLine? @relation(fields: [parentLineId], references: [id])
+  parentLineId       String?         @db.Uuid
+  parentLine         SalesOrderLine? @relation(fields: [parentLineId], references: [id])
   /// Recurring lines: Monthly or Annual; decides the billing period and the price basis.
-  billingTerm     String?
+  billingTerm        String?
   /// Recurring lines: the service period the line covers.
-  serviceStart    DateTime?       @db.Date
-  serviceEnd      DateTime?       @db.Date
+  serviceStart       DateTime?       @db.Date
+  serviceEnd         DateTime?       @db.Date
   /// New licences: last day of the licence term.
-  termEnd         DateTime?       @db.Date
+  termEnd            DateTime?       @db.Date
   /// Pro-rata breakdown (period, days, factor) when the line bills part of a period.
-  prorata         Json?
+  prorata            Json?
   /// Licence changes: the subscription this line adds users to (ADD_SEATS) or renews (RENEWAL).
-  subscriptionId     String?       @db.Uuid
-  subscription       Subscription? @relation(fields: [subscriptionId], references: [id])
+  subscriptionId     String?         @db.Uuid
+  subscription       Subscription?   @relation(fields: [subscriptionId], references: [id])
   subscriptionAction String?
   /// Frozen pricing facts (list price, prorated price, days, end date, cycle), so later changes never alter this line.
   snapshot           Json?
   /// The sales order line this invoice line bills, when converted from an order.
-  orderLineId        String?       @db.Uuid
+  orderLineId        String?         @db.Uuid
   /// Stock taken out when the invoice was issued (organisation set to take stock out on invoice), and its serials.
-  shippedQty         Decimal       @default(0) @db.Decimal(14, 3)
-  serials            String[]      @default([])
+  shippedQty         Decimal         @default(0) @db.Decimal(14, 3)
+  serials            String[]        @default([])
 
   @@index([invoiceId])
   @@index([parentLineId])
@@ -1557,39 +1562,39 @@ model UserIdentity {
 /// Licences a customer holds: created when the invoice for a new licence line is issued, then changed only through
 /// SubscriptionChange rows (users added, renewals).
 model Subscription {
-  id               String         @id @default(uuid()) @db.Uuid
-  tenantId         String         @db.Uuid
-  accountId        String         @db.Uuid
-  account          Account        @relation(fields: [accountId], references: [id])
-  productId        String?        @db.Uuid
-  product          Product?       @relation(fields: [productId], references: [id])
+  id               String          @id @default(uuid()) @db.Uuid
+  tenantId         String          @db.Uuid
+  accountId        String          @db.Uuid
+  account          Account         @relation(fields: [accountId], references: [id])
+  productId        String?         @db.Uuid
+  product          Product?        @relation(fields: [productId], references: [id])
   /// The deal that sold it (deal kind NEW or CROSS_SELL).
-  dealId           String?        @db.Uuid
-  deal             Deal?          @relation("SubscriptionOrigin", fields: [dealId], references: [id])
+  dealId           String?         @db.Uuid
+  deal             Deal?           @relation("SubscriptionOrigin", fields: [dealId], references: [id])
   /// The sales order line it came from, when there was one.
-  salesOrderLineId String?        @unique @db.Uuid
+  salesOrderLineId String?         @unique @db.Uuid
   salesOrderLine   SalesOrderLine? @relation("SubscriptionLine", fields: [salesOrderLineId], references: [id])
   name             String
   /// MONTHLY, QUARTERLY, HALF_YEARLY or ANNUAL.
   billingCycle     String
   /// Price per user per billing cycle, before discount.
-  unitPrice        Decimal        @db.Decimal(14, 2)
-  discountPercent  Decimal        @default(0) @db.Decimal(5, 2)
-  taxRate          Decimal        @db.Decimal(5, 2)
+  unitPrice        Decimal         @db.Decimal(14, 2)
+  discountPercent  Decimal         @default(0) @db.Decimal(5, 2)
+  taxRate          Decimal         @db.Decimal(5, 2)
   hsnSac           String?
   seats            Int
-  startDate        DateTime       @db.Date
-  endDate          DateTime       @db.Date
+  startDate        DateTime        @db.Date
+  endDate          DateTime        @db.Date
   /// ACTIVE or CANCELLED; an ACTIVE subscription past its end date reads as EXPIRED.
-  status           String         @default("ACTIVE")
-  version          Int            @default(1)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  status           String          @default("ACTIVE")
+  version          Int             @default(1)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
-  changes    SubscriptionChange[]
-  deals      Deal[]               @relation("DealSubscription")
-  quoteLines QuoteLine[]
-  orderLines SalesOrderLine[]
+  changes      SubscriptionChange[]
+  deals        Deal[]               @relation("DealSubscription")
+  quoteLines   QuoteLine[]
+  orderLines   SalesOrderLine[]
   invoiceLines InvoiceLine[]
 
   @@index([tenantId, accountId])

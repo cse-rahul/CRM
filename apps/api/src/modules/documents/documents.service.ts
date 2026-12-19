@@ -39,7 +39,7 @@ const DOCS: Record<DocModule, { lines: string; parentKey: string; dateField: str
 };
 
 /** Fields an issued invoice may still change: nothing that affects tax, amounts or the parties. */
-const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'customFields', 'ownerId', 'territoryId']);
+const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'customFields', 'ownerId', 'territoryId', 'dealId']);
 
 const LINE_FIELDS: FieldDef[] = [
   ...['quantity', 'deliveredQty', 'receivedQty'].map((name): FieldDef => ({ name, label: name, type: 'quantity', section: '' })),
@@ -158,11 +158,15 @@ export class DocumentsService implements OnModuleInit {
         throw AppError.conflict('DELIVER_GOODS', 'Deliver the goods to mark this order delivered: the delivery takes them out of stock with their serial numbers');
       }
     }
-    // A quote picked on a sales order brings its deal (and contact) when those are empty.
-    if (m === 'SALES_ORDER' && typeof data.quoteId === 'string' && data.quoteId && (!merged('dealId') || !merged('contactId'))) {
-      const quote = await tx.quote.findUnique({ where: { id: data.quoteId }, select: { dealId: true, contactId: true } });
-      if (quote?.dealId && !merged('dealId') && !('dealId' in input)) data.dealId = quote.dealId;
-      if (quote?.contactId && !merged('contactId') && !('contactId' in input)) data.contactId = quote.contactId;
+    // A sales order or quote picked on an order or invoice brings its deal (and contact) when those are empty.
+    if ((m === 'SALES_ORDER' || m === 'INVOICE') && (!merged('dealId') || !merged('contactId'))) {
+      const from = typeof data.salesOrderId === 'string' && data.salesOrderId
+        ? await tx.salesOrder.findUnique({ where: { id: data.salesOrderId }, select: { dealId: true, contactId: true } })
+        : typeof data.quoteId === 'string' && data.quoteId
+          ? await tx.quote.findUnique({ where: { id: data.quoteId }, select: { dealId: true, contactId: true } })
+          : null;
+      if (from?.dealId && !merged('dealId') && !('dealId' in input)) data.dealId = from.dealId;
+      if (from?.contactId && !merged('contactId') && !('contactId' in input)) data.contactId = from.contactId;
     }
 
     // Parties: the customer (account) for sales documents, the vendor for purchase orders.
@@ -491,7 +495,7 @@ export class DocumentsService implements OnModuleInit {
     };
     if (to === 'SALES_ORDER') Object.assign(body, { orderDate: todayIst(), quoteId: id, ...pick(['dealId']) });
     if (to === 'INVOICE') {
-      Object.assign(body, { invoiceDate: todayIst() });
+      Object.assign(body, { invoiceDate: todayIst(), ...pick(['dealId']) });
       if (from === 'QUOTE') body.quoteId = id;
       else Object.assign(body, { salesOrderId: id, ...pick(['quoteId']) });
     }

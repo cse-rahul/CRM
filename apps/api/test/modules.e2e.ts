@@ -229,7 +229,13 @@ describe('quotes, sales orders and invoices', () => {
       owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, deal: { id: deal.id }, quote: { id: q.body.id },
     });
     const inv = (await post(admin, `/sales-orders/${so.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
-    expect(inv).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, salesOrder: { id: so.id }, quote: { id: q.body.id } });
+    expect(inv).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, deal: { id: deal.id }, salesOrder: { id: so.id }, quote: { id: q.body.id } });
+    // The deal lists its invoices; an invoice made by hand and linked to the order later gets the deal too.
+    const manualInv = (await post(admin, '/invoices', { subject: 'By hand', entityId, accountId: conv.body.accountId, invoiceDate: '2026-12-17' }).expect(201)).body;
+    expect((await patch(admin, `/invoices/${manualInv.id}`, { salesOrderId: so.id }).expect(200)).body.deal).toMatchObject({ id: deal.id });
+    const dealInvoices = (await get(admin, `/invoices?filter=${encodeURIComponent(JSON.stringify([{ field: 'dealId', op: 'eq', value: deal.id }]))}`).expect(200)).body.items;
+    expect(dealInvoices.map((i: { id: string }) => i.id).sort()).toEqual([inv.id, manualInv.id].sort());
+    expect((await get(admin, '/meta/modules/DEAL').expect(200)).body.related.map((r: { module: string }) => r.module)).toContain('INVOICE');
     const vendorId = (await post(admin, '/vendors', { name: 'Owner Supplies', billingStateCode: '27' }).expect(201)).body.id;
     expect((await post(admin, `/sales-orders/${so.id}/purchase-order`, { vendorId }).expect(201)).body.owner).toMatchObject({ id: exec.id });
     // An order made by hand and linked to the quote later gets the quote's deal and contact.

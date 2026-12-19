@@ -1,0 +1,62 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ToastProvider } from '@/components/Toast';
+import { setAccessToken } from '@/lib/api';
+import { AuthProvider, useAuth } from '@/lib/auth';
+import { RecordFormPage } from './RecordFormPage';
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const ME = {
+  id: 'u-admin', email: 'admin@example.test', name: 'Asha Admin', totpEnabled: true, role: { id: 'r', name: 'CEO', path: 'ceo' }, profile: { id: 'p', name: 'Administrator' },
+  systemPermissions: [], actorType: 'USER', modules: { LEAD: { view: true, create: true, edit: true, delete: true } }, fieldAccess: {},
+};
+const LEAD_META = {
+  module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads', titleFields: ['lastName'], sections: ['Lead'], defaultSort: '-createdAt',
+  fields: [
+    { name: 'lastName', label: 'Last name', type: 'text', required: true, section: 'Lead' },
+    { name: 'ownerId', label: 'Owner', type: 'lookup', lookup: { module: 'USER', relation: 'owner' }, section: 'Lead' },
+  ],
+  customFields: [], related: [], features: {}, can: { view: true, create: true, edit: true, delete: true },
+};
+
+/** The app renders forms only once the user is signed in. */
+function SignedIn() {
+  const { user } = useAuth();
+  return user ? <RecordFormPage /> : null;
+}
+
+describe('RecordFormPage owner', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); });
+
+  it('starts a new record owned by the signed-in user', async () => {
+    let sent: Record<string, unknown> | undefined;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input).replace(/\?.*$/, '');
+      if (path.endsWith('/auth/refresh')) return json(200, { accessToken: 't' });
+      if (path.endsWith('/auth/me')) return json(200, ME);
+      if (path.endsWith('/meta/modules')) return json(200, [{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path.endsWith('/meta/modules/LEAD')) return json(200, LEAD_META);
+      if (path.endsWith('/leads') && init?.method === 'POST') {
+        sent = JSON.parse(String(init.body));
+        return json(201, { id: 'l1', version: 1, ...sent });
+      }
+      return json(404, { statusCode: 404, code: 'NOT_FOUND', message: path });
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/leads/new']}>
+          <AuthProvider><ToastProvider>
+            <Routes><Route path="/:modulePath/new" element={<SignedIn />} /><Route path="*" element={<p>saved</p>} /></Routes>
+          </ToastProvider></AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Asha Admin')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Last name/), 'Shah');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toMatchObject({ lastName: 'Shah', ownerId: 'u-admin' }));
+  });
+});

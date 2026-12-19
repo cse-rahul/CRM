@@ -11,6 +11,7 @@ import { evaluateRules } from '@/lib/rules';
 import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { isFieldVisible, recordTitle } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
 import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
@@ -142,7 +143,14 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const isEdit = !!record;
-  const [values, setValues] = useState<Values>(() => (record ? initialValues(meta, record, params) : source ? cloneValues(meta, source) : newValues(meta, params)));
+  // A record being created (new or clone) belongs to whoever clicks Create: the owner starts as the signed-in user.
+  const { user } = useAuth();
+  const me = !record && user && meta.fields.some((f) => f.name === 'ownerId') ? { id: user.id, name: user.name } : null;
+  const [values, setValues] = useState<Values>(() => {
+    const v = record ? initialValues(meta, record, params) : source ? cloneValues(meta, source) : newValues(meta, params);
+    if (me && (source || !v.ownerId)) v.ownerId = me.id;
+    return v;
+  });
   const [custom, setCustom] = useState<Values>(() => ({ ...((record ?? source)?.customFields ?? {}) }));
   const [lines, setLines] = useState<DocLine[] | null>(() => {
     if (!meta.features.lines) return null;
@@ -154,11 +162,11 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   // Display text for prefilled lookups (?accountId=…&accountId__text=…).
   const lookupRecord = useMemo(() => {
     if (record) return record;
-    if (source) return source;
-    const r: Values = {};
+    if (source) return me ? { ...source, owner: me } : source;
+    const r: Values = me ? { owner: me } : {};
     for (const f of meta.fields) if (f.lookup && params.get(`${f.name}__text`)) r[f.lookup.relation] = { id: params.get(f.name), name: params.get(`${f.name}__text`) };
     return r;
-  }, [record, source, meta.fields, params]);
+  }, [record, source, meta.fields, params, user]);
 
   const entities = useMyEntities(!!meta.features.lines);
   const accountId = values.accountId as string | null;
