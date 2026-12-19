@@ -119,3 +119,66 @@ describe('module layouts', () => {
     await post(admin, '/accounts', { name: 'Fourth', phone: '+91 22 4000 1000' }).expect(201);
   });
 });
+
+describe('picklist values', () => {
+  interface Picklist { values: string[]; defaults: string[] | null; keep: string[]; editable: boolean; usage: { value: string; count: number }[]; sharedWith: string[] }
+  type PField = EditorField & { picklist?: Picklist };
+  const fieldOf = async (module: string, key: string): Promise<PField> => {
+    const e: Editor & { unused: PField[] } = (await get(admin, `/admin/layouts/${module}`).expect(200)).body;
+    return [...e.sections.flatMap((s) => s.fields), ...e.unused].find((f) => f.key === key) as PField;
+  };
+  const sectionsOf = async (module: string) => keysOf((await get(admin, `/admin/layouts/${module}`).expect(200)).body);
+  const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(path)).set(bearer(u)).send(body);
+
+  it('adds and removes standard values; records keep a removed value, new ones cannot pick it', async () => {
+    const source = await fieldOf('LEAD', 'leadSource');
+    expect(source.picklist).toMatchObject({ editable: true, sharedWith: ['Contacts', 'Deals'] });
+    expect((await fieldOf('LEAD', 'leadStatus')).picklist!.keep).toEqual(expect.arrayContaining(['New', 'Converted']));
+    expect((await fieldOf('QUOTE', 'status')).picklist).toMatchObject({ editable: false });
+
+    const lead = (await post(exec, '/leads', { lastName: 'Old source', leadSource: 'Trade Show' }).expect(201)).body;
+    const values = [...source.picklist!.values.filter((v) => v !== 'Trade Show'), 'Exhibition'];
+    const sections = await sectionsOf('LEAD');
+    await put(admin, '/admin/layouts/LEAD', { sections, picklists: { leadSource: values } }).expect(200);
+
+    // The record keeps its value, and an edit that leaves it alone is fine.
+    expect((await get(exec, `/leads/${lead.id}`).expect(200)).body.leadSource).toBe('Trade Show');
+    await patch(exec, `/leads/${lead.id}`, { company: 'Acme', leadSource: 'Trade Show' }).expect(200);
+    expect((await fieldOf('LEAD', 'leadSource')).picklist!.usage).toContainEqual({ value: 'Trade Show', count: 1 });
+
+    // New choices offer the new list, on every module sharing it.
+    expect((await post(exec, '/leads', { lastName: 'New', leadSource: 'Trade Show' }).expect(400)).body.details[0].path).toBe('leadSource');
+    await post(exec, '/leads', { lastName: 'New', leadSource: 'Exhibition' }).expect(201);
+    await post(exec, '/contacts', { lastName: 'Shared', leadSource: 'Exhibition' }).expect(201);
+    const meta = (await get(exec, '/meta/modules/CONTACT').expect(200)).body;
+    const options = meta.fields.find((f: { name: string }) => f.name === 'leadSource').options;
+    expect(options).toContain('Exhibition');
+    expect(options).not.toContain('Trade Show');
+
+    // Values the app relies on stay; the app's own lists cannot change; no repeats.
+    const status = (await fieldOf('LEAD', 'leadStatus')).picklist!.values;
+    expect((await put(admin, '/admin/layouts/LEAD', { sections, picklists: { leadStatus: status.filter((v) => v !== 'Converted') } }).expect(400)).body.message).toMatch(/used by the app/);
+    expect((await put(admin, '/admin/layouts/LEAD', { sections, picklists: { leadSource: ['Web', 'web'] } }).expect(400)).body.message).toMatch(/twice/);
+    expect((await put(admin, '/admin/layouts/QUOTE', { sections: await sectionsOf('QUOTE'), picklists: { status: ['Draft'] } }).expect(400)).body.message).toMatch(/set by the app/);
+
+    // Back to the app's list.
+    await put(admin, '/admin/layouts/LEAD', { sections, picklists: { leadSource: source.picklist!.defaults } }).expect(200);
+    expect((await fieldOf('LEAD', 'leadSource')).picklist!.values).toEqual(source.picklist!.defaults);
+  });
+
+  it('changes custom picklist values without touching records', async () => {
+    await post(admin, '/admin/custom-fields', { module: 'LEAD', apiName: 'tier', label: 'Tier', type: 'PICKLIST', options: { values: ['Gold', 'Silver'] } }).expect(201);
+    await post(admin, '/admin/custom-fields', { module: 'LEAD', apiName: 'tags', label: 'Tags', type: 'MULTI_PICKLIST', options: { values: ['A', 'B'] } }).expect(201);
+    const lead = (await post(exec, '/leads', { lastName: 'Tiered', customFields: { tier: 'Silver', tags: ['A', 'B'] } }).expect(201)).body;
+    expect((await fieldOf('LEAD', 'customFields.tier')).picklist!.usage).toEqual([{ value: 'Silver', count: 1 }]);
+
+    await put(admin, '/admin/layouts/LEAD', { sections: await sectionsOf('LEAD'), picklists: { 'customFields.tier': ['Gold', 'Platinum'], 'customFields.tags': ['A', 'C'] } }).expect(200);
+    expect((await fieldOf('LEAD', 'customFields.tier')).picklist!.values).toEqual(['Gold', 'Platinum']);
+
+    const kept = (await get(exec, `/leads/${lead.id}`).expect(200)).body;
+    expect(kept.customFields).toMatchObject({ tier: 'Silver', tags: ['A', 'B'] });
+    await patch(exec, `/leads/${lead.id}`, { customFields: { tier: 'Silver', tags: ['B', 'C'] } }).expect(200);
+    await post(exec, '/leads', { lastName: 'Late', customFields: { tier: 'Silver' } }).expect(400);
+    await post(exec, '/leads', { lastName: 'Late', customFields: { tier: 'Platinum', tags: ['C'] } }).expect(201);
+  });
+});

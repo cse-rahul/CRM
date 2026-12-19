@@ -158,7 +158,7 @@ export class RecordsService {
       };
       await def.hooks?.beforeWrite?.(ctx);
       await this.rules.enforce(module, ctx);
-      await this.layouts.enforce(tx, module, ctx.data);
+      await this.layouts.enforce(tx, module, ctx.data, undefined, null, opts.ownerFrom !== undefined);
       const created = await delegateOf(tx, def).create({ data: ctx.data, select: { id: true } });
       await def.hooks?.afterWrite?.({ ...ctx, id: created.id as string });
       const row = await delegateOf(tx, def).findUniqueOrThrow({ where: { id: created.id }, include: this.includes(def) });
@@ -184,7 +184,7 @@ export class RecordsService {
       const ctx: WriteContext = { tx, mode: 'update', input, existing: current, data };
       await def.hooks?.beforeWrite?.(ctx);
       await this.rules.enforce(module, ctx);
-      await this.layouts.enforce(tx, module, ctx.data, id);
+      await this.layouts.enforce(tx, module, ctx.data, id, current);
       const { count } = await delegateOf(tx, def).updateMany({
         where: { id, version: current.version },
         data: { ...ctx.data, version: { increment: 1 } },

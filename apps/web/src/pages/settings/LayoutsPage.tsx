@@ -27,6 +27,20 @@ export interface LayoutField {
   /** Custom fields: the definition's id and API name. */
   id?: string;
   apiName?: string;
+  /** Picklists: the values offered, and how many records hold each value. */
+  picklist?: Picklist;
+}
+export interface Picklist {
+  values: string[];
+  /** The app's own values (standard picklists), to restore. */
+  defaults: string[] | null;
+  /** Values the app relies on: they stay in the list. */
+  keep: string[];
+  /** False for picklists whose values the app sets (status, GST, billing). */
+  editable: boolean;
+  usage: { value: string; count: number }[];
+  /** Other modules sharing this list (lead source, salutation). */
+  sharedWith: string[];
 }
 export interface LayoutSection { name: string; fields: LayoutField[] }
 interface Editor { module: string; label: string; plural: string; sections: LayoutSection[]; unused?: LayoutField[] }
@@ -81,6 +95,7 @@ export function layoutBody(sections: DraftSection[], unused: LayoutField[] = [])
     unique: all.filter((f) => f.unique).map((f) => f.key),
     required: placed.filter((f) => f.required).map((f) => f.key),
     unused: unused.map((f) => f.key),
+    picklists: Object.fromEntries(all.filter((f) => f.picklist?.editable).map((f) => [f.key, f.picklist!.values])),
   };
 }
 
@@ -94,6 +109,7 @@ export function dropKey(body: ReturnType<typeof layoutBody>, key: string): Retur
     unique: body.unique.filter((k) => k !== key),
     required: body.required.filter((k) => k !== key),
     unused: body.unused.filter((k) => k !== key),
+    picklists: Object.fromEntries(Object.entries(body.picklists).filter(([k]) => k !== key)),
   };
 }
 
@@ -248,6 +264,9 @@ export function LayoutsPage() {
       key: `customFields.${def.apiName}`, label: def.label, defaultLabel: def.label, type: def.type, custom: true,
       required: def.required, unique: def.unique, canBeUnique: UNIQUE_CUSTOM.has(def.type),
       requiredLocked: false, canRequire: def.type !== 'FORMULA', removable: true, system: false, id: def.id, apiName: def.apiName,
+      ...(def.type === 'PICKLIST' || def.type === 'MULTI_PICKLIST'
+        ? { picklist: { values: def.options?.values ?? [], defaults: null, keep: [], editable: true, usage: [], sharedWith: [] } }
+        : {}),
     };
     setSections((d) => insertField(d, field, { section: clamp(to.section, d.length - 1), index: to.index }));
     toast(`${def.label} added: save the layout to keep it here`);
@@ -415,6 +434,7 @@ export function LayoutsPage() {
                               {f.label.trim() !== f.defaultLabel && <> · was {f.defaultLabel}</>}
                             </p>
                           </div>
+                          {f.picklist && <span className="text-xs text-slate-400" title="Picklist values">{f.picklist.values.length} values</span>}
                           {f.custom && <Badge tone="sky">Custom</Badge>}
                           {f.unique && <Badge tone="slate">Unique</Badge>}
                           {f.system && <span title="System field: it can be renamed and moved, not removed"><Lock className="size-3.5 text-slate-400" aria-label="System field" /></span>}
@@ -434,6 +454,7 @@ export function LayoutsPage() {
                                   <MenuItem icon={f.unique ? <Check /> : <span className="size-4" />} onClick={() => { patchField(f.key, { unique: !f.unique }); close(); }}>Do not allow duplicate values</MenuItem>
                                 )}
                                 <MenuItem icon={<Pencil />} onClick={() => { setEditing(f.key); close(); }}>Edit properties</MenuItem>
+                                {f.picklist && <MenuItem icon={<List />} onClick={() => { setEditing(f.key); close(); }}>{f.picklist.editable ? 'Edit picklist values' : 'View picklist values'}</MenuItem>}
                                 {fi > 0 && <MenuItem icon={<ArrowUp />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi - 1 })); close(); }}>Move up</MenuItem>}
                                 {fi < s.fields.length - 1 && <MenuItem icon={<ArrowDown />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi + 2 })); close(); }}>Move down</MenuItem>}
                                 {canRemove ? (
@@ -505,10 +526,13 @@ function FieldProperties({ field, section, sections, onClose, onApply }: {
   const [to, setTo] = useState(section);
   const [required, setRequired] = useState(field.required);
   const [unique, setUnique] = useState(field.unique);
+  const [values, setValues] = useState(field.picklist?.values ?? []);
+  const ready = !!label.trim() && (!field.picklist || values.length > 0);
+  const apply = () => { if (ready) onApply({ label, required, unique, ...(field.picklist ? { picklist: { ...field.picklist, values } } : {}) }, to); };
   return (
     <Dialog open onClose={onClose} title={`Edit properties: ${field.defaultLabel}`}
-      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={!label.trim()} onClick={() => onApply({ label, required, unique }, to)}>Done</Button></>}>
-      <form className="space-y-4 px-5 py-4" onSubmit={(e) => { e.preventDefault(); if (label.trim()) onApply({ label, required, unique }, to); }}>
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={!ready} onClick={apply}>Done</Button></>}>
+      <form className="space-y-4 px-5 py-4" onSubmit={(e) => { e.preventDefault(); apply(); }}>
         <Field label="Field name" hint={label.trim() !== field.defaultLabel ? `Default name: ${field.defaultLabel}` : undefined}>
           {(p) => <Input {...p} aria-label={`Name of ${field.defaultLabel}`} value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />}
         </Field>
@@ -523,8 +547,80 @@ function FieldProperties({ field, section, sections, onClose, onApply }: {
             disabled={field.requiredLocked || field.canRequire === false} onChange={(e) => setRequired(e.target.checked)} />
           {field.canBeUnique && <Checkbox label="Do not allow duplicate values" checked={unique} onChange={(e) => setUnique(e.target.checked)} />}
         </div>
+        {field.picklist && <PicklistEditor picklist={field.picklist} values={values} onChange={setValues} />}
         <button type="submit" hidden />
       </form>
     </Dialog>
+  );
+}
+
+/** A picklist's values: add, remove and order them. Removing a value never changes records: they keep it. */
+export function PicklistEditor({ picklist, values, onChange }: { picklist: Picklist; values: string[]; onChange: (v: string[]) => void }) {
+  const [draft, setDraft] = useState('');
+  const count = (v: string) => picklist.usage.find((u) => u.value === v)?.count ?? 0;
+  const inUseOff = picklist.usage.filter((u) => u.count > 0 && !values.includes(u.value));
+  const clash = values.some((v) => v.toLowerCase() === draft.trim().toLowerCase());
+  const add = (v: string) => { const t = v.trim(); if (t && t.length <= 100 && !values.some((x) => x.toLowerCase() === t.toLowerCase())) onChange([...values, t]); };
+  const move = (i: number, by: number) => { const next = [...values]; const [x] = next.splice(i, 1); next.splice(i + by, 0, x!); onChange(next); };
+
+  if (!picklist.editable) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-slate-700">Picklist values</p>
+        <ul className="flex flex-wrap gap-1.5">{values.map((v) => <li key={v}><Badge tone="slate">{v}</Badge></li>)}</ul>
+        <p className="flex items-center gap-1.5 text-xs text-slate-500"><Lock className="size-3.5" aria-hidden /> The app works with these values (status, GST, billing), so they cannot change.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium text-slate-700">Picklist values</p>
+        {picklist.defaults && values.join('\u0000') !== picklist.defaults.join('\u0000') && (
+          <Button variant="link" size="sm" onClick={() => onChange([...picklist.defaults!])}>Restore the app&apos;s values</Button>
+        )}
+      </div>
+      {picklist.sharedWith.length > 0 && <p className="text-xs text-slate-500">Shared with {picklist.sharedWith.join(' and ')}: changes apply there too.</p>}
+      <ul aria-label="Picklist values" className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+        {values.map((v, i) => {
+          const kept = picklist.keep.includes(v);
+          const n = count(v);
+          return (
+            <li key={v} className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
+              <span className="min-w-0 flex-1 truncate text-slate-800">{v}</span>
+              {n > 0 && <span className="text-xs text-slate-500">{n} record{n === 1 ? '' : 's'}</span>}
+              <button type="button" aria-label={`Move ${v} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 disabled:opacity-30"><ArrowUp className="size-3.5" /></button>
+              <button type="button" aria-label={`Move ${v} down`} disabled={i === values.length - 1} onClick={() => move(i, 1)} className="rounded p-0.5 text-slate-400 hover:bg-slate-100 disabled:opacity-30"><ArrowDown className="size-3.5" /></button>
+              {kept ? (
+                <span title="The app uses this value, so it stays" className="p-0.5"><Lock className="size-3.5 text-slate-400" aria-label={`${v} is used by the app`} /></span>
+              ) : (
+                <button type="button" aria-label={`Remove ${v}`} disabled={values.length === 1} onClick={() => onChange(values.filter((x) => x !== v))}
+                  className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-30"><Trash2 className="size-3.5" /></button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="flex gap-2">
+        <Input aria-label="New value" placeholder="New value" className="h-8" value={draft} maxLength={100} onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!clash) { add(draft); setDraft(''); } } }} />
+        <Button variant="outline" size="sm" disabled={!draft.trim() || clash} onClick={() => { add(draft); setDraft(''); }}>Add value</Button>
+      </div>
+      {clash && draft.trim() && <p className="text-xs text-amber-700">"{draft.trim()}" is already in the list.</p>}
+      {inUseOff.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <p className="mb-1 font-medium">Not in the list, but still on records</p>
+          <ul className="space-y-1">
+            {inUseOff.map((u) => (
+              <li key={u.value} className="flex items-center gap-2">
+                <span className="flex-1">{u.value}: kept on {u.count} record{u.count === 1 ? '' : 's'}</span>
+                <Button variant="link" size="sm" onClick={() => add(u.value)}>Add back</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-xs text-slate-500">Removing a value never changes records: the ones that have it keep it, but new choices won&apos;t offer it.</p>
+    </div>
   );
 }

@@ -69,16 +69,18 @@ export function CustomFieldInput({
         <Select {...control} disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))}>
           <option value="">—</option>
           {(field.options?.values ?? []).map((v) => <option key={v} value={v}>{v}</option>)}
+          {/* A value since removed from the list stays on the record. */}
+          {text && !(field.options?.values ?? []).includes(text) && <option value={text}>{text} (no longer in the list)</option>}
         </Select>
       );
     case 'MULTI_PICKLIST': {
       const selected = Array.isArray(value) ? (value as string[]) : [];
       return (
         <div role="group" aria-labelledby={control.id} className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
-          {(field.options?.values ?? []).map((v) => (
+          {[...(field.options?.values ?? []), ...selected.filter((v) => !(field.options?.values ?? []).includes(v))].map((v) => (
             <Checkbox
               key={v}
-              label={v}
+              label={(field.options?.values ?? []).includes(v) ? v : `${v} (no longer in the list)`}
               disabled={disabled}
               checked={selected.includes(v)}
               onChange={(e) => {

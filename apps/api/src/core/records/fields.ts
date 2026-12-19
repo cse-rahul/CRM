@@ -21,6 +21,12 @@ export interface FieldDef {
   required?: boolean;
   maxLength?: number;
   options?: readonly string[];
+  /**
+   * The organisation may add and remove this picklist's values (Settings → Modules and fields). `set` shares one
+   * list between modules (a lead's source carries to its contact and deal); `keep` are values the app itself
+   * writes or reads, which cannot be removed. Other picklists keep the app's values.
+   */
+  editableOptions?: { set?: string; keep?: readonly string[] };
   /** For lookups: target module and the Prisma relation that holds the target. */
   lookup?: { module: string; relation: string };
   /** Set by the system (numbers, totals, conversion links): shown, never accepted from clients. */
@@ -72,7 +78,8 @@ function base(f: FieldDef): ZodTypeAny {
     case 'date': return zDate;
     case 'datetime': return z.string().datetime({ offset: true });
     case 'boolean': return z.boolean();
-    case 'picklist': return z.enum(f.options as [string, ...string[]]);
+    // The organisation's own values are checked on save (LayoutsService.enforce).
+    case 'picklist': return f.editableOptions ? z.string().trim().min(1).max(100) : z.enum(f.options as [string, ...string[]]);
     case 'lookup': return zUuid;
     case 'state': return z.string().refine((c) => c in GST_STATES, 'Unknown GST state code');
     case 'gstin': return zGstin;

@@ -90,6 +90,8 @@ export function FieldInput({
         <Select {...control} disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))}>
           <option value="">—None—</option>
           {(field.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+          {/* A value since removed from the list stays on the record. */}
+          {text && !(field.options ?? []).includes(text) && <option value={text}>{text} (no longer in the list)</option>}
         </Select>
       );
     case 'state':

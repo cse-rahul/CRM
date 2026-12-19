@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@/components/Toast';
-import { dropKey, insertField, layoutBody, layoutProblems, LayoutsPage, moveField, moveSection, toDraft, type LayoutField } from './LayoutsPage';
+import { dropKey, insertField, layoutBody, PicklistEditor, type Picklist, layoutProblems, LayoutsPage, moveField, moveSection, toDraft, type LayoutField } from './LayoutsPage';
 
 const field = (key: string, label: string, over: Partial<LayoutField> = {}): LayoutField => ({
   key, label, defaultLabel: label, type: 'text', custom: false, required: false, unique: false, canBeUnique: true, canRequire: true, removable: true, ...over,
@@ -32,6 +33,7 @@ describe('layout helpers', () => {
       unique: [],
       required: ['lastName'],
       unused: [],
+      picklists: {},
     });
     const fax = field('fax', 'Fax');
     expect(layoutBody(d, [fax])).toMatchObject({ unused: ['fax'], labels: { fax: 'Fax' } });
@@ -121,5 +123,69 @@ describe('LayoutsPage', () => {
       required: ['lastName', 'phone'],
       unused: ['email'],
     }));
+  });
+});
+
+describe('picklist values', () => {
+  const PICK: Picklist = {
+    values: ['New', 'Web', 'Trade Show'], defaults: ['New', 'Web', 'Trade Show'], keep: ['New'], editable: true,
+    usage: [{ value: 'Trade Show', count: 3 }, { value: 'Fair', count: 2 }], sharedWith: ['Contacts', 'Deals'],
+  };
+  function Harness({ initial }: { initial: Picklist }) {
+    const [values, setValues] = useState(initial.values);
+    return <><PicklistEditor picklist={initial} values={values} onChange={setValues} /><output aria-label="values">{values.join('|')}</output></>;
+  }
+
+  it('adds, removes and restores values; app values stay; values still on records can come back', async () => {
+    render(<Harness initial={PICK} />);
+    expect(screen.getByText('Shared with Contacts and Deals: changes apply there too.')).toBeInTheDocument();
+    expect(screen.getByLabelText('New is used by the app')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove New' })).not.toBeInTheDocument();
+    expect(screen.getByText('3 records')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Trade Show' }));
+    expect(screen.getByLabelText('values')).toHaveTextContent('New|Web');
+    expect(screen.getByText('Trade Show: kept on 3 records')).toBeInTheDocument();
+    expect(screen.getByText('Fair: kept on 2 records')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('New value'), 'web');
+    expect(screen.getByRole('button', { name: 'Add value' })).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText('New value'));
+    await userEvent.type(screen.getByLabelText('New value'), 'Exhibition{Enter}');
+    expect(screen.getByLabelText('values')).toHaveTextContent('New|Web|Exhibition');
+
+    const fair = screen.getByText('Fair: kept on 2 records').closest('li')!;
+    await userEvent.click(within(fair).getByRole('button', { name: 'Add back' }));
+    expect(screen.getByLabelText('values')).toHaveTextContent('New|Web|Exhibition|Fair');
+
+    await userEvent.click(screen.getByRole('button', { name: "Restore the app's values" }));
+    expect(screen.getByLabelText('values')).toHaveTextContent('New|Web|Trade Show');
+  });
+
+  it('shows the values the app sets, without changing them', () => {
+    render(<Harness initial={{ ...PICK, editable: false }} />);
+    expect(screen.getByText(/cannot change/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('New value')).not.toBeInTheDocument();
+  });
+
+  it('sends changed values with the layout', async () => {
+    let sent: { picklists?: Record<string, string[]> } | undefined;
+    const sections = [{ name: 'Lead', fields: [field('lastName', 'Last name'), field('leadSource', 'Lead source', { type: 'picklist', canBeUnique: false, picklist: PICK })] }];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input).replace(/\?.*$/, '');
+      if (path.endsWith('/meta/modules')) return ok([{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path.endsWith('/admin/layouts/LEAD') && init?.method === 'PUT') sent = JSON.parse(String(init.body));
+      if (path.endsWith('/admin/layouts/LEAD')) return ok({ module: 'LEAD', label: 'Lead', plural: 'Leads', sections, unused: [] });
+      return new Response('{}', { status: 404 });
+    }));
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Options for Lead source' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Edit picklist values' }));
+    await userEvent.type(screen.getByLabelText('New value'), 'Exhibition{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Web', hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+    await waitFor(() => expect(sent?.picklists).toEqual({ leadSource: ['New', 'Trade Show', 'Exhibition'] }));
+    vi.unstubAllGlobals();
   });
 });

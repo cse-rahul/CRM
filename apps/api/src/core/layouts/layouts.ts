@@ -8,7 +8,7 @@ import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DatabaseService, type Tx } from '../database/database.service';
 import { AppError } from '../errors/app-error';
 import type { FieldDef, FieldType } from '../records/fields';
-import { moduleDef, type ModuleDef } from '../records/module-def';
+import { allModuleDefs, moduleDef, type ModuleDef } from '../records/module-def';
 import { ZodPipe } from '../validation/zod';
 
 /** Sections the app draws itself (record history, document totals): never rearranged. */
@@ -33,6 +33,8 @@ export interface EffectiveLayout {
   unique: Set<string>;
   /** Standard fields the organisation made mandatory. */
   required: Set<string>;
+  /** Values offered by each standard picklist the organisation may change (its own list, or the app's). */
+  options: Record<string, readonly string[]>;
 }
 
 interface Stored { sections: { name: string; fields: string[] }[]; labels: Record<string, string>; unique: string[]; required: string[]; unused: string[] }
@@ -73,6 +75,17 @@ export const removableStandard = (def: ModuleDef, f: FieldDef) => !systemField(d
 const canRequireStandard = (f: FieldDef) => !f.required && !f.readOnly && f.type !== 'boolean';
 const canBeUniqueStandard = (f: FieldDef) => UNIQUE_STANDARD_TYPES.includes(f.type) && !f.readOnly;
 
+/** Standard picklists whose values the organisation may change. */
+const editablePicklists = (def: ModuleDef) => def.fields.filter((f) => f.type === 'picklist' && !!f.editableOptions);
+/** Where a standard picklist's values are kept: a set shared between modules, or <MODULE>.<field>. */
+export const picklistKey = (def: ModuleDef, f: FieldDef) => f.editableOptions?.set ?? `${def.module}.${f.name}`;
+/** Values the app writes or reads (and the field's default): they stay in the list. */
+const keptValues = (f: FieldDef): string[] => [...new Set([...(f.editableOptions?.keep ?? []), ...(typeof f.defaultValue === 'string' ? [f.defaultValue] : [])])];
+/** Every module field that uses a picklist set. */
+const sharingSet = (key: string) => allModuleDefs().flatMap((d) => editablePicklists(d).filter((f) => picklistKey(d, f) === key).map((f) => ({ def: d, f })));
+const PICKLIST_CUSTOM = ['PICKLIST', 'MULTI_PICKLIST'];
+const customValues = (d: Pick<CustomFieldDefinition, 'options'>): string[] => ((d.options as { values?: string[] } | null)?.values ?? []);
+
 /**
  * Module layouts (Settings → Layouts): the organisation decides the order of sections, which fields sit in each
  * and in what order, which come off the layout, renames fields, and makes fields mandatory or unique. Forms,
@@ -97,14 +110,22 @@ export class LayoutsService {
 
   private async compute(module: ModuleName): Promise<EffectiveLayout> {
     const def = this.def(module);
-    const [row, defs] = await Promise.all([
-      this.db.tx((tx) => tx.moduleLayout.findUnique({ where: { tenantId_module: { tenantId: RequestContext.principal().tenantId, module } } })),
+    const picklists = editablePicklists(def);
+    const [[row, sets], defs] = await Promise.all([
+      this.db.tx((tx) => Promise.all([
+        tx.moduleLayout.findUnique({ where: { tenantId_module: { tenantId: RequestContext.principal().tenantId, module } } }),
+        picklists.length ? tx.picklistSet.findMany({ where: { key: { in: picklists.map((f) => picklistKey(def, f)) } } }) : Promise.resolve([]),
+      ])),
       this.customFields.definitions(module),
     ]);
-    return arrange(def, defs, row ? {
-      sections: row.sections as unknown as Stored['sections'], labels: row.labels as Record<string, string>,
-      unique: row.uniqueFields, required: row.requiredFields, unused: row.unusedFields,
-    } : null);
+    const options = Object.fromEntries(picklists.map((f) => [f.name, sets.find((x) => x.key === picklistKey(def, f))?.values ?? f.options ?? []]));
+    return {
+      ...arrange(def, defs, row ? {
+        sections: row.sections as unknown as Stored['sections'], labels: row.labels as Record<string, string>,
+        unique: row.uniqueFields, required: row.requiredFields, unused: row.unusedFields,
+      } : null),
+      options,
+    };
   }
 
   // ───────────── Admin ─────────────
@@ -115,11 +136,19 @@ export class LayoutsService {
     const layout = await this.effective(module, true);
     const defs = await this.customFields.definitions(module);
     const byKey = new Map<string, Record<string, unknown>>();
+    const usage = await this.usage(def, defs);
     for (const f of editableFields(def)) {
       byKey.set(f.name, {
         key: f.name, label: layout.labels[f.name] ?? f.label, defaultLabel: f.label, type: f.type, custom: false,
         required: !!f.required || layout.required.has(f.name), requiredLocked: !!f.required, canRequire: canRequireStandard(f),
         unique: layout.unique.has(f.name), canBeUnique: canBeUniqueStandard(f), removable: removableStandard(def, f), system: systemField(def, f),
+        ...(f.type === 'picklist' ? {
+          picklist: {
+            values: layout.options[f.name] ?? f.options ?? [], defaults: f.options ?? [], keep: f.editableOptions ? keptValues(f) : f.options ?? [],
+            editable: !!f.editableOptions, usage: usage.get(f.name) ?? [],
+            sharedWith: f.editableOptions ? sharingSet(picklistKey(def, f)).filter((x) => x.def.module !== module).map((x) => x.def.plural) : [],
+          },
+        } : {}),
       });
     }
     for (const d of defs) {
@@ -128,6 +157,9 @@ export class LayoutsService {
         required: d.required, requiredLocked: false, canRequire: d.type !== 'FORMULA',
         unique: d.unique, canBeUnique: UNIQUE_CUSTOM_TYPES.includes(d.type), removable: true, system: false,
         id: d.id, apiName: d.apiName,
+        ...(PICKLIST_CUSTOM.includes(d.type) ? {
+          picklist: { values: customValues(d), defaults: null, keep: [], editable: true, usage: usage.get(CF + d.apiName) ?? [], sharedWith: [] },
+        } : {}),
       });
     }
     const fields = (keys: string[]) => keys.map((k) => byKey.get(k)!).filter(Boolean);
@@ -186,6 +218,22 @@ export class LayoutsService {
       if (d && !UNIQUE_CUSTOM_TYPES.includes(d.type)) fail(`unique.${k}`, `${labelOf(k)} cannot be unique`);
     }
 
+    // Picklist values: no blanks or repeats, and the values the app relies on stay.
+    const picklists = new Map<string, string[]>();
+    for (const [k, raw] of Object.entries(body.picklists)) {
+      if (!known(k)) fail(`picklists.${k}`, `Unknown field ${k}`);
+      const f = std.get(k);
+      const d = custom.get(k);
+      if (f && (f.type !== 'picklist' || !f.editableOptions)) fail(`picklists.${k}`, `The values of ${labelOf(k)} are set by the app`);
+      if (d && !PICKLIST_CUSTOM.includes(d.type)) fail(`picklists.${k}`, `${labelOf(k)} is not a picklist`);
+      const values = raw.map((v) => v.trim());
+      const lower = values.map((v) => v.toLowerCase());
+      const twice = values.find((_, i) => lower.indexOf(lower[i]!) !== i);
+      if (twice) fail(`picklists.${k}`, `"${twice}" is in the list of ${labelOf(k)} twice`);
+      if (f) for (const v of keptValues(f)) if (!values.includes(v)) fail(`picklists.${k}`, `"${v}" is used by the app, so it stays in ${labelOf(k)}`);
+      picklists.set(k, values);
+    }
+
     const current = await this.effective(module, true);
     await this.db.tx(async (tx) => {
       // A field becomes unique only if no two records share a value already.
@@ -216,9 +264,25 @@ export class LayoutsService {
         if (label !== undefined && label !== d.label) change.label = label;
         if (wantUnique.has(k) !== d.unique) change.unique = wantUnique.has(k);
         if (d.type !== 'FORMULA' && wantRequired.has(k) !== d.required) change.required = wantRequired.has(k);
-        if (Object.keys(change).length) await tx.customFieldDefinition.update({ where: { id: d.id }, data: change });
+        const values = picklists.get(k);
+        const options = values && values.join('\u0000') !== customValues(d).join('\u0000') ? { ...(d.options as object), values } : undefined;
+        if (Object.keys(change).length || options) await tx.customFieldDefinition.update({ where: { id: d.id }, data: { ...change, ...(options ? { options } : {}) } });
+      }
+
+      // Standard picklists: the organisation's list, or none (the app's) when it matches the app's.
+      // Records are never changed: a removed value stays on the records that have it.
+      for (const [k, values] of picklists) {
+        const f = std.get(k);
+        if (!f) continue;
+        const key = picklistKey(def, f);
+        if (values.join('\u0000') === (f.options ?? []).join('\u0000')) await tx.picklistSet.deleteMany({ where: { key } });
+        else await tx.picklistSet.upsert({ where: { tenantId_key: { tenantId: p.tenantId, key } }, create: { tenantId: p.tenantId, key, values, updatedBy: p.userId }, update: { values, updatedBy: p.userId } });
       }
     });
+    for (const k of picklists.keys()) {
+      const f = std.get(k);
+      if (f) for (const x of sharingSet(picklistKey(def, f))) RequestContext.forget(`layout:${x.def.module}`);
+    }
     this.customFields.forget(module);
     return this.editor(module);
   }
@@ -244,18 +308,70 @@ export class LayoutsService {
     return rows.map((r) => r.v);
   }
 
+  /** How many live records hold each value of the module's editable picklists (a shared set counts every module using it). */
+  private async usage(def: ModuleDef, defs: CustomFieldDefinition[]): Promise<Map<string, { value: string; count: number }[]>> {
+    const out = new Map<string, { value: string; count: number }[]>();
+    await this.db.tx(async (tx) => {
+      for (const f of editablePicklists(def)) {
+        const counts = new Map<string, number>();
+        const targets = sharingSet(picklistKey(def, f));
+        for (const t of targets) {
+          const delegate = (tx as unknown as Record<string, { groupBy: (a: unknown) => Promise<Record<string, unknown>[]> }>)[t.def.delegate]!;
+          const rows = await delegate.groupBy({ by: [t.f.name], where: { deletedAt: null }, _count: { _all: true } });
+          for (const r of rows) {
+            if (r[t.f.name] === null || r[t.f.name] === undefined) continue;
+            const v = String(r[t.f.name]);
+            counts.set(v, (counts.get(v) ?? 0) + (r._count as { _all: number })._all);
+          }
+        }
+        out.set(f.name, [...counts].map(([value, count]) => ({ value, count })));
+      }
+      const table = tableOf(def);
+      if (!IDENT.test(table)) return;
+      for (const d of defs.filter((x) => PICKLIST_CUSTOM.includes(x.type))) {
+        const rows = d.type === 'PICKLIST'
+          ? await tx.$queryRaw<{ value: string; count: number }[]>`
+              SELECT "customFields"->>${d.apiName} AS value, count(*)::int AS count FROM ${Prisma.raw(`"${table}"`)}
+              WHERE "deletedAt" IS NULL AND jsonb_typeof("customFields"->${d.apiName}) = 'string' GROUP BY 1`
+          : await tx.$queryRaw<{ value: string; count: number }[]>`
+              SELECT x AS value, count(*)::int AS count FROM ${Prisma.raw(`"${table}"`)},
+                jsonb_array_elements_text(CASE WHEN jsonb_typeof("customFields"->${d.apiName}) = 'array' THEN "customFields"->${d.apiName} ELSE '[]'::jsonb END) AS x
+              WHERE "deletedAt" IS NULL GROUP BY 1`;
+        out.set(CF + d.apiName, rows);
+      }
+    });
+    return out;
+  }
+
   // ───────────── Enforcement ─────────────
 
   /**
    * On every save: standard fields the layout made mandatory need a value (a new record must fill them; an edit
    * may not clear them), and a unique standard field may not repeat another live record's value.
    */
-  async enforce(tx: Tx, module: ModuleName, data: Record<string, unknown>, recordId?: string): Promise<void> {
+  async enforce(
+    tx: Tx, module: ModuleName, data: Record<string, unknown>, recordId?: string,
+    /** The record before an update: a picklist value since removed from the list stays valid on it. */
+    existing?: Record<string, unknown> | null,
+    /** A record made from another one (conversion, renewal): it carries that record's values as they are. */
+    derived = false,
+  ): Promise<void> {
     const layout = await this.effective(module);
-    if (!layout.unique.size && !layout.required.size) return;
     const def = this.def(module);
     const labelOf = (name: string) => layout.labels[name] ?? def.fields.find((f) => f.name === name)?.label ?? name;
     const errors: { path: string; message: string }[] = [];
+    if (!derived) {
+      for (const f of editablePicklists(def)) {
+        const v = data[f.name];
+        if (isEmpty(v) || existing?.[f.name] === v) continue;
+        const allowed = layout.options[f.name] ?? f.options ?? [];
+        if (!allowed.includes(v as string) && !keptValues(f).includes(v as string)) {
+          errors.push({ path: f.name, message: `${labelOf(f.name)}: choose one of ${allowed.join(', ')}` });
+        }
+      }
+      if (errors.length) throw AppError.badRequest('VALIDATION_FAILED', errors.map((e) => e.message).join('; '), errors);
+    }
+    if (!layout.unique.size && !layout.required.size) return;
     for (const name of layout.required) {
       if ((recordId ? name in data : true) && isEmpty(data[name])) errors.push({ path: name, message: `${labelOf(name)} is required` });
     }
@@ -278,7 +394,7 @@ export class LayoutsService {
  * layout stay off (if they may); any other field not placed (new custom fields, fields added in an update) goes
  * to its default section; the default layout when nothing is stored.
  */
-export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiName' | 'required'>[], stored: Stored | null): EffectiveLayout {
+export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiName' | 'required'>[], stored: Stored | null): Omit<EffectiveLayout, 'options'> {
   const std = editableFields(def);
   const stdByName = new Map(std.map((f) => [f.name, f]));
   const keys = [...std.map((f) => f.name), ...defs.map((d) => CF + d.apiName)];
@@ -327,6 +443,8 @@ const LayoutBody = z.object({
   unique: z.array(FieldKey).max(50).default([]),
   required: z.array(FieldKey).max(100).default([]),
   unused: z.array(FieldKey).max(200).default([]),
+  /** Picklist values, for the picklists whose list changes (standard ones the organisation may edit, custom ones). */
+  picklists: z.record(FieldKey, z.array(z.string().trim().min(1, 'A value cannot be blank').max(100)).min(1, 'Keep at least one value').max(500)).default({}),
 }).strict();
 export type LayoutBody = z.infer<typeof LayoutBody>;
 

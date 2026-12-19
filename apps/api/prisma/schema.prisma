@@ -43,6 +43,7 @@ model Tenant {
   settings      OrgSettings?
   logo          TenantLogo?
   fieldRules    FieldRule[]
+  picklistSets  PicklistSet[]
   moduleLayouts ModuleLayout[]
 }
 
@@ -430,6 +431,21 @@ model CustomFieldDefinition {
 /// An organisation's layout of a module: section order, which fields sit in which section and in what order,
 /// renamed standard fields, and standard fields that must be unique. Custom fields keep their label and unique
 /// flag on their definition. Fields left out of the layout fall back to their default section.
+/// An organisation's values of a standard picklist (Settings → Modules and fields). The key is a shared set
+/// (leadSource, salutation: the same list on every module that has the field) or <MODULE>.<field>. Removing a
+/// value never changes records: they keep it, and it stays valid on them, but new choices offer only these values.
+model PicklistSet {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  key       String
+  values    String[]
+  updatedAt DateTime @updatedAt
+  updatedBy String?  @db.Uuid
+
+  @@unique([tenantId, key])
+}
+
 model ModuleLayout {
   id             String   @id @default(uuid()) @db.Uuid
   tenantId       String   @db.Uuid

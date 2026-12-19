@@ -90,7 +90,7 @@ export class CustomFieldsService {
       if (!def) { errors.push({ field: key, message: 'Unknown or archived custom field' }); continue; }
       if (def.type === 'FORMULA') { errors.push({ field: key, message: 'Formula fields are calculated and cannot be set' }); continue; }
       if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0)) { delete result[key]; continue; }
-      const v = await this.coerce(def, raw);
+      const v = await this.coerce(def, raw, existing?.[key]);
       if (typeof v === 'object' && v !== null && 'error' in v) errors.push({ field: key, message: String((v as { error: string }).error) });
       else result[key] = v;
     }
@@ -108,7 +108,8 @@ export class CustomFieldsService {
     return result;
   }
 
-  private async coerce(def: CustomFieldDefinition, raw: unknown): Promise<unknown> {
+  /** `previous`: the record's stored value; a picklist value since removed from the list stays valid on it. */
+  private async coerce(def: CustomFieldDefinition, raw: unknown, previous?: unknown): Promise<unknown> {
     const o = opts(def);
     const fail = (error: string) => ({ error });
     switch (def.type) {
@@ -146,9 +147,10 @@ export class CustomFieldsService {
       case 'BOOLEAN':
         return typeof raw === 'boolean' ? raw : fail('Must be true or false');
       case 'PICKLIST':
-        return typeof raw === 'string' && o.values!.includes(raw) ? raw : fail(`Choose one of: ${o.values!.join(', ')}`);
+        return typeof raw === 'string' && (o.values!.includes(raw) || raw === previous) ? raw : fail(`Choose one of: ${o.values!.join(', ')}`);
       case 'MULTI_PICKLIST': {
-        if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'string' || !o.values!.includes(x))) return fail(`Choose from: ${o.values!.join(', ')}`);
+        const kept = Array.isArray(previous) ? previous : [];
+        if (!Array.isArray(raw) || raw.some((x) => typeof x !== 'string' || !(o.values!.includes(x) || kept.includes(x)))) return fail(`Choose from: ${o.values!.join(', ')}`);
         return [...new Set(raw as string[])];
       }
       case 'EMAIL':
