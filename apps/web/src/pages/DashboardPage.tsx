@@ -75,7 +75,7 @@ function Onboarding({ d, force }: { d: Dashboard; force: boolean }) {
   return (
     <Card className="relative mb-6 overflow-hidden border-brand-200/60">
       <div className="absolute inset-y-0 right-0 hidden w-1/3 bg-gradient-to-l from-brand-50 to-transparent md:block" aria-hidden />
-      <div className="relative grid gap-6 p-5 md:grid-cols-[minmax(0,18rem)_1fr]">
+      <div className="relative grid grid-cols-1 gap-6 p-5 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div>
           <span className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white shadow-sm shadow-brand-600/30"><Rocket className="size-5" aria-hidden /></span>
           <h2 className="mt-3 font-semibold text-slate-900">Get set up</h2>
@@ -85,7 +85,7 @@ function Onboarding({ d, force }: { d: Dashboard; force: boolean }) {
             Hide for now
           </button>
         </div>
-        <ol className="grid gap-2 sm:grid-cols-2">
+        <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {steps.map((s) => (
             <li key={s.label}>
               <Link to={s.to} className={cn('flex h-full items-start gap-3 rounded-xl border px-3.5 py-3 transition-colors',
@@ -130,7 +130,7 @@ export function DashboardPage() {
   ].filter((x) => can(x.module, 'create'));
 
   return (
-    <div className="mx-auto max-w-[1400px] p-6">
+    <div className="mx-auto max-w-[1400px] p-4 sm:p-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-slate-500">{formatCalendarDate(d.today)}</p>
@@ -151,7 +151,7 @@ export function DashboardPage() {
       )}
       <Onboarding d={d} force={!!params.get('welcome')} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {d.deals && <StatCard label="Open pipeline" value={inrCompact(d.deals.openValue)} hint={`${d.deals.openCount} open deal${d.deals.openCount === 1 ? '' : 's'}`} icon={<Handshake />} to="/deals" />}
         {d.deals && <StatCard label="Won this month" value={inrCompact(d.deals.wonThisMonth.value)} hint={`${d.deals.wonThisMonth.count} deal${d.deals.wonThisMonth.count === 1 ? '' : 's'} closed`} icon={<Trophy />} tone="green" />}
         {d.invoices && <StatCard label="Invoiced this month" value={inrCompact(d.invoices.issuedThisMonth.value)} hint={`${d.invoices.issuedThisMonth.count} issued · ${d.invoices.drafts} draft${d.invoices.drafts === 1 ? '' : 's'}`} icon={<Receipt />} tone="sky" to="/invoices" />}
@@ -161,7 +161,7 @@ export function DashboardPage() {
         {d.inventory && <StatCard label="Stock value" value={inrCompact(d.inventory.stockValue)} hint={`${Number(d.inventory.unitsOnHand)} units · ${d.inventory.lowStock} low`} icon={<Boxes />} tone="green" to="/inventory" />}
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         {d.deals?.pipeline && (
           <div className="xl:col-span-2">
             <ChartCard title="Pipeline by stage" description={`${d.deals.pipeline.name} · deal value`} icon={<Handshake />} data={stageData} labelHeader="Stage" valueHeader="Value"
@@ -207,7 +207,7 @@ export function DashboardPage() {
         )}
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-3">
+      <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         {d.licences && (
           <Card className="xl:col-span-2">
             <CardHeader title="Renewals due" description="Customer licences on confirmed orders ending in the next 90 days" icon={<Repeat />} />

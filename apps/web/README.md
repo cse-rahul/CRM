@@ -55,6 +55,8 @@ same module pages.
 
 Ctrl+K (⌘K) opens global search from anywhere. Results are grouped by module (Leads, Contacts, Accounts, Deals, Invoices, …) in sidebar order, five per module with **Show more** to see one module; a module picker beside the box searches just that module.
 
+**Layout and layering.** Below 1024px the sidebar becomes a drawer opened from the header's menu button (closes on navigation, Escape or a tap outside); below 768px the settings pages become a row of pills. The header is its own layer (`relative z-30`) and `main` is `isolate`, so nothing a page positions or makes sticky can cover the header's menus. Popovers and dialogs keep a margin on small screens. Grids that gain columns at a breakpoint start from `grid-cols-1` and custom tracks use `minmax(0,1fr)`, so a wide table or chart inside cannot stretch the page. Hover-only controls use the `can-hover:` variant (a fine pointer that can hover); on touch screens they stay visible.
+
 The product name comes from `VITE_APP_NAME` (default “Nimit360”). Design tokens (brand colours, sidebar ink, canvas, chart colour, shadows) are in `src/index.css`; shared components in `src/components/ui`; charts in `src/components/charts.tsx`.
 
 ## Checks

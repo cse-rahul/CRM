@@ -146,7 +146,7 @@ function ProfilesTab({ catalog, profiles }: { catalog: Catalog; profiles: Access
   const [creating, setCreating] = useState(false);
   const profile = profiles.find((p) => p.id === selected) ?? profiles[0];
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[15rem_1fr]">
+    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <Card className="p-2">
         <ul aria-label="Profiles">
           {profiles.map((p) => (
@@ -193,7 +193,7 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
     <div className="space-y-5">
       <Card>
         <div className="flex flex-wrap items-start gap-3 px-5 py-4">
-          <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-64 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Profile name">{(p) => <Input {...p} value={draft.name} disabled={locked || save.isPending} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
             <Field label="Description">{(p) => <Input {...p} value={draft.description} disabled={locked || save.isPending} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />}</Field>
           </div>
@@ -287,7 +287,7 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
 
       <Card>
         <CardHeader title="Special permissions" />
-        <ul className="grid gap-3 px-5 pb-4 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 px-5 pb-4 sm:grid-cols-2">
           {catalog.systemPermissions.map((s) => (
             <li key={s.key}>
               <Checkbox label={<span><span className="font-medium text-slate-800">{s.label}</span><span className="block text-xs text-slate-500">{s.description}</span></span>}

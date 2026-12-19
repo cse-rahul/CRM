@@ -34,7 +34,7 @@ export function BarList({ data, emptyText = 'No data yet', onSelect }: { data: D
               onMouseEnter={() => setHover(d.key)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(d.key)} onBlur={() => setHover(null)}
               onClick={() => onSelect?.(d)}
               aria-label={`${d.label}: ${d.display}`}
-              className={cn('grid w-full grid-cols-[minmax(6rem,9rem)_1fr] items-center gap-3 rounded-md px-1 py-1.5 text-left', onSelect ? 'cursor-pointer' : 'cursor-default', hover === d.key && 'bg-slate-50')}
+              className={cn('grid w-full grid-cols-[minmax(6rem,9rem)_minmax(0,1fr)] items-center gap-3 rounded-md px-1 py-1.5 text-left', onSelect ? 'cursor-pointer' : 'cursor-default', hover === d.key && 'bg-slate-50')}
             >
               <span className="truncate text-xs text-slate-600">{d.label}</span>
               <span className="flex min-w-0 items-center gap-2">

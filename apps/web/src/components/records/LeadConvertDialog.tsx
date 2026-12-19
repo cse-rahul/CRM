@@ -52,7 +52,7 @@ export function LeadConvertDialog({ lead, open, onClose }: { lead: RecordRow; op
         <div className="space-y-3 rounded-md border border-slate-200 p-3">
           <Checkbox label="Create a deal" checked={createDeal} onChange={(e) => setCreateDeal(e.target.checked)} />
           {createDeal && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Deal name" required className="sm:col-span-2">{(p) => <Input {...p} value={dealName} onChange={(e) => setDealName(e.target.value)} />}</Field>
               <Field label="Amount (₹)">{(p) => <Input {...p} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />}</Field>
               <Field label="Closing date">{(p) => <Input {...p} type="date" value={closingDate} onChange={(e) => setClosingDate(e.target.value)} />}</Field>

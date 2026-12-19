@@ -39,7 +39,7 @@ function Checklist({ label, hint, choices, value, onChange, error }: {
     <fieldset>
       <legend className="text-sm font-medium text-slate-800">{label}</legend>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
-      <div className="mt-1.5 grid max-h-40 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
+      <div className="mt-1.5 grid grid-cols-1 max-h-40 gap-1 overflow-y-auto rounded-lg border border-slate-200 p-2 sm:grid-cols-2">
         {choices.map((c) => <Checkbox key={c.name} label={c.label} checked={value.includes(c.name)} onChange={(e) => toggle(c.name, e.target.checked)} />)}
       </div>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
@@ -91,7 +91,7 @@ function RuleDialog({ meta, rule, onClose }: { meta: ModuleMeta; rule: FieldRule
         <Field label="Rule name" required error={fe.name}>
           {(p) => <Input {...p} autoFocus maxLength={100} placeholder="e.g. Lost reason for lost leads" value={name} onChange={(e) => setName(e.target.value)} />}
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="When field" error={fe.conditionField}>
             {(p) => (
               <Select {...p} value={conditionField} onChange={(e) => {

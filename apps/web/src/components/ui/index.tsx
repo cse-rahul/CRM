@@ -181,7 +181,7 @@ export function PageSkeleton() {
   return (
     <div className="space-y-4 p-6" role="status" aria-label="Loading">
       <Skeleton className="h-8 w-64" />
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" />
       </div>
       <Skeleton className="h-64" />
@@ -279,7 +279,7 @@ export function Tabs<T extends string>({ value, onChange, items, className }: {
   value: T; onChange: (v: T) => void; items: { id: T; label: ReactNode; count?: number }[]; className?: string;
 }) {
   return (
-    <div role="tablist" className={cn('flex gap-1 overflow-x-auto border-b border-slate-200', className)}>
+    <div role="tablist" className={cn('scrollbar-none flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-200', className)}>
       {items.map((t) => (
         <button
           key={t.id} type="button" role="tab" aria-selected={t.id === value} onClick={() => onChange(t.id)}
@@ -366,7 +366,7 @@ export function Menu({ button, children, align = 'right', className }: {
     <div ref={ref} className="relative">
       {button(() => setOpen((o) => !o), open)}
       {open && (
-        <div role="menu" className={cn('absolute top-full z-40 mt-1.5 min-w-56 animate-slide-up rounded-xl border border-slate-200 bg-white p-1 shadow-pop', align === 'right' ? 'right-0' : 'left-0', className)}>
+        <div role="menu" className={cn('absolute top-full z-40 mt-1.5 min-w-56 max-w-[calc(100vw-1.5rem)] animate-slide-up rounded-xl border border-slate-200 bg-white p-1 shadow-pop', align === 'right' ? 'right-0' : 'left-0', className)}>
           {children(() => setOpen(false))}
         </div>
       )}
@@ -440,7 +440,7 @@ export function Dialog({
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
       aria-labelledby={labelledBy ?? (title ? titleId : undefined)}
-      className={cn('m-auto w-full max-w-lg rounded-2xl bg-white p-0 shadow-pop backdrop:bg-slate-950/50 backdrop:backdrop-blur-[2px] open:animate-slide-up', className)}
+      className={cn('m-auto w-[calc(100%-1.5rem)] max-w-lg rounded-2xl bg-white p-0 shadow-pop backdrop:bg-slate-950/50 backdrop:backdrop-blur-[2px] open:animate-slide-up', className)}
     >
       {open && (
         <div>
@@ -454,7 +454,7 @@ export function Dialog({
             </div>
           )}
           {children}
-          {footer && <div className="flex justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3">{footer}</div>}
+          {footer && <div className="flex flex-wrap justify-end gap-2 rounded-b-2xl border-t border-slate-100 bg-slate-50/60 px-5 py-3">{footer}</div>}
         </div>
       )}
     </dialog>

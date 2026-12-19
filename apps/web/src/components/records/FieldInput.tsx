@@ -29,7 +29,7 @@ function AddressInput({ value, onChange, disabled, errors, idBase }: {
   const set = (k: keyof AddressForm, v: string) => onChange({ ...value, [k]: v });
   const err = (k: string) => errors[k];
   return (
-    <fieldset disabled={disabled} className="grid gap-2 sm:grid-cols-2">
+    <fieldset disabled={disabled} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       <Input id={idBase} aria-label="Address line 1" placeholder="Address line 1" className="sm:col-span-2" aria-invalid={!!err('line1') || undefined} value={value.line1} onChange={(e) => set('line1', e.target.value)} />
       <Input aria-label="Address line 2" placeholder="Address line 2" className="sm:col-span-2" value={value.line2} onChange={(e) => set('line2', e.target.value)} />
       <Input aria-label="City" placeholder="City" aria-invalid={!!err('city') || undefined} value={value.city} onChange={(e) => set('city', e.target.value)} />

@@ -293,7 +293,7 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const errorsFor = (name: string) => Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith(`${name}.`)).map(([k, v]) => [k.slice(name.length + 1), v]));
 
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <div className="mx-auto max-w-5xl p-4 sm:p-6">
       <Link to={isEdit ? `/${meta.path}/${record.id}` : `/${meta.path}`} className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="size-4" aria-hidden /> {isEdit ? recordTitle(meta, record) : meta.plural}
       </Link>
@@ -310,7 +310,7 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
               {!!(items.length || customItems.length) && (
                 <Card>
                   <CardHeader title={section} />
-                  <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
                     {sectionColumns<ReactNode>([
                       ...items.map((f) => ({ at: f, item: (
                       <Field
@@ -378,7 +378,7 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
           <p role="alert" className="text-sm text-red-700">Please fix the highlighted fields.</p>
         ) : null}
 
-        <div className="sticky bottom-0 -mx-6 flex justify-end gap-2 border-t border-slate-200/80 bg-white/90 px-6 py-3 backdrop-blur">
+        <div className="sticky bottom-0 -mx-4 sm:-mx-6 flex justify-end gap-2 border-t border-slate-200/80 bg-white/90 px-4 sm:px-6 py-3 backdrop-blur">
           <Button variant="outline" onClick={() => navigate(-1)}>Cancel</Button>
           <Button type="submit" loading={save.isPending}>Save</Button>
         </div>

@@ -39,7 +39,7 @@ export function SubscriptionPage() {
         </Notice>
       )}
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader title="Plan" icon={<CalendarDays />} actions={<Badge tone={STATUS_TONE[s.status]} dot>{s.status}</Badge>} />
           <div className="px-5 pb-5">

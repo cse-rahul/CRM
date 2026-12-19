@@ -68,7 +68,7 @@ function UserDialog({ user, onClose }: { user?: AdminUser; onClose: () => void }
         <ErrorAlert error={error} />
         <Field label="Name" required error={fieldError('name')}>{(f) => <Input {...f} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}</Field>
         {!user && <Field label="Work email" required error={fieldError('email')}>{(f) => <Input {...f} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Role" hint="Whose records they see">
             {(f) => <Select {...f} value={r} onChange={(e) => setRoleId(e.target.value)}>{roles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
           </Field>

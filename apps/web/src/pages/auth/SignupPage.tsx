@@ -109,7 +109,7 @@ export function SignupPage() {
       ) : (
         <SocialButtons intent="signup" />
       )}
-      <form onSubmit={(e) => void submit(e)} className="grid gap-4 sm:grid-cols-2" noValidate>
+      <form onSubmit={(e) => void submit(e)} className="grid grid-cols-1 gap-4 sm:grid-cols-2" noValidate>
         <Field label="Company name" required error={errors.company} className="sm:col-span-2">
           {(p) => <Input {...p} autoFocus autoComplete="organization" className="h-10" placeholder="Acme Technologies Pvt Ltd" value={form.company} onChange={set('company')} />}
         </Field>

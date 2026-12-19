@@ -168,7 +168,7 @@ export function InventoryPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1400px] p-6">
+    <div className="mx-auto max-w-[1400px] p-4 sm:p-6">
       <PageHeader title="Stock" icon={<Boxes />} description="Stock on hand across warehouses, and every movement."
         actions={(
           <>
@@ -176,7 +176,7 @@ export function InventoryPage() {
             {can('PRODUCT', 'create') && <Link to="/products/new" className={buttonVariants()}><Plus className="size-4" /> New product</Link>}
           </>
         )} />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Stock value" value={s ? inrCompact(s.stockValue) : '…'} hint={s ? `${Number(s.unitsOnHand)} units in ${s.trackedProducts} products` : undefined} icon={<Wallet />} tone="green" />
         <StatCard label="Low or out of stock" value={s ? s.lowStock : '…'} hint={s ? `${s.outOfStock} out of stock` : undefined} icon={<AlertTriangle />} tone="amber" to="/inventory?low=1" />
         <StatCard label="Open purchase orders" value={s ? s.openPurchaseOrders : '…'} hint="Issued or partly received" icon={<ShoppingCart />} tone="sky" to="/purchase-orders" />

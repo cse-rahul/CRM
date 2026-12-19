@@ -26,7 +26,7 @@ function NewEntityDialog({ open, onClose }: { open: boolean; onClose: () => void
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate(); };
   return (
     <Dialog open={open} onClose={onClose} title="Add company GSTIN">
-      <form onSubmit={submit} className="grid gap-3 px-5 py-4 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-2">
         <Field label="Code" required hint="1–4 letters used in document numbers, e.g. MH">{(p) => <Input {...p} maxLength={4} value={f.code} onChange={(e) => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />}</Field>
         <Field label="GSTIN" required error={g && !g.valid ? 'Not a valid GSTIN' : undefined} hint={g?.valid ? `${stateName(g.stateCode)} · PAN ${g.pan}` : undefined}>
           {(p) => <Input {...p} maxLength={15} className="font-mono uppercase" value={f.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} />}

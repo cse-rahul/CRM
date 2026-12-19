@@ -1,10 +1,10 @@
 import { useMutation } from '@tanstack/react-query';
 import {
-  Boxes, Building2, ChevronDown, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Package,
+  Boxes, Building2, ChevronDown, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   Warehouse, X, type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
 import { useToast } from '@/components/Toast';
@@ -119,6 +119,72 @@ function VerifyBanner() {
   );
 }
 
+/** The sidebar's logo, organisation, navigation and footer: in the desktop rail and the mobile drawer. */
+function SidebarBody({ collapsed, onToggle }: { collapsed: boolean; onToggle?: () => void }) {
+  const { user, can, hasSystem } = useAuth();
+  const modules = useModules();
+  const byModule = new Map((modules.data ?? []).map((m) => [m.module, m]));
+  const showSettings = SETTINGS_PERMISSIONS.some((p) => hasSystem(p));
+  return (
+    <>
+      <div className={cn('flex h-14 items-center gap-2.5 px-4', collapsed && 'justify-center px-0')}>
+        <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label={`${APP_NAME} home`}>
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 shadow-lg shadow-brand-900/40">
+            <svg viewBox="0 0 24 24" className="size-4.5 text-white" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M4 17 9.5 11.5l3.5 3.5L20 8" /><path d="M15 8h5v5" />
+            </svg>
+          </span>
+          {!collapsed && <span className="truncate font-semibold tracking-tight text-white">{APP_NAME}</span>}
+        </Link>
+      </div>
+
+      {!collapsed && user?.tenant && (
+        <div className="mx-3 mb-2 flex items-center gap-2.5 rounded-lg bg-white/5 px-2.5 py-2 ring-1 ring-white/5">
+          <OrgMark name={user.tenant.name} logoUrl={user.tenant.logoUrl} />
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-medium text-slate-100">{user.tenant.name}</p>
+            <p className="truncate text-[11px] text-slate-500">{user.tenant.plan === 'TRIAL' ? 'Free trial' : user.tenant.plan.toLowerCase()}</p>
+          </div>
+        </div>
+      )}
+
+      <nav aria-label="Main" className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-3 py-2">
+        <div className="space-y-0.5">
+          <NavItem to="/" end icon={LayoutDashboard} label="Dashboard" collapsed={collapsed} />
+        </div>
+        {GROUPS.map((g) => {
+          const items = g.items.flatMap((it) => {
+            if ('module' in it) {
+              const m = byModule.get(it.module);
+              return m ? [{ key: m.module, to: `/${m.path}`, label: m.plural, icon: MODULE_ICONS[m.module] ?? FileText }] : [];
+            }
+            return !it.requires || can(it.requires, 'view') ? [{ key: it.page, to: it.to, label: it.label, icon: it.icon }] : [];
+          });
+          if (!items.length) return null;
+          return (
+            <div key={g.label}>
+              {collapsed ? <div className="mx-auto mb-2 h-px w-6 bg-white/10" /> : (
+                <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-slate-500 uppercase">{g.label}</p>
+              )}
+              <div className="space-y-0.5">
+                {items.map((i) => <NavItem key={i.key} to={i.to} icon={i.icon} label={i.label} collapsed={collapsed} />)}
+              </div>
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="space-y-0.5 border-t border-white/5 px-3 py-3">
+        {showSettings && <NavItem to="/settings" icon={Settings} label="Settings" collapsed={collapsed} />}
+        {onToggle && <button type="button" onClick={onToggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-[7px] text-[13px] font-medium text-slate-500 hover:bg-white/5 hover:text-slate-200', collapsed && 'justify-center px-0')}>
+          {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <><PanelLeftClose className="size-[18px]" /> Collapse</>}
+        </button>}
+      </div>
+    </>
+  );
+}
+
 export function AppShell() {
   const { user, logout, can, hasSystem } = useAuth();
   const modules = useModules();
@@ -126,8 +192,16 @@ export function AppShell() {
   const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('crm.sidebar') === 'collapsed');
+  const [drawer, setDrawer] = useState(false);
+  // The drawer closes on navigation and with Escape.
+  useEffect(() => setDrawer(false), [location.pathname]);
+  useEffect(() => {
+    if (!drawer) return;
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false); };
+    document.addEventListener('keydown', h);
+    return () => document.removeEventListener('keydown', h);
+  }, [drawer]);
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-  const byModule = new Map((modules.data ?? []).map((m) => [m.module, m]));
   const showSettings = SETTINGS_PERMISSIONS.some((p) => hasSystem(p));
 
   const toggle = () => {
@@ -145,75 +219,37 @@ export function AppShell() {
 
   return (
     <div className="flex h-full">
-      <aside className={cn('flex shrink-0 flex-col bg-ink-950 transition-[width] duration-200', collapsed ? 'w-[68px]' : 'w-64')}>
-        <div className={cn('flex h-14 items-center gap-2.5 px-4', collapsed && 'justify-center px-0')}>
-          <Link to="/" className="flex min-w-0 items-center gap-2.5" aria-label={`${APP_NAME} home`}>
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-brand-400 to-brand-700 shadow-lg shadow-brand-900/40">
-              <svg viewBox="0 0 24 24" className="size-4.5 text-white" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M4 17 9.5 11.5l3.5 3.5L20 8" /><path d="M15 8h5v5" />
-              </svg>
-            </span>
-            {!collapsed && <span className="truncate font-semibold tracking-tight text-white">{APP_NAME}</span>}
-          </Link>
-        </div>
-
-        {!collapsed && user?.tenant && (
-          <div className="mx-3 mb-2 flex items-center gap-2.5 rounded-lg bg-white/5 px-2.5 py-2 ring-1 ring-white/5">
-            <OrgMark name={user.tenant.name} logoUrl={user.tenant.logoUrl} />
-            <div className="min-w-0">
-              <p className="truncate text-[13px] font-medium text-slate-100">{user.tenant.name}</p>
-              <p className="truncate text-[11px] text-slate-500">{user.tenant.plan === 'TRIAL' ? 'Free trial' : user.tenant.plan.toLowerCase()}</p>
-            </div>
-          </div>
-        )}
-
-        <nav aria-label="Main" className="scrollbar-thin flex-1 space-y-5 overflow-y-auto px-3 py-2">
-          <div className="space-y-0.5">
-            <NavItem to="/" end icon={LayoutDashboard} label="Dashboard" collapsed={collapsed} />
-          </div>
-          {GROUPS.map((g) => {
-            const items = g.items.flatMap((it) => {
-              if ('module' in it) {
-                const m = byModule.get(it.module);
-                return m ? [{ key: m.module, to: `/${m.path}`, label: m.plural, icon: MODULE_ICONS[m.module] ?? FileText }] : [];
-              }
-              return !it.requires || can(it.requires, 'view') ? [{ key: it.page, to: it.to, label: it.label, icon: it.icon }] : [];
-            });
-            if (!items.length) return null;
-            return (
-              <div key={g.label}>
-                {collapsed ? <div className="mx-auto mb-2 h-px w-6 bg-white/10" /> : (
-                  <p className="mb-1.5 px-2.5 text-[10.5px] font-semibold tracking-[0.08em] text-slate-500 uppercase">{g.label}</p>
-                )}
-                <div className="space-y-0.5">
-                  {items.map((i) => <NavItem key={i.key} to={i.to} icon={i.icon} label={i.label} collapsed={collapsed} />)}
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-
-        <div className="space-y-0.5 border-t border-white/5 px-3 py-3">
-          {showSettings && <NavItem to="/settings" icon={Settings} label="Settings" collapsed={collapsed} />}
-          <button type="button" onClick={toggle} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={cn('flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-[7px] text-[13px] font-medium text-slate-500 hover:bg-white/5 hover:text-slate-200', collapsed && 'justify-center px-0')}>
-            {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <><PanelLeftClose className="size-[18px]" /> Collapse</>}
-          </button>
-        </div>
+      <aside className={cn('hidden shrink-0 flex-col bg-ink-950 transition-[width] duration-200 lg:flex', collapsed ? 'w-[68px]' : 'w-64')}>
+        <SidebarBody collapsed={collapsed} onToggle={toggle} />
       </aside>
 
+      {drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="absolute inset-0 animate-fade-in bg-ink-950/50" onClick={() => setDrawer(false)} aria-hidden />
+          <aside className="relative flex h-full w-72 max-w-[85vw] animate-fade-in flex-col bg-ink-950 shadow-2xl">
+            <button type="button" onClick={() => setDrawer(false)} aria-label="Close menu"
+              className="absolute top-3.5 right-3 z-10 cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"><X className="size-5" /></button>
+            <SidebarBody collapsed={false} />
+          </aside>
+        </div>
+      )}
+
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/80 px-5 backdrop-blur">
+        {/* Its own layer, above the page, so its menus are never covered by the page's sticky or positioned parts. */}
+        <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-slate-200/80 bg-white/80 px-3 backdrop-blur sm:gap-3 sm:px-5">
+          <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu"
+            className="cursor-pointer rounded-md p-2 text-slate-600 hover:bg-slate-100 lg:hidden"><MenuIcon className="size-5" /></button>
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex h-9 w-full max-w-md cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 transition-colors hover:border-slate-300 hover:bg-white"
+            aria-label="Search"
+            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 text-sm text-slate-400 transition-colors hover:border-slate-300 hover:bg-white sm:max-w-md"
           >
-            <Search className="size-4" aria-hidden />
-            <span className="flex-1 text-left">Search leads, accounts, invoices…</span>
-            <Kbd>{isMac ? '⌘' : 'Ctrl'} K</Kbd>
+            <Search className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-left">Search leads, accounts, invoices…</span>
+            <span className="hidden sm:inline-flex"><Kbd>{isMac ? '⌘' : 'Ctrl'} K</Kbd></span>
           </button>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <TrialBadge />
             {creatable.length > 0 && (
               <Menu
@@ -267,7 +303,8 @@ export function AppShell() {
           </div>
         </header>
         <VerifyBanner />
-        <main key={location.pathname.split('/')[1]} className="min-h-0 flex-1 animate-fade-in overflow-y-auto">
+        {/* isolate: whatever the page stacks stays below the header and its menus. */}
+        <main key={location.pathname.split('/')[1]} className="isolate min-h-0 flex-1 animate-fade-in overflow-y-auto">
           <Outlet />
         </main>
       </div>

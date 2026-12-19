@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
 
+/* Devices with a real pointer that can hover; touch screens show hover-only controls all the time. */
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine));
+
 @theme {
   --font-sans: "Inter Variable", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
 
@@ -51,6 +54,9 @@
 }
 
 @layer utilities {
+  /* Scrolls without showing a bar: tab rows and pill rows. */
+  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
   .scrollbar-thin { scrollbar-width: thin; scrollbar-color: rgb(148 163 184 / 0.5) transparent; }
   .bg-grid {
     background-image: linear-gradient(rgb(255 255 255 / 0.06) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.06) 1px, transparent 1px);

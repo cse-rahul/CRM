@@ -27,7 +27,7 @@ function WarehouseDialog({ value, onClose }: { value: Warehouse | null; onClose:
   const submit = (e: FormEvent) => { e.preventDefault(); save.mutate(); };
   return (
     <Dialog open onClose={onClose} title={value ? `Edit ${value.name}` : 'Add warehouse'}>
-      <form onSubmit={submit} className="grid gap-4 px-5 py-4 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-4 px-5 py-4 sm:grid-cols-2">
         <Field label="Name" required className="sm:col-span-2">{(p) => <Input {...p} autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />}</Field>
         <Field label="Code" hint="Short code, e.g. BLR-1">{(p) => <Input {...p} maxLength={20} value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} />}</Field>
         <Field label="State">

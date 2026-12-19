@@ -188,7 +188,7 @@ export function PreviewBreakdown({ p, kind }: { p: Preview; kind: 'upsell' | 'cr
       ) : (
         <p className="text-slate-600">{inr(p.perUserPrice)} per user per {cycleWord(p.billingCycle)}, {formatCalendarDate(p.effectiveDate)} to {formatCalendarDate(p.endDate)}</p>
       )}
-      <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 border-t border-brand-200/60 pt-3 tabular">
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 border-t border-brand-200/60 pt-3 tabular">
         <dt className="text-slate-600">{p.seats} × {inr(p.perUserPrice)}</dt><dd className="text-right text-slate-900">{inr(p.subtotal)}</dd>
         {Number(p.discount) > 0 && <><dt className="text-slate-600">Discount ({Number(p.discountPercent)}%)</dt><dd className="text-right text-slate-900">−{inr(p.discount)}</dd></>}
         {Number(p.igst) > 0
@@ -256,7 +256,7 @@ export function UpsellDialog({ dealId, subscriptions, onClose }: { dealId: strin
             {sub.name}: <strong className="text-slate-900">{sub.seats} users</strong>, {inr(sub.unitPrice)} per user per {cycleWord(sub.billingCycle)}, ends {formatCalendarDate(sub.endDate)}
           </p>
         )}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Users to add" required>
             {(p) => <Input {...p} inputMode="numeric" value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, ''))} />}
           </Field>
@@ -313,7 +313,7 @@ function CrossSellDialog({ dealId, subscriptions, onClose }: { dealId: string; s
           {(p) => <LookupInput target="PRODUCT" path="products" id={p.id} value={productId} text={productName} placeholder="Find product"
             onChange={(id, o) => { setProductId(id); setProductName(o?.text ?? ''); const book = o?.row as PriceBook | undefined; const def = o?.row?.billingFrequency; setBillingTerm(isTerm(def) ? def : termsFor(book)[0]!); setTerms(termsFor(book)); }} />}
         </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Users" required>
             {(p) => <Input {...p} inputMode="numeric" value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, ''))} />}
           </Field>

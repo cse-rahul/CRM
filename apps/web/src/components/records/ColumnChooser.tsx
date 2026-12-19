@@ -138,7 +138,7 @@ export function ColumnChooser({ meta, data }: { meta: ModuleMeta; data: ListColu
     <div ref={ref} className="relative">
       <Button variant="outline" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}><Columns3 className="size-4" /> Columns</Button>
       {open && (
-        <div role="dialog" aria-label="Manage columns" className="absolute right-0 z-30 mt-1 flex max-h-[70vh] w-80 flex-col rounded-lg border border-slate-200 bg-white shadow-lg">
+        <div role="dialog" aria-label="Manage columns" className="absolute right-0 z-30 mt-1 flex max-h-[70vh] w-80 max-w-[calc(100vw-2rem)] flex-col rounded-lg border border-slate-200 bg-white shadow-lg">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2">
             <div>
               <p className="text-sm font-medium text-slate-900">Manage columns</p>
@@ -161,7 +161,7 @@ export function ColumnChooser({ meta, data }: { meta: ModuleMeta; data: ListColu
                     <GripVertical className="size-3.5 shrink-0 text-slate-300" aria-hidden />
                     <span className="w-5 shrink-0 text-right text-[11px] text-slate-400 tabular-nums">{i + 1}</span>
                     <span className="min-w-0 flex-1 truncate">{label}</span>
-                    <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    <span className="flex transition-opacity can-hover:opacity-0 can-hover:group-hover:opacity-100 can-hover:group-focus-within:opacity-100">
                       <button type="button" aria-label={`Move ${label} up`} disabled={i === 0} onClick={() => setDraft((d) => moveItem(d, i, i - 1))}
                         className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 disabled:invisible"><ArrowUp className="size-3.5" /></button>
                       <button type="button" aria-label={`Move ${label} down`} disabled={i === draft.length - 1} onClick={() => setDraft((d) => moveItem(d, i, i + 1))}

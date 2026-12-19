@@ -141,7 +141,7 @@ export function InlineField({
           <span className="min-w-0 flex-1 break-words whitespace-pre-line">{children || <span className="text-slate-300">—</span>}</span>
           {editable && (
             <button type="button" onClick={start} aria-label={`Edit ${label}`} title={`Edit ${label}`}
-              className="-my-1 shrink-0 cursor-pointer rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-brand-700 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+              className="-my-1 shrink-0 cursor-pointer rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-brand-700 focus-visible:opacity-100 can-hover:opacity-0 can-hover:group-hover:opacity-100">
               <Pencil className="size-3.5" />
             </button>
           )}

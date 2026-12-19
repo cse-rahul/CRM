@@ -376,7 +376,7 @@ export function LayoutsPage() {
       )}
 
       {!draft ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-center"><Spinner label="Loading layout" /></div> : (
-        <div className="grid items-start gap-5 lg:grid-cols-[15rem_1fr]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
           {/* Sidebar: new fields, new section, unused items */}
           <aside className="space-y-4 lg:sticky lg:top-4" aria-label="Layout tools">
             <div className="rounded-xl border border-slate-200 bg-white">
@@ -444,7 +444,7 @@ export function LayoutsPage() {
                     title={fieldsOf(s).length ? 'Move its fields out first' : undefined}
                     onClick={() => setSections((d) => d.filter((_, i) => i !== si))}><Trash2 className="size-4" /></Button>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {s.columns.map((col, c) => {
                     const ci = c as 0 | 1;
                     const zone = `${s.id}:c${ci}`;

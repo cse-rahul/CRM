@@ -110,7 +110,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b border-slate-200/80 bg-white px-6 pt-4">
+      <div className="border-b border-slate-200/80 bg-white px-4 sm:px-6 pt-4">
         <div className="mb-3 flex flex-wrap items-center gap-3">
           {Icon && <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-brand-50 to-brand-100 text-brand-600 ring-1 ring-brand-200/60"><Icon className="size-[18px]" aria-hidden /></span>}
           <div className="min-w-0">
@@ -121,7 +121,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
             <Button className="ml-auto" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button>
           )}
         </div>
-        <nav aria-label="Views" className="-mb-px flex gap-1 overflow-x-auto">
+        <nav aria-label="Views" className="scrollbar-none -mb-px flex gap-1 overflow-x-auto overflow-y-hidden">
           {viewList.map((v) => (
             <button key={v.id} type="button" onClick={() => update({ view: v.id === 'all' ? null : v.id, page: null })}
               className={cn('-mb-px cursor-pointer border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors',
@@ -132,7 +132,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
         </nav>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 px-6 pt-4">
+      <div className="flex flex-wrap items-center gap-2 px-4 sm:px-6 pt-4">
         <Button variant={showFilters ? 'secondary' : 'outline'} size="sm" onClick={() => setShowFilters((s) => !s)} aria-pressed={showFilters}>
           <Filter className="size-4" /> Filter{filter.length ? ` (${filter.length})` : ''}
         </Button>
@@ -154,7 +154,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-4 px-6 pt-3 pb-6">
+      <div className="flex min-h-0 flex-1 gap-4 px-4 sm:px-6 pt-3 pb-6">
         {showFilters && (
           <FilterPanel meta={meta} value={filter} userId={user?.id}
             onApply={(c) => update({ filter: c.length ? JSON.stringify(c) : null, page: null })} />

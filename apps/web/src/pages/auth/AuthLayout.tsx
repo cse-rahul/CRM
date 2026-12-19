@@ -103,7 +103,7 @@ const HIGHLIGHTS = [
 /** Split screen: the form on the left, the product story on the right. */
 export function AuthLayout({ children, title, subtitle, wide }: { children: ReactNode; title: ReactNode; subtitle?: ReactNode; wide?: boolean }) {
   return (
-    <div className="grid min-h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+    <div className="grid grid-cols-1 min-h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <div className="flex flex-col bg-white px-6 py-8 sm:px-12">
         <Link to="/login" aria-label="Home"><Logo /></Link>
         <div className="flex flex-1 items-center justify-center py-10">

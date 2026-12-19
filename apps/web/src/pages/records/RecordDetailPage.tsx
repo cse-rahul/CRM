@@ -388,7 +388,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       {sections.filter((s) => !(meta.features.lines && s === 'Totals')).map((s) => (
         <Card key={s}>
           <CardHeader title={s} />
-          <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-8 px-5 pb-2 sm:grid-cols-2">
             {sectionColumns<ReactNode>([
             ...shown.filter((f) => f.section === s).map((f) => {
               const v = renderValue(f, row, link);
@@ -421,7 +421,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   return (
     <div>
       <div className="border-b border-slate-200/80 bg-white">
-        <div className="mx-auto max-w-[1400px] px-6 pt-4 pb-5">
+        <div className="mx-auto max-w-[1400px] px-4 sm:px-6 pt-4 pb-5">
           <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1 text-xs text-slate-500">
             <Link to={`/${meta.path}`} className="hover:text-slate-800">{meta.plural}</Link>
             <ChevronRight className="size-3" aria-hidden />
@@ -530,12 +530,12 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           )}
           {meta.module === 'DEAL' && <div className="mt-5"><StagePath meta={meta} row={row} /></div>}
         </div>
-        <div className="mx-auto max-w-[1400px] px-6">
+        <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
           <Tabs value={tab} onChange={setTab} items={tabs} className="border-b-0" />
         </div>
       </div>
 
-      <div className="mx-auto max-w-[1400px] p-6">
+      <div className="mx-auto max-w-[1400px] p-4 sm:p-6">
         <div className="min-w-0 space-y-5">
           {converted && (
             <Notice tone="green" icon={<Check />} title={`Converted ${timeAgo(String(row.convertedAt))}`}>
