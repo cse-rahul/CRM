@@ -141,6 +141,8 @@ model Role {
   parent   Role?   @relation("RoleTree", fields: [parentId], references: [id])
   children Role[]  @relation("RoleTree")
   path     String
+  /// Users in this role also see the records of others in the same role (when their profile's scope is subordinates).
+  shareWithPeers Boolean @default(false)
   users    User[]
 
   @@unique([tenantId, path])

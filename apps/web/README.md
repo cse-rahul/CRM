@@ -47,7 +47,7 @@ lists and actions the API declares, with the caller's field permissions applied.
 | `/settings/warehouses` | Warehouses and the default one |
 | `/settings/entities` | Company GSTINs and which users may issue documents from each |
 | `/settings/users` | Invite users (each takes a licence), change role and profile, resend invitations, deactivate a leaver and hand their records to a colleague (frees the licence), reactivate |
-| `/settings/profiles` | Roles, profiles and their permissions |
+| `/settings/profiles` | Profiles and roles (profiles.manage). Profiles: new profile (copy of another), name and description, module rights (view, create, edit, delete, import, export) with whose records it sees and edits (own, own + subordinates, team, territory, all), special permissions, field access per module (hidden, read only, read and write; mandatory fields stay editable); custom profiles can be deleted after moving their users; Administrator is locked. Roles and hierarchy (`?tab=roles`): the tree with its users, add a role below another, edit (name, reports to, share data with peers), delete (users move to another role, sub-roles move up) |
 
 The list's filter, sort, view, page and mode are kept in the URL, so a filtered list can be bookmarked or shared.
 Settings appear only to users with `settings.manage`, `users.manage` or `profiles.manage`; everyone else sees the

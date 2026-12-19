@@ -11,6 +11,8 @@ export interface Principal {
   sessionId?: string;
   profileId: string;
   rolePath: string;
+  /** The role shares data with peers: users in the same role see each other's records (subordinates scope). */
+  shareWithPeers?: boolean;
   systemPermissions: string[];
 }
 

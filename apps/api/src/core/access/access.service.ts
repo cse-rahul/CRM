@@ -88,7 +88,8 @@ export class AccessService {
     const spec = { all: false as const, ownerIds: [] as string[], ownerRolesBelow: [] as string[], ownerRoleSubtrees: [] as string[], territoryIds: [] as string[], recordIds: [] as string[] };
     if (scope === 'NONE') return spec;
     spec.ownerIds.push(p.userId);
-    if (scope === 'SUBORDINATES') spec.ownerRolesBelow.push(p.rolePath);
+    // Subordinates: records owned by users in roles below this one; with peers, in this role too.
+    if (scope === 'SUBORDINATES') (p.shareWithPeers ? spec.ownerRoleSubtrees : spec.ownerRolesBelow).push(p.rolePath);
     if (scope === 'TEAM') spec.ownerIds.push(...(await this.teammateIds(p)));
     if (scope === 'TERRITORY' && hasTerritory) spec.territoryIds.push(...(await this.territoryIds(p)));
 

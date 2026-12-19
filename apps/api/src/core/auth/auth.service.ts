@@ -245,6 +245,7 @@ export class AuthService {
       sessionId,
       profileId: user.profileId,
       rolePath: user.role.path,
+      shareWithPeers: user.role.shareWithPeers,
       systemPermissions: user.profile.systemPermissions,
     };
   }

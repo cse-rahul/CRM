@@ -23,7 +23,8 @@ import { PipelinesPage } from '@/pages/settings/PipelinesPage';
 import { SettingsLayout } from '@/pages/settings/SettingsLayout';
 import { OrganisationPage } from '@/pages/settings/OrganisationPage';
 import { SubscriptionPage } from '@/pages/settings/SubscriptionPage';
-import { ProfilesPage, UsersPage } from '@/pages/settings/UsersPage';
+import { ProfilesPage } from '@/pages/settings/AccessPage';
+import { UsersPage } from '@/pages/settings/UsersPage';
 import { ToastProvider } from '@/components/Toast';
 
 export function createQueryClient() {
