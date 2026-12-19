@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { AccessService } from '../../core/access/access.service';
+import { ConversionMappingService, copyFields } from '../../core/conversion/conversion-mapping';
 import { RequirePermission, RequireSystemPermission } from '../../core/access/decorators';
 import { DatabaseService } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
@@ -23,9 +24,16 @@ const ConvertLead = z.object({
 
 @Injectable()
 export class LeadConversionService {
-  constructor(private readonly db: DatabaseService, private readonly access: AccessService, private readonly records: RecordsService) {}
+  constructor(
+    private readonly db: DatabaseService, private readonly access: AccessService, private readonly records: RecordsService,
+    private readonly mappings: ConversionMappingService,
+  ) {}
 
-  /** Lead → account (new or existing) + contact (+ deal). One transaction: all of it happens or none. */
+  /**
+   * Lead → account (new or existing) + contact (+ deal). One transaction: all of it happens or none.
+   * Standard fields go across as SYSTEM_COPIES says; the organisation's conversion mapping fills custom fields.
+   * An existing account is linked, never changed.
+   */
   async convert(id: string, input: z.infer<typeof ConvertLead>) {
     await this.access.assertCan('CONTACT', 'create');
     if (!input.accountId) await this.access.assertCan('ACCOUNT', 'create');
@@ -40,26 +48,28 @@ export class LeadConversionService {
       const owner = { ownerFrom: lead.ownerId as string | null };
       const clean = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
 
+      const custom = async (target: 'ACCOUNT' | 'CONTACT' | 'DEAL') => {
+        const values = await this.mappings.apply('LEAD', target, lead);
+        return Object.keys(values).length ? { customFields: values } : {};
+      };
+
       const accountId = input.accountId ?? ((await this.records.create('ACCOUNT', clean({
+        ...copyFields(lead, 'LEAD>ACCOUNT'),
         name: s('company') ?? (lead.name as string),
-        phone: s('phone'), website: s('website'), industry: s('industry'), gstin: s('gstin'),
-        email: s('email'), annualRevenue: lead.annualRevenue ?? undefined, employees: lead.employees ?? undefined,
-        billingStateCode: address?.stateCode, billingAddress: lead.address ?? undefined,
-        territoryId: lead.territoryId ?? undefined,
+        billingStateCode: address?.stateCode,
+        ...(await custom('ACCOUNT')),
       }), owner)).id as string);
       if (input.accountId && !(await this.records.isVisible('ACCOUNT', input.accountId))) throw AppError.notFound('Account not found');
 
       const contact = await this.records.create('CONTACT', clean({
-        salutation: s('salutation'), firstName: s('firstName'), lastName: lead.lastName, accountId,
-        title: s('title'), email: s('email'), phone: s('phone'), mobile: s('mobile'), leadSource: s('leadSource'),
-        mailingAddress: lead.address ?? undefined, description: s('description'),
-        territoryId: lead.territoryId ?? undefined,
+        ...copyFields(lead, 'LEAD>CONTACT'), accountId,
+        ...(await custom('CONTACT')),
       }), owner);
 
       const deal = input.deal
         ? await this.records.create('DEAL', clean({
-            ...input.deal, accountId, contactId: contact.id, leadSource: s('leadSource'),
-            territoryId: lead.territoryId ?? undefined,
+            ...copyFields(lead, 'LEAD>DEAL'), ...input.deal, accountId, contactId: contact.id,
+            ...(await custom('DEAL')),
           }), owner)
         : null;
 

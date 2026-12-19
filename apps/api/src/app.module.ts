@@ -23,6 +23,7 @@ import { RecordsService } from './core/records/records.service';
 import { FieldRulesController, FieldRulesService } from './core/rules/field-rules';
 import { LayoutsController, LayoutsService } from './core/layouts/layouts';
 import { ListColumnsController, ListColumnsService } from './core/layouts/list-columns';
+import { ConversionMappingController, ConversionMappingService } from './core/conversion/conversion-mapping';
 import { AccessAdminController, AccessAdminService } from './core/access/access-admin';
 import { CrmHooks } from './modules/crm/crm.hooks';
 import {
@@ -44,8 +45,8 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, RecordsService, AccessAdminService],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, RecordsService, AccessAdminService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService],
 })
 export class CoreModule {}
 
@@ -53,7 +54,7 @@ export class CoreModule {}
   imports: [CoreModule],
   controllers: [
     HealthController, AuthController, AccountController, ApiKeysController, AuditController, SearchController,
-    CustomFieldsAdminController, CustomFieldsController, FieldRulesController, LayoutsController, ListColumnsController, AccessAdminController,
+    CustomFieldsAdminController, CustomFieldsController, FieldRulesController, LayoutsController, ListColumnsController, ConversionMappingController, AccessAdminController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
     LeadConversionController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,

@@ -108,6 +108,13 @@ export class CustomFieldsService {
     return result;
   }
 
+  /** Whether a value would be accepted by this custom field on a new record (same rules as a write). */
+  async accepts(def: CustomFieldDefinition, raw: unknown): Promise<boolean> {
+    if (raw === null || raw === undefined || raw === '' || def.type === 'FORMULA') return false;
+    const v = await this.coerce(def, raw);
+    return !(typeof v === 'object' && v !== null && 'error' in v);
+  }
+
   /** `previous`: the record's stored value; a picklist value since removed from the list stays valid on it. */
   private async coerce(def: CustomFieldDefinition, raw: unknown, previous?: unknown): Promise<unknown> {
     const o = opts(def);

@@ -9,6 +9,7 @@ import { AccessService } from '../../core/access/access.service';
 import type { ModuleName } from '../../core/access/catalog';
 import { RequirePermission } from '../../core/access/decorators';
 import { RequestContext } from '../../core/context/request-context';
+import { ConversionMappingService, DOCUMENT_CARRIED_FIELDS } from '../../core/conversion/conversion-mapping';
 import { DatabaseService, type Tx } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
 import { NumberingService } from '../../core/numbering/numbering.service';
@@ -88,6 +89,7 @@ export class DocumentsService implements OnModuleInit {
     private readonly records: RecordsService,
     private readonly numbering: NumberingService,
     private readonly licences: LicencesService,
+    private readonly mappings: ConversionMappingService,
   ) {}
 
   onModuleInit(): void {
@@ -488,10 +490,13 @@ export class DocumentsService implements OnModuleInit {
       ...(to === 'INVOICE' ? { orderLineId: from === 'SALES_ORDER' ? l.id : (l.orderLineId ?? null) } : {}),
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
+    // Header fields and lines go across as they are (SYSTEM_COPIES); the conversion mapping only fills custom fields,
+    // so pricing, billing terms, service dates and prorata are always the app's.
+    const custom = await this.mappings.apply(from, to, src);
     const body: Row = {
-      ...pick(['subject', 'category', 'subscriptionStart', 'subscriptionEnd', 'entityId', 'accountId', 'contactId', 'customerGstin', 'billingStateCode', 'shippingStateCode',
-        'billingAddress', 'shippingAddress', 'terms', 'notes', 'territoryId']),
+      ...pick([...DOCUMENT_CARRIED_FIELDS]),
       lines,
+      ...(Object.keys(custom).length ? { customFields: custom } : {}),
     };
     if (to === 'SALES_ORDER') Object.assign(body, { orderDate: todayIst(), quoteId: id, ...pick(['dealId']) });
     if (to === 'INVOICE') {

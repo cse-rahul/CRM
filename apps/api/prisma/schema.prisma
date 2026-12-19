@@ -46,6 +46,7 @@ model Tenant {
   picklistSets  PicklistSet[]
   moduleLayouts ModuleLayout[]
   listColumnDefaults ListColumnsDefault[]
+  conversionMappings ConversionMapping[]
 }
 
 /// The organisation's logo, kept apart from Tenant so tenant lookups do not load the image.
@@ -481,6 +482,22 @@ model ListColumnsDefault {
   updatedBy String?  @db.Uuid
 
   @@unique([tenantId, module])
+}
+
+/// Where a record's values go when it becomes another (lead → account, contact, deal; quote → order → invoice):
+/// [{ from: source field (standard name or customFields.<apiName>), to: target custom field api name }].
+/// Only custom fields are targets: what the app copies itself (GST, pricing, line items) is never changed.
+model ConversionMapping {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  source    String
+  target    String
+  fields    Json     @default("[]")
+  updatedAt DateTime @updatedAt
+  updatedBy String?  @db.Uuid
+
+  @@unique([tenantId, source, target])
 }
 
 /// One user's own list columns for a module, in order; overrides the organisation's default.
