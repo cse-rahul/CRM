@@ -42,6 +42,9 @@ function initialValues(meta: ModuleMeta, record: RecordRow | null, params: URLSe
   return v;
 }
 
+/** Where custom fields sit until an admin places them (Settings → Layouts). */
+const CUSTOM_SECTION = 'Additional information';
+
 /** Document dates that a copy starts on today. */
 const DOC_DATES = ['quoteDate', 'orderDate', 'invoiceDate'];
 
@@ -285,7 +288,8 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const shownErrorKeys = new Set([...fields.map((f) => f.name), ...meta.customFields.map((c) => `customFields.${c.apiName}`)]);
   const otherErrors = Object.entries(errors).filter(([k]) => !shownErrorKeys.has(k) && !k.startsWith('lines') && !k.includes('Address.') && !k.startsWith('address.'));
 
-  const sections = meta.sections.filter((s) => s !== 'System' && s !== 'Totals');
+  // Sections in the organisation's layout order; custom fields sit in theirs (Additional information by default).
+  const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])].filter((s) => s !== 'System' && s !== 'Totals');
   const errorsFor = (name: string) => Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith(`${name}.`)).map(([k, v]) => [k.slice(name.length + 1), v]));
 
   return (
@@ -298,11 +302,12 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
       <form onSubmit={submit} noValidate className="space-y-5">
         {sections.map((section) => {
           const items = fields.filter((f) => f.section === section);
+          const customItems = customShown.filter((c) => (c.section ?? CUSTOM_SECTION) === section);
           const isFirst = section === sections[0];
-          if (!items.length && !(isFirst && customShown.length)) return null;
+          if (!items.length && !customItems.length && !(isFirst && lines)) return null;
           return (
             <div key={section} className="space-y-5">
-              {!!items.length && (
+              {!!(items.length || customItems.length) && (
                 <Card>
                   <CardHeader title={section} />
                   <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
@@ -337,6 +342,13 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                         )}
                       </Field>
                     ))}
+                    {customItems.map((c) => (
+                      <Field key={c.apiName} label={c.label} required={isRequired(`customFields.${c.apiName}`, c.required)} error={errors[`customFields.${c.apiName}`]}
+                        hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}
+                        className={cn((c.type === 'TEXTAREA' || c.type === 'MULTI_PICKLIST') && 'sm:col-span-2')}>
+                        {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => change(values, { ...custom, [c.apiName]: v })} />}
+                      </Field>
+                    ))}
                   </div>
                 </Card>
               )}
@@ -346,20 +358,6 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                   <div className="px-5 py-4">
                     <LineItemsEditor lines={lines} onChange={setLines} tax={taxInputs} error={linesError}
                       period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
-                  </div>
-                </Card>
-              )}
-              {isFirst && !!customShown.length && (
-                <Card>
-                  <CardHeader title="Additional information" />
-                  <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
-                    {customShown.map((c) => (
-                      <Field key={c.apiName} label={c.label} required={isRequired(`customFields.${c.apiName}`, c.required)} error={errors[`customFields.${c.apiName}`]}
-                        hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}
-                        className={cn((c.type === 'TEXTAREA' || c.type === 'MULTI_PICKLIST') && 'sm:col-span-2')}>
-                        {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => change(values, { ...custom, [c.apiName]: v })} />}
-                      </Field>
-                    ))}
                   </div>
                 </Card>
               )}

@@ -62,6 +62,11 @@ export class CustomFieldsService {
     );
   }
 
+  /** Read the definitions afresh later in this request (after changing them). */
+  forget(module: ModuleName): void {
+    RequestContext.forget(`cfdefs:${module}`);
+  }
+
   // ───────────── Writing ─────────────
 
   /**

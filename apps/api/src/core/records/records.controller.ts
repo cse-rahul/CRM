@@ -10,6 +10,7 @@ import { ListQuery } from '../crud/list-query';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DatabaseService } from '../database/database.service';
 import { FieldRulesService } from '../rules/field-rules';
+import { FIXED_SECTIONS, LayoutsService } from '../layouts/layouts';
 import { AppError } from '../errors/app-error';
 import { ZodPipe } from '../validation/zod';
 import { filterKind, inputSchema, isSortable } from './fields';
@@ -92,6 +93,7 @@ export class MetaController {
     private readonly customFields: CustomFieldsService,
     private readonly rules: FieldRulesService,
     private readonly db: DatabaseService,
+    private readonly layouts: LayoutsService,
   ) {}
 
   @Get('modules')
@@ -112,20 +114,29 @@ export class MetaController {
     await this.access.assertCan(m, 'view');
     const fa = await this.access.fieldAccess(m);
     const access = (name: string) => fa.get(name) ?? 'WRITE';
-    const fields = def.fields
+    // The organisation's layout: section order, where each field sits and in what order, names, unique fields.
+    const layout = await this.layouts.effective(m);
+    const place = new Map<string, { section: string; at: number }>();
+    let at = 0;
+    for (const s of layout.sections) for (const k of s.fields) place.set(k, { section: s.name, at: at++ });
+    const position = (k: string) => place.get(k)?.at ?? Number.MAX_SAFE_INTEGER;
+    const fields = [...def.fields]
+      .sort((a, b) => position(a.name) - position(b.name))
       .filter((f) => access(f.name) !== 'HIDDEN')
       .map((f) => ({
-        name: f.name, label: f.label, type: f.type, section: f.section,
+        name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: place.get(f.name)?.section ?? f.section,
+        unique: layout.unique.has(f.name),
         required: !!f.required, readOnly: !!f.readOnly || access(f.name) === 'READ',
         options: f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen,
         lookup: f.lookup ? { module: f.lookup.module, path: moduleDef(f.lookup.module as ModuleName)?.path ?? null, relation: f.lookup.relation } : undefined,
         list: !!f.list, filterable: !!filterKind(f), sortable: isSortable(f),
       }));
-    const customFields = (await this.customFields.definitions(m))
+    const customFields = [...(await this.customFields.definitions(m))]
+      .sort((a, b) => position(`customFields.${a.apiName}`) - position(`customFields.${b.apiName}`))
       .filter((d) => access(`customFields.${d.apiName}`) !== 'HIDDEN')
       .map((d) => ({
         id: d.id, apiName: d.apiName, label: d.label, type: d.type, required: d.required, unique: d.unique,
-        options: d.options, sortOrder: d.sortOrder,
+        options: d.options, sortOrder: d.sortOrder, section: place.get(`customFields.${d.apiName}`)?.section ?? 'Additional information',
         readOnly: d.type === 'FORMULA' || access(`customFields.${d.apiName}`) === 'READ',
       }));
     const can = Object.fromEntries(
@@ -138,7 +149,7 @@ export class MetaController {
     }
     return {
       module: m, path: def.path, label: def.label, plural: def.plural,
-      titleFields: def.titleFields, sections: def.sections, defaultSort: def.defaultSort ?? '-createdAt',
+      titleFields: def.titleFields, sections: [...layout.sections.map((s) => s.name), ...def.sections.filter((s) => FIXED_SECTIONS.has(s))], defaultSort: def.defaultSort ?? '-createdAt',
       fields, customFields, related, features: def.features ?? {}, can,
       fieldRules: (await this.db.tx((tx) => this.rules.active(tx, m))).map((r) => ({
         id: r.id, name: r.name, conditionField: r.conditionField, operator: r.operator, values: r.values,

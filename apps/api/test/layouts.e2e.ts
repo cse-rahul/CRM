@@ -1,0 +1,89 @@
+import { bearer, createWorld, type TestUser, type TestWorld } from './helpers';
+
+let w: TestWorld;
+let admin: TestUser;
+let exec: TestUser;
+
+const api = (path: string) => `/api/v1${path}`;
+const get = (u: TestUser, path: string) => w.http().get(api(path)).set(bearer(u));
+const post = (u: TestUser, path: string, body: object) => w.http().post(api(path)).set(bearer(u)).send(body);
+const put = (u: TestUser, path: string, body: object) => w.http().put(api(path)).set(bearer(u)).send(body);
+
+interface EditorField { key: string; label: string; unique: boolean; canBeUnique: boolean }
+interface Editor { sections: { name: string; fields: EditorField[] }[] }
+const keysOf = (e: Editor) => e.sections.map((s) => ({ name: s.name, fields: s.fields.map((f) => f.key) }));
+
+beforeAll(async () => {
+  w = await createWorld();
+  admin = await w.user({ role: 'ceo', profile: 'Administrator', name: 'Asha Admin' });
+  exec = await w.user({ role: 'ceo/sales/exec', profile: 'Sales Executive', name: 'Esha Exec' });
+  await post(admin, '/admin/custom-fields', { module: 'ACCOUNT', apiName: 'erp_code', label: 'ERP code', type: 'TEXT' }).expect(201);
+});
+afterAll(async () => { await w.close(); });
+
+describe('module layouts', () => {
+  it('is for administrators only', async () => {
+    await get(exec, '/admin/layouts/ACCOUNT').expect(403);
+    await put(exec, '/admin/layouts/ACCOUNT', { sections: [{ name: 'X', fields: [] }] }).expect(403);
+  });
+
+  it('starts from the default sections, with custom fields in Additional information', async () => {
+    const e: Editor = (await get(admin, '/admin/layouts/account').expect(200)).body;
+    expect(e.sections.map((s) => s.name)).not.toContain('System');
+    expect(e.sections.at(-1)).toMatchObject({ name: 'Additional information', fields: [{ key: 'customFields.erp_code', label: 'ERP code' }] });
+    expect(e.sections.flatMap((s) => s.fields).find((f) => f.key === 'phone')).toMatchObject({ canBeUnique: true, unique: false });
+  });
+
+  it('moves fields into a new first section, renames them and marks one unique; forms and lists follow', async () => {
+    const before: Editor = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
+    const moved = ['name', 'customFields.erp_code', 'phone'];
+    const sections = [
+      { name: 'Key details', fields: moved },
+      ...keysOf(before).map((s) => ({ ...s, fields: s.fields.filter((k) => !moved.includes(k)) })),
+    ];
+    const saved: Editor = (await put(admin, '/admin/layouts/ACCOUNT', {
+      sections, labels: { phone: 'Office phone', 'customFields.erp_code': 'Tally code' }, unique: ['phone'],
+    }).expect(200)).body;
+    expect(saved.sections[0]).toMatchObject({ name: 'Key details', fields: [{ key: 'name' }, { key: 'customFields.erp_code', label: 'Tally code' }, { key: 'phone', label: 'Office phone', unique: true }] });
+
+    const meta = (await get(exec, '/meta/modules/ACCOUNT').expect(200)).body;
+    expect(meta.sections[0]).toBe('Key details');
+    expect(meta.fields.slice(0, 2).map((f: { name: string }) => f.name)).toEqual(['name', 'phone']);
+    expect(meta.fields.find((f: { name: string }) => f.name === 'phone')).toMatchObject({ label: 'Office phone', section: 'Key details', unique: true });
+    expect(meta.customFields[0]).toMatchObject({ apiName: 'erp_code', label: 'Tally code', section: 'Key details' });
+  });
+
+  it('refuses a second record with the same unique value, ignoring case and spaces', async () => {
+    await post(exec, '/accounts', { name: 'First', phone: '+91 22 4000 1000' }).expect(201);
+    const dupe = await post(exec, '/accounts', { name: 'Second', phone: ' +91 22 4000 1000 ' }).expect(400);
+    expect(dupe.body).toMatchObject({ code: 'DUPLICATE_VALUE', details: [{ path: 'phone', message: 'Another record already has this Office phone' }] });
+    const other = (await post(exec, '/accounts', { name: 'Third', phone: '+91 22 4000 2000' }).expect(201)).body;
+    await w.http().patch(api(`/accounts/${other.id}`)).set(bearer(exec)).send({ phone: '+91 22 4000 1000' }).expect(400);
+    await w.http().patch(api(`/accounts/${other.id}`)).set(bearer(exec)).send({ phone: '+91 22 4000 2000', name: 'Third Ltd' }).expect(200);
+  });
+
+  it('will not make a field unique while records share a value', async () => {
+    await post(admin, '/accounts', { name: 'Twin A', website: 'https://twin.example' }).expect(201);
+    await post(admin, '/accounts', { name: 'Twin B', website: 'https://TWIN.example' }).expect(201);
+    const e: Editor = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
+    const r = await put(admin, '/admin/layouts/ACCOUNT', { sections: keysOf(e), labels: {}, unique: ['phone', 'website'] }).expect(409);
+    expect(r.body).toMatchObject({ code: 'DUPLICATES_EXIST', details: { field: 'website', values: ['https://twin.example'] } });
+  });
+
+  it('validates sections and fields', async () => {
+    const e: Editor = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
+    const s = keysOf(e);
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections: [...s, { name: 'key DETAILS', fields: [] }] }).expect(400)).body.details[0].message).toMatch(/two sections/);
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections: [...s, { name: 'System', fields: [] }] }).expect(400)).body.details[0].message).toMatch(/kept by the app/);
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections: [...s, { name: 'More', fields: ['name'] }] }).expect(400)).body.details[0].message).toMatch(/one place/);
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections: s, unique: ['billingAddress'] }).expect(400)).body.details[0].message).toMatch(/cannot be unique/);
+  });
+
+  it('resets to the default layout', async () => {
+    const e: Editor = (await w.http().delete(api('/admin/layouts/ACCOUNT')).set(bearer(admin)).expect(200)).body;
+    expect(e.sections[0]!.name).not.toBe('Key details');
+    const meta = (await get(admin, '/meta/modules/ACCOUNT').expect(200)).body;
+    expect(meta.fields.find((f: { name: string }) => f.name === 'phone')).toMatchObject({ label: 'Phone', unique: false });
+    await post(admin, '/accounts', { name: 'Fourth', phone: '+91 22 4000 1000' }).expect(201);
+  });
+});

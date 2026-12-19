@@ -76,6 +76,8 @@ export interface CustomField {
   options: CustomFieldOptions | null;
   sortOrder: number;
   readOnly: boolean;
+  /** The layout section the field sits in (Settings → Layouts). */
+  section?: string;
 }
 
 /** As served to admins (GET /admin/custom-fields). */
@@ -128,6 +130,8 @@ export interface FieldMeta {
   list: boolean;
   filterable: boolean;
   sortable: boolean;
+  /** No two records may share a value (Settings → Layouts). */
+  unique?: boolean;
 }
 
 export interface ModuleSummary {

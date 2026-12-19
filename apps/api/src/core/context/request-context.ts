@@ -54,6 +54,11 @@ export const RequestContext = {
     return s?.principal?.tenantId ?? s?.tenantId;
   },
 
+  /** Drop a memoised value, after the request itself changed what it holds. */
+  forget(key: string): void {
+    storage.getStore()?.cache.delete(key);
+  },
+
   /** Memoise a value for the rest of the request. */
   async cached<T>(key: string, load: () => Promise<T>): Promise<T> {
     const s = storage.getStore();

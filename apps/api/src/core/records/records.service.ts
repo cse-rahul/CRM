@@ -8,6 +8,7 @@ import { orderBy, toPage, type ListQuery, type Page } from '../crud/list-query';
 import { CustomFieldsService, type StoredValues } from '../custom-fields/custom-fields.service';
 import { DatabaseService, type Tx } from '../database/database.service';
 import { FieldRulesService } from '../rules/field-rules';
+import { LayoutsService } from '../layouts/layouts';
 import { AppError } from '../errors/app-error';
 import { filterKind, isSortable, serialize, toData } from './fields';
 import { lookupDisplay, moduleDef, type ModuleDef, type WriteContext } from './module-def';
@@ -46,6 +47,7 @@ export class RecordsService {
     private readonly audit: AuditService,
     private readonly customFields: CustomFieldsService,
     private readonly rules: FieldRulesService,
+    private readonly layouts: LayoutsService,
   ) {}
 
   def(module: ModuleName): ModuleDef {
@@ -156,6 +158,7 @@ export class RecordsService {
       };
       await def.hooks?.beforeWrite?.(ctx);
       await this.rules.enforce(module, ctx);
+      await this.layouts.assertUnique(tx, module, ctx.data);
       const created = await delegateOf(tx, def).create({ data: ctx.data, select: { id: true } });
       await def.hooks?.afterWrite?.({ ...ctx, id: created.id as string });
       const row = await delegateOf(tx, def).findUniqueOrThrow({ where: { id: created.id }, include: this.includes(def) });
@@ -181,6 +184,7 @@ export class RecordsService {
       const ctx: WriteContext = { tx, mode: 'update', input, existing: current, data };
       await def.hooks?.beforeWrite?.(ctx);
       await this.rules.enforce(module, ctx);
+      await this.layouts.assertUnique(tx, module, ctx.data, id);
       const { count } = await delegateOf(tx, def).updateMany({
         where: { id, version: current.version },
         data: { ...ctx.data, version: { increment: 1 } },

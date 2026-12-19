@@ -255,6 +255,8 @@ function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
 }
 
 /** Invoice fields that can still change after issue (the API and the invoice_lock trigger allow the same). */
+/** Where custom fields sit until an admin places them (Settings → Layouts). */
+const CUSTOM_SECTION = 'Additional information';
 const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'ownerId', 'dealId']);
 
 /** Where an invoice can go from each status. Each move runs its own flow (issue numbers it, Paid applies waiting licences, Cancelled takes licences back). */
@@ -326,7 +328,9 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const rules = evaluateRules(meta, row, custom);
   const shown = meta.fields.filter((f) => isFieldVisible(f, row) && rules.isVisible(f.name));
   const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
-  const sections = meta.sections.filter((s) => shown.some((f) => f.section === s));
+  // Sections in the organisation's layout order, each with its standard and custom fields (Settings → Layouts).
+  const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])]
+    .filter((s) => shown.some((f) => f.section === s) || customShown.some((c) => (c.section ?? CUSTOM_SECTION) === s));
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;
@@ -397,14 +401,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                 </InlineField>
               );
             })}
-          </dl>
-        </Card>
-      ))}
-      {!!customShown.length && (
-        <Card>
-          <CardHeader title="Additional information" />
-          <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
-            {customShown.map((c) => (
+            {customShown.filter((c) => (c.section ?? CUSTOM_SECTION) === s).map((c) => (
               <InlineField key={c.apiName} label={c.label} wide={c.type === 'TEXTAREA'} custom={c} row={row}
                 editable={inlineCustom(c)} editing={editingField === `customFields.${c.apiName}`}
                 onEditingChange={(on) => setEditingField(on ? `customFields.${c.apiName}` : null)}
@@ -414,7 +411,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
             ))}
           </dl>
         </Card>
-      )}
+      ))}
     </>
   );
 

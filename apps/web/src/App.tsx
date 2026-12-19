@@ -18,6 +18,7 @@ import { RecordFormPage } from '@/pages/records/RecordFormPage';
 import { CustomFieldsPage } from '@/pages/settings/CustomFieldsPage';
 import { EntitiesPage } from '@/pages/settings/EntitiesPage';
 import { FieldRulesPage } from '@/pages/settings/FieldRulesPage';
+import { LayoutsPage } from '@/pages/settings/LayoutsPage';
 import { PipelinesPage } from '@/pages/settings/PipelinesPage';
 import { SettingsLayout } from '@/pages/settings/SettingsLayout';
 import { OrganisationPage } from '@/pages/settings/OrganisationPage';
@@ -68,6 +69,7 @@ export function AppRoutes() {
           <Route path="subscription" element={<RequireSystem permission="users.manage"><SubscriptionPage /></RequireSystem>} />
           <Route path="custom-fields" element={<RequireSystem permission="settings.manage"><CustomFieldsPage /></RequireSystem>} />
           <Route path="field-rules" element={<RequireSystem permission="settings.manage"><FieldRulesPage /></RequireSystem>} />
+          <Route path="layouts" element={<RequireSystem permission="settings.manage"><LayoutsPage /></RequireSystem>} />
           <Route path="pipelines" element={<RequireSystem permission="settings.manage"><PipelinesPage /></RequireSystem>} />
           <Route path="warehouses" element={<RequireSystem permission="settings.manage"><WarehousesPage /></RequireSystem>} />
           <Route path="entities" element={<RequireSystem permission="settings.manage"><EntitiesPage /></RequireSystem>} />
