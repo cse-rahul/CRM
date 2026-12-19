@@ -62,7 +62,7 @@ const LEAD: ModuleDef = {
   titleFields: ['name'], searchFields: ['name', 'company', 'email', 'phone', 'mobile'],
   territory: true, sections: ['Lead information', 'Address', 'Description', 'Conversion', 'System'],
   related: [],
-  features: { actions: ['convert'] },
+  features: { kanban: 'leadStatus', actions: ['convert'] },
   fields: [
     { name: 'salutation', label: 'Salutation', type: 'picklist', options: SALUTATIONS, editableOptions: { set: 'salutation' }, section: 'Lead information' },
     { name: 'firstName', label: 'First name', type: 'text', maxLength: 100, section: 'Lead information' },
@@ -358,7 +358,7 @@ const QUOTE: ModuleDef = {
     { module: 'SALES_ORDER', field: 'quoteId', label: 'Sales orders' },
     { module: 'INVOICE', field: 'quoteId', label: 'Invoices' },
   ],
-  features: { lines: true, actions: ['convertToSalesOrder', 'convertToInvoice'] },
+  features: { lines: true, kanban: 'status', actions: ['convertToSalesOrder', 'convertToInvoice'] },
   fields: [
     { name: 'number', label: 'Quote number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -384,7 +384,7 @@ const SALES_ORDER: ModuleDef = {
     { module: 'PURCHASE_ORDER', field: 'salesOrderId', label: 'Purchase orders' },
     { module: 'ASSET', field: 'salesOrderId', label: 'Serial numbers' },
   ],
-  features: { lines: true, actions: ['convertToInvoice', 'addLicences', 'createPurchaseOrder', 'deliver'] },
+  features: { lines: true, kanban: 'status', actions: ['convertToInvoice', 'addLicences', 'createPurchaseOrder', 'deliver'] },
   fields: [
     { name: 'number', label: 'Order number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -408,7 +408,7 @@ const INVOICE: ModuleDef = {
   module: 'INVOICE', path: 'invoices', label: 'Invoice', plural: 'Invoices', delegate: 'invoice',
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number'],
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
-  features: { lines: true, actions: ['issue'] },
+  features: { lines: true, kanban: 'status', actions: ['issue'] },
   fields: [
     { name: 'number', label: 'Invoice number', type: 'text', readOnly: true, section: 'Details', list: true,
       hint: 'Allocated when the invoice is issued.' },
@@ -465,7 +465,7 @@ const PURCHASE_ORDER: ModuleDef = {
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number', 'vendorReference'],
   territory: false, sections: ['Details', 'Tax', 'Totals', 'Terms', 'System'], extraInput: lines,
   related: [{ module: 'ASSET', field: 'purchaseOrderId', label: 'Serial numbers' }],
-  features: { lines: true, actions: ['receive'] },
+  features: { lines: true, kanban: 'status', actions: ['receive'] },
   fields: [
     { name: 'number', label: 'PO number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },

@@ -67,7 +67,7 @@ export function formatCustom(field: CustomField, row: RecordRow): string {
 export function statusTone(value: unknown): 'slate' | 'brand' | 'green' | 'amber' | 'red' | 'sky' | 'violet' {
   const v = String(value ?? '').toLowerCase();
   if (/partially/.test(v)) return 'amber';
-  if (/(won|accepted|issued|confirmed|delivered|converted|customer|hot|^active$|^received$)/.test(v)) return 'green';
+  if (/(won|accepted|issued|confirmed|delivered|converted|customer|hot|^active$|^received$|^paid$)/.test(v)) return 'green';
   if (/(in stock|add-on|renewal)/.test(v)) return 'sky';
   if (/(lost|rejected|cancel|junk|expired|not qualified|cold|damaged|terminated)/.test(v)) return 'red';
   if (/(sent|contacted|pre-qualified|warm|negotiation|proposal)/.test(v)) return 'amber';

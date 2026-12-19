@@ -611,7 +611,11 @@ export const MOVE_LABEL: Record<string, string> = { RECEIPT: 'Received', DELIVER
 // ───────────── Hook used by the record detail page ─────────────
 
 /** Module-specific actions (buttons + their dialogs) and panels for a record's detail page. */
-export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: ReactNode; panels: ReactNode; banner?: ReactNode } {
+export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
+  actions: ReactNode; panels: ReactNode; banner?: ReactNode;
+  /** Open one of the module's dialogs (the board opens a record this way to receive goods). */
+  openDialog: (d: 'receive') => void;
+} {
   const { can } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -723,5 +727,5 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): { actions: 
     banner = <Notice tone="slate" icon={<FileClock />}>Serial numbers enter stock on a goods receipt and leave on a delivery or an invoice; their history is in the timeline below.</Notice>;
   }
 
-  return { actions: btns.length ? <>{btns}</> : null, panels: panels.length ? <>{panels}</> : null, banner };
+  return { actions: btns.length ? <>{btns}</> : null, panels: panels.length ? <>{panels}</> : null, banner, openDialog: setDialog };
 }

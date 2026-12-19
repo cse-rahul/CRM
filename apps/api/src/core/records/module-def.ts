@@ -55,6 +55,7 @@ export interface ModuleDef {
   extraInput?: z.ZodRawShape;
   hooks?: ModuleHooks;
   /** UI features the web app switches on: line items, Kanban board, conversion actions. */
+  /** kanban: the field a board view groups by (deals by pipeline stage, others by their status picklist). */
   features?: { lines?: boolean; kanban?: string; actions?: readonly string[] };
 }
 

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
@@ -347,6 +347,19 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const [delivering, setDelivering] = useState(false);
   const openGoods = ((row.lines as { productId?: string | null; isService?: boolean; quantity?: string; deliveredQty?: string }[] | undefined) ?? [])
     .some((l) => l.productId && !l.isService && Number(l.quantity ?? 0) > Number(l.deliveredQty ?? 0));
+  // ?action=… : a flow asked for from elsewhere (the board), started once the record is here, then taken off the URL.
+  const [params, setParams] = useSearchParams();
+  const action = params.get('action');
+  useEffect(() => {
+    if (!action) return;
+    setParams((p) => { const n = new URLSearchParams(p); n.delete('action'); return n; }, { replace: true });
+    if (!meta.can.edit) return;
+    if (action === 'convert' && meta.module === 'LEAD' && !converted) setConverting(true);
+    else if (action === 'issue' && meta.module === 'INVOICE' && statusValue === 'Draft') { issue.reset(); setIssuing(true); }
+    else if (action === 'cancel' && meta.module === 'INVOICE' && statusValue !== 'Cancelled') moveInvoice('Cancelled');
+    else if (action === 'deliver' && meta.module === 'SALES_ORDER') pickStatus('Delivered');
+    else if (action === 'receive' && meta.module === 'PURCHASE_ORDER') features.openDialog('receive');
+  }, [action]); // eslint-disable-line react-hooks/exhaustive-deps
   const deliverInstead = (value: string) => {
     if (meta.module !== 'SALES_ORDER' || value !== 'Delivered' || !openGoods) return false;
     if (statusValue === 'Draft') {
