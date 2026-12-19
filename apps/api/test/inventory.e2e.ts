@@ -177,6 +177,8 @@ describe('purchasing and stock', () => {
     expect((await deliver({ lines: [{ lineId: l1.id, quantity: '1', serials: ['SN-1'] }] }).expect(409)).body.code).toBe('ORDER_NOT_CONFIRMED');
     await patch(admin, `/sales-orders/${so.body.id}`, { status: 'Confirmed' }).expect(200);
 
+    // Delivered is set by deliveries, which take the goods and serials out of stock; not by hand while goods are open.
+    expect((await patch(admin, `/sales-orders/${so.body.id}`, { status: 'Delivered' }).expect(409)).body.code).toBe('DELIVER_GOODS');
     expect((await deliver({ lines: [{ lineId: l2.id, quantity: '12' }] }).expect(422)).body).toMatchObject({ code: 'INSUFFICIENT_STOCK', details: { available: '10.000' } });
     expect((await deliver({ lines: [{ lineId: l1.id, quantity: '1', serials: ['SN-9'] }] }).expect(400)).body.details[0].message).toMatch(/Not in stock/);
 
@@ -221,7 +223,7 @@ describe('purchasing and stock', () => {
     // Received on that purchase order, the serial is marked for this sales order, so its delivery can take it.
     await post(admin, `/purchase-orders/${p.body.id}/receive`, { receivedDate: '2026-12-18', lines: [{ lineId: p.body.lines[0].id, quantity: '1', serials: ['SN-B2B'] }] }).expect(201);
     const avail = (await get(admin, `/inventory/serials/available?productId=${laptop}&salesOrderId=${so.body.id}`).expect(200)).body;
-    expect(avail.at(-1)).toMatchObject({ serialNumber: 'SN-B2B', forOrder: true, receivedDate: '2026-12-18' });
+    expect(avail.find((x: { serialNumber: string }) => x.serialNumber === 'SN-B2B')).toMatchObject({ forOrder: true, receivedDate: '2026-12-18' });
     expect(avail.filter((x: { forOrder: boolean }) => x.forOrder)).toHaveLength(1);
   });
 });

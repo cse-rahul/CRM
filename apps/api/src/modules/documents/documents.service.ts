@@ -151,6 +151,19 @@ export class DocumentsService implements OnModuleInit {
     if (m === 'PURCHASE_ORDER' && typeof input.status === 'string' && ['Partially received', 'Received'].includes(input.status)) {
       throw AppError.badRequest('VALIDATION_FAILED', 'Receive goods to mark a purchase order received', [{ path: 'status', message: 'Set by goods receipts' }]);
     }
+    if (m === 'SALES_ORDER' && input.status === 'Delivered' && existing && existing.status !== 'Delivered') {
+      // Delivered means the goods went out: that happens through a delivery (with its serial numbers), which sets the status.
+      const open = await tx.salesOrderLine.findMany({ where: { salesOrderId: existing.id as string, isService: false, productId: { not: null } }, select: { quantity: true, deliveredQty: true } });
+      if (open.some((l) => new Decimal(l.deliveredQty.toString()).lessThan(l.quantity.toString()))) {
+        throw AppError.conflict('DELIVER_GOODS', 'Deliver the goods to mark this order delivered: the delivery takes them out of stock with their serial numbers');
+      }
+    }
+    // A quote picked on a sales order brings its deal (and contact) when those are empty.
+    if (m === 'SALES_ORDER' && typeof data.quoteId === 'string' && data.quoteId && (!merged('dealId') || !merged('contactId'))) {
+      const quote = await tx.quote.findUnique({ where: { id: data.quoteId }, select: { dealId: true, contactId: true } });
+      if (quote?.dealId && !merged('dealId') && !('dealId' in input)) data.dealId = quote.dealId;
+      if (quote?.contactId && !merged('contactId') && !('contactId' in input)) data.contactId = quote.contactId;
+    }
 
     // Parties: the customer (account) for sales documents, the vendor for purchase orders.
     const entity = await tx.issuingEntity.findUnique({ where: { id: merged('entityId') as string } });

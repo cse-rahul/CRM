@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, Mor
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
-import { InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
+import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
@@ -338,8 +338,20 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   };
   const patcher = useRecordPatch(meta, row);
   const [editingField, setEditingField] = useState<string | null>(null);
+  // On a sales order, Delivered is what a delivery does: picking it opens the Deliver dialog (serial numbers and all).
+  const [delivering, setDelivering] = useState(false);
+  const openGoods = ((row.lines as { productId?: string | null; isService?: boolean; quantity?: string; deliveredQty?: string }[] | undefined) ?? [])
+    .some((l) => l.productId && !l.isService && Number(l.quantity ?? 0) > Number(l.deliveredQty ?? 0));
+  const deliverInstead = (value: string) => {
+    if (meta.module !== 'SALES_ORDER' || value !== 'Delivered' || !openGoods) return false;
+    if (statusValue === 'Draft') {
+      patcher.save({ status: 'Confirmed' }, { title: 'Confirm the order', onSaved: () => setDelivering(true), onError: (err) => toast(err instanceof Error ? err.message : 'Could not confirm the order', 'error') });
+    } else setDelivering(true);
+    return true;
+  };
   const pickStatus = (value: string) => {
     if (!statusField || value === statusValue) return;
+    if (deliverInstead(value)) return;
     patcher.save({ [statusField.name]: value }, {
       title: `${statusField.label}: ${value}`,
       onSaved: () => toast(`${statusField.label} set to ${value}`),
@@ -352,7 +364,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     && (!issued || ISSUED_EDITABLE.has(f.name));
   const inlineCustom = (c: CustomField) => canInline && !c.readOnly && c.type !== 'FORMULA';
   const saveField = (label: string) => (patch: Patch, done: () => void, fail: (err: unknown) => void) =>
-    patcher.save(patch, { title: `Change ${label.toLowerCase()}`, onSaved: () => { done(); toast(`${label} updated`); }, onError: fail });
+    typeof patch.status === 'string' && deliverInstead(patch.status) ? done() : patcher.save(patch, { title: `Change ${label.toLowerCase()}`, onSaved: () => { done(); toast(`${label} updated`); }, onError: fail });
   const owner = lookupText(row.owner);
   const account = row.account as { id?: string; name?: string } | null | undefined;
   const highlights = highlightFields(meta, statusField?.name);
@@ -547,6 +559,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
         </div>
       </div>
 
+      {delivering && <DeliverDialog open onClose={() => setDelivering(false)} row={row} />}
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
       {patcher.dialog}
 

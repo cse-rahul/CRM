@@ -232,6 +232,14 @@ describe('quotes, sales orders and invoices', () => {
     expect(inv).toMatchObject({ owner: { id: exec.id }, account: { id: conv.body.accountId }, contact: { id: conv.body.contactId }, salesOrder: { id: so.id }, quote: { id: q.body.id } });
     const vendorId = (await post(admin, '/vendors', { name: 'Owner Supplies', billingStateCode: '27' }).expect(201)).body.id;
     expect((await post(admin, `/sales-orders/${so.id}/purchase-order`, { vendorId }).expect(201)).body.owner).toMatchObject({ id: exec.id });
+    // An order made by hand and linked to the quote later gets the quote's deal and contact.
+    const manual = (await post(admin, '/sales-orders', {
+      subject: 'Linked later', entityId, accountId: conv.body.accountId, orderDate: '2026-12-16',
+      lines: [{ description: 'Support', hsnSac: '998313', quantity: '1', unitPrice: '1000.00', taxRate: '18' }],
+    }).expect(201)).body;
+    expect(manual.deal).toBeNull();
+    const linked = (await patch(admin, `/sales-orders/${manual.id}`, { quoteId: q.body.id }).expect(200)).body;
+    expect(linked).toMatchObject({ quote: { id: q.body.id }, deal: { id: deal.id }, contact: { id: conv.body.contactId } });
     // A record created directly belongs to whoever creates it.
     expect((await post(admin, '/quotes', { subject: 'Mine', entityId, accountId: conv.body.accountId, quoteDate: '2026-12-16' }).expect(201)).body.owner).toMatchObject({ id: admin.id });
   });
