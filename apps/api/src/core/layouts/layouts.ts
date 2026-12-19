@@ -23,23 +23,37 @@ export const UNIQUE_CUSTOM_TYPES = ['TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'URL'];
 const CF = 'customFields.';
 
 export interface EffectiveLayout {
-  /** Editable sections in order, each with its field keys (standard names or customFields.<apiName>). */
+  /** Sections in order, each with its field keys (standard names or customFields.<apiName>). */
   sections: { name: string; fields: string[] }[];
+  /** Fields taken off the layout (Unused items). */
+  unused: string[];
   /** Renamed standard fields. */
   labels: Record<string, string>;
   /** Standard fields that must be unique. */
   unique: Set<string>;
+  /** Standard fields the organisation made mandatory. */
+  required: Set<string>;
 }
 
-interface StoredSection { name: string; fields: string[] }
+interface Stored { sections: { name: string; fields: string[] }[]; labels: Record<string, string>; unique: string[]; required: string[]; unused: string[] }
 
 const tableOf = (def: ModuleDef) => def.delegate.charAt(0).toUpperCase() + def.delegate.slice(1);
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
+
+/** Standard fields the layout arranges: outside the app's own sections. */
+const editableFields = (def: ModuleDef): FieldDef[] => def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
+/** A standard field can come off the layout unless the record needs it: mandatory, its title, or its owner. */
+export const removableStandard = (def: ModuleDef, f: FieldDef) => !f.required && !def.titleFields.includes(f.name) && f.name !== 'ownerId';
+/** A standard field the organisation can make mandatory: one people fill in. */
+const canRequireStandard = (f: FieldDef) => !f.required && !f.readOnly && f.type !== 'boolean';
+const canBeUniqueStandard = (f: FieldDef) => UNIQUE_STANDARD_TYPES.includes(f.type) && !f.readOnly;
 
 /**
  * Module layouts (Settings → Layouts): the organisation decides the order of sections, which fields sit in each
- * and in what order, renames fields and marks fields unique. Forms, detail pages, lists and filters read the
- * result through /meta. Custom fields keep their label and unique flag on their own definition.
+ * and in what order, which come off the layout, renames fields, and makes fields mandatory or unique. Forms,
+ * detail pages, lists and filters read the result through /meta. Custom fields keep their label, mandatory
+ * and unique flags on their own definition.
  */
 @Injectable()
 export class LayoutsService {
@@ -49,11 +63,6 @@ export class LayoutsService {
     const def = moduleDef(module);
     if (!def) throw AppError.notFound('Unknown module');
     return def;
-  }
-
-  /** Fields the layout arranges: standard fields outside the fixed sections. */
-  private editableFields(def: ModuleDef): FieldDef[] {
-    return def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
   }
 
   /** The layout in force, for the current organisation. Cached for the request unless `fresh`. */
@@ -68,48 +77,56 @@ export class LayoutsService {
       this.db.tx((tx) => tx.moduleLayout.findUnique({ where: { tenantId_module: { tenantId: RequestContext.principal().tenantId, module } } })),
       this.customFields.definitions(module),
     ]);
-    return arrange(def, defs, row ? { sections: row.sections as unknown as StoredSection[], labels: row.labels as Record<string, string>, unique: row.uniqueFields } : null);
+    return arrange(def, defs, row ? {
+      sections: row.sections as unknown as Stored['sections'], labels: row.labels as Record<string, string>,
+      unique: row.uniqueFields, required: row.requiredFields, unused: row.unusedFields,
+    } : null);
   }
 
   // ───────────── Admin ─────────────
 
-  /** Everything the layout editor shows: sections with their fields, current and default names, unique flags. */
+  /** Everything the layout editor shows: sections with their fields, unused fields, names and flags. */
   async editor(module: ModuleName) {
     const def = this.def(module);
     const layout = await this.effective(module, true);
     const defs = await this.customFields.definitions(module);
     const byKey = new Map<string, Record<string, unknown>>();
-    for (const f of this.editableFields(def)) {
+    for (const f of editableFields(def)) {
       byKey.set(f.name, {
         key: f.name, label: layout.labels[f.name] ?? f.label, defaultLabel: f.label, type: f.type, custom: false,
-        required: !!f.required, unique: layout.unique.has(f.name), canBeUnique: UNIQUE_STANDARD_TYPES.includes(f.type) && !f.readOnly,
+        required: !!f.required || layout.required.has(f.name), requiredLocked: !!f.required, canRequire: canRequireStandard(f),
+        unique: layout.unique.has(f.name), canBeUnique: canBeUniqueStandard(f), removable: removableStandard(def, f),
       });
     }
     for (const d of defs) {
       byKey.set(CF + d.apiName, {
         key: CF + d.apiName, label: d.label, defaultLabel: d.label, type: d.type, custom: true,
-        required: d.required, unique: d.unique, canBeUnique: UNIQUE_CUSTOM_TYPES.includes(d.type),
+        required: d.required, requiredLocked: false, canRequire: d.type !== 'FORMULA',
+        unique: d.unique, canBeUnique: UNIQUE_CUSTOM_TYPES.includes(d.type), removable: true,
       });
     }
+    const fields = (keys: string[]) => keys.map((k) => byKey.get(k)!).filter(Boolean);
     return {
       module, label: def.label, plural: def.plural,
-      sections: layout.sections.map((s) => ({ name: s.name, fields: s.fields.map((k) => byKey.get(k)!).filter(Boolean) })),
+      sections: layout.sections.map((s) => ({ name: s.name, fields: fields(s.fields) })),
+      unused: fields(layout.unused),
     };
   }
 
   async save(module: ModuleName, body: LayoutBody) {
     const def = this.def(module);
     const defs = await this.customFields.definitions(module);
-    const std = new Map(this.editableFields(def).map((f) => [f.name, f]));
+    const std = new Map(editableFields(def).map((f) => [f.name, f]));
     const custom = new Map(defs.map((d) => [CF + d.apiName, d]));
     const known = (k: string) => std.has(k) || custom.has(k);
+    const labelOf = (k: string) => body.labels[k] ?? (std.get(k)?.label ?? custom.get(k)?.label ?? k);
 
-    // Sections: named, no repeats, not the app's own; every field once.
+    // Sections: named, no repeats, not the app's own; every field in one place at most.
     const seenSections = new Set<string>();
     const placed = new Set<string>();
     body.sections.forEach((s, i) => {
       const lower = s.name.toLowerCase();
-      if (FIXED_SECTIONS.has(s.name) || [...FIXED_SECTIONS].some((f) => f.toLowerCase() === lower)) fail(`sections.${i}.name`, `"${s.name}" is kept by the app; choose another name`);
+      if ([...FIXED_SECTIONS].some((f) => f.toLowerCase() === lower)) fail(`sections.${i}.name`, `"${s.name}" is kept by the app; choose another name`);
       if (seenSections.has(lower)) fail(`sections.${i}.name`, `There are two sections called "${s.name}"`);
       seenSections.add(lower);
       s.fields.forEach((k, j) => {
@@ -118,19 +135,33 @@ export class LayoutsService {
         placed.add(k);
       });
     });
+    const unused = new Set(body.unused);
+    for (const k of unused) {
+      if (!known(k)) fail(`unused.${k}`, `Unknown field ${k}`);
+      const f = std.get(k);
+      if (f && !removableStandard(def, f)) fail(`unused.${k}`, `${labelOf(k)} is needed on the layout`);
+      if (placed.has(k)) fail(`unused.${k}`, `${labelOf(k)} is both on the layout and unused`);
+    }
 
     for (const k of Object.keys(body.labels)) if (!known(k)) fail(`labels.${k}`, `Unknown field ${k}`);
-    const labelOf = (k: string) => body.labels[k] ?? (std.get(k)?.label ?? custom.get(k)?.label ?? k);
-    for (const k of body.unique) {
+    const wantRequired = new Set(body.required);
+    for (const k of wantRequired) {
+      if (!known(k)) fail(`required.${k}`, `Unknown field ${k}`);
+      if (unused.has(k)) fail(`required.${k}`, `${labelOf(k)} is mandatory, so it must stay on the layout`);
+      const f = std.get(k);
+      if (f && !f.required && !canRequireStandard(f)) fail(`required.${k}`, `${labelOf(k)} cannot be mandatory`);
+      if (custom.get(k)?.type === 'FORMULA') fail(`required.${k}`, `${labelOf(k)} is calculated, so it cannot be mandatory`);
+    }
+    const wantUnique = new Set(body.unique);
+    for (const k of wantUnique) {
       if (!known(k)) fail(`unique.${k}`, `Unknown field ${k}`);
       const f = std.get(k);
       const d = custom.get(k);
-      if (f && (!UNIQUE_STANDARD_TYPES.includes(f.type) || f.readOnly)) fail(`unique.${k}`, `${labelOf(k)} cannot be unique`);
+      if (f && !canBeUniqueStandard(f)) fail(`unique.${k}`, `${labelOf(k)} cannot be unique`);
       if (d && !UNIQUE_CUSTOM_TYPES.includes(d.type)) fail(`unique.${k}`, `${labelOf(k)} cannot be unique`);
     }
 
     const current = await this.effective(module, true);
-    const wantUnique = new Set(body.unique);
     await this.db.tx(async (tx) => {
       // A field becomes unique only if no two records share a value already.
       for (const k of wantUnique) {
@@ -142,27 +173,24 @@ export class LayoutsService {
         }
       }
 
-      const stdLabels = Object.fromEntries(Object.entries(body.labels).filter(([k, v]) => std.has(k) && v !== std.get(k)!.label));
       const p = RequestContext.principal();
       const data = {
         sections: body.sections as unknown as Prisma.InputJsonValue,
-        labels: stdLabels,
+        labels: Object.fromEntries(Object.entries(body.labels).filter(([k, v]) => std.has(k) && v !== std.get(k)!.label)),
         uniqueFields: [...wantUnique].filter((k) => std.has(k)),
+        requiredFields: [...wantRequired].filter((k) => std.has(k) && !std.get(k)!.required),
+        unusedFields: [...unused],
         updatedBy: p.userId,
       };
-      await tx.moduleLayout.upsert({
-        where: { tenantId_module: { tenantId: p.tenantId, module } },
-        create: { tenantId: p.tenantId, module, ...data },
-        update: data,
-      });
+      await tx.moduleLayout.upsert({ where: { tenantId_module: { tenantId: p.tenantId, module } }, create: { tenantId: p.tenantId, module, ...data }, update: data });
 
-      // Custom fields keep their name and unique flag on their definition.
+      // Custom fields keep their name, mandatory and unique flags on their definition.
       for (const [k, d] of custom) {
+        const change: Partial<Pick<CustomFieldDefinition, 'label' | 'unique' | 'required'>> = {};
         const label = body.labels[k];
-        const unique = wantUnique.has(k);
-        const change: Partial<Pick<CustomFieldDefinition, 'label' | 'unique'>> = {};
         if (label !== undefined && label !== d.label) change.label = label;
-        if (unique !== d.unique) change.unique = unique;
+        if (wantUnique.has(k) !== d.unique) change.unique = wantUnique.has(k);
+        if (d.type !== 'FORMULA' && wantRequired.has(k) !== d.required) change.required = wantRequired.has(k);
         if (Object.keys(change).length) await tx.customFieldDefinition.update({ where: { id: d.id }, data: change });
       }
     });
@@ -170,7 +198,7 @@ export class LayoutsService {
     return this.editor(module);
   }
 
-  /** Back to the app's default layout: sections, order and standard names. Custom fields keep their own settings. */
+  /** Back to the app's default layout. Custom fields keep their own settings. */
   async reset(module: ModuleName) {
     this.def(module);
     await this.db.tx((tx) => tx.moduleLayout.deleteMany({ where: { module } }));
@@ -193,37 +221,48 @@ export class LayoutsService {
 
   // ───────────── Enforcement ─────────────
 
-  /** Refuse a write that would give a unique standard field a value another live record already has. */
-  async assertUnique(tx: Tx, module: ModuleName, data: Record<string, unknown>, recordId?: string): Promise<void> {
+  /**
+   * On every save: standard fields the layout made mandatory need a value (a new record must fill them; an edit
+   * may not clear them), and a unique standard field may not repeat another live record's value.
+   */
+  async enforce(tx: Tx, module: ModuleName, data: Record<string, unknown>, recordId?: string): Promise<void> {
     const layout = await this.effective(module);
-    if (!layout.unique.size) return;
+    if (!layout.unique.size && !layout.required.size) return;
     const def = this.def(module);
-    const delegate = (tx as unknown as Record<string, { findFirst: (a: unknown) => Promise<unknown> }>)[def.delegate]!;
+    const labelOf = (name: string) => layout.labels[name] ?? def.fields.find((f) => f.name === name)?.label ?? name;
     const errors: { path: string; message: string }[] = [];
+    for (const name of layout.required) {
+      if ((recordId ? name in data : true) && isEmpty(data[name])) errors.push({ path: name, message: `${labelOf(name)} is required` });
+    }
+    if (errors.length) throw AppError.badRequest('VALIDATION_FAILED', errors.map((e) => e.message).join('; '), errors);
+
+    const delegate = (tx as unknown as Record<string, { findFirst: (a: unknown) => Promise<unknown> }>)[def.delegate]!;
     for (const name of layout.unique) {
       const v = data[name];
-      if (v === undefined || v === null || (typeof v === 'string' && !v.trim())) continue;
+      if (isEmpty(v)) continue;
       const match = typeof v === 'string' ? { equals: v.trim(), mode: 'insensitive' } : v;
       const other = await delegate.findFirst({ where: { [name]: match, deletedAt: null, ...(recordId ? { id: { not: recordId } } : {}) }, select: { id: true } });
-      if (other) {
-        const label = layout.labels[name] ?? def.fields.find((f) => f.name === name)?.label ?? name;
-        errors.push({ path: name, message: `Another record already has this ${label}` });
-      }
+      if (other) errors.push({ path: name, message: `Another record already has this ${labelOf(name)}` });
     }
     if (errors.length) throw AppError.badRequest('DUPLICATE_VALUE', errors.map((e) => e.message).join('; '), errors);
   }
 }
 
 /**
- * Lay out a module: the stored sections in their order with their fields, any field not placed (new custom
- * fields, fields added in an update) in its default section, and the default layout when nothing is stored.
+ * Lay out a module: the stored sections in their order with their fields; fields the organisation took off the
+ * layout stay off (if they may); any other field not placed (new custom fields, fields added in an update) goes
+ * to its default section; the default layout when nothing is stored.
  */
-export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiName'>[], stored: { sections: StoredSection[]; labels: Record<string, string>; unique: string[] } | null): EffectiveLayout {
-  const std = def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
-  const stdNames = new Set(std.map((f) => f.name));
+export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiName' | 'required'>[], stored: Stored | null): EffectiveLayout {
+  const std = editableFields(def);
+  const stdByName = new Map(std.map((f) => [f.name, f]));
   const keys = [...std.map((f) => f.name), ...defs.map((d) => CF + d.apiName)];
   const valid = new Set(keys);
-  const home = (k: string) => (k.startsWith(CF) ? CUSTOM_SECTION : std.find((f) => f.name === k)!.section);
+  const home = (k: string) => (k.startsWith(CF) ? CUSTOM_SECTION : stdByName.get(k)!.section);
+  const mayBeUnused = (k: string) => {
+    const f = stdByName.get(k);
+    return f ? removableStandard(def, f) : !defs.find((d) => CF + d.apiName === k)?.required;
+  };
 
   const sections: { name: string; fields: string[] }[] = [];
   const placed = new Set<string>();
@@ -241,14 +280,14 @@ export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiNa
   } else {
     for (const name of def.sections) if (!FIXED_SECTIONS.has(name)) sectionFor(name);
   }
+  const unused = (stored?.unused ?? []).filter((k) => valid.has(k) && !placed.has(k) && mayBeUnused(k));
+  for (const k of unused) placed.add(k);
   for (const k of keys) if (!placed.has(k)) { sectionFor(home(k)).fields.push(k); placed.add(k); }
 
-  const labels = Object.fromEntries(Object.entries(stored?.labels ?? {}).filter(([k, v]) => stdNames.has(k) && typeof v === 'string' && v.trim()));
-  const unique = new Set((stored?.unique ?? []).filter((k) => {
-    const f = std.find((x) => x.name === k);
-    return !!f && UNIQUE_STANDARD_TYPES.includes(f.type) && !f.readOnly;
-  }));
-  return { sections, labels, unique };
+  const labels = Object.fromEntries(Object.entries(stored?.labels ?? {}).filter(([k, v]) => stdByName.has(k) && typeof v === 'string' && v.trim()));
+  const unique = new Set((stored?.unique ?? []).filter((k) => { const f = stdByName.get(k); return !!f && canBeUniqueStandard(f); }));
+  const required = new Set((stored?.required ?? []).filter((k) => { const f = stdByName.get(k); return !!f && canRequireStandard(f) && !unused.includes(k); }));
+  return { sections, unused, labels, unique, required };
 }
 
 const fail = (path: string, message: string): never => { throw AppError.badRequest('VALIDATION_FAILED', message, [{ path, message }]); };
@@ -261,6 +300,8 @@ const LayoutBody = z.object({
   }).strict()).min(1, 'Keep at least one section').max(30),
   labels: z.record(FieldKey, z.string().trim().min(1, 'A field needs a name').max(60)).default({}),
   unique: z.array(FieldKey).max(50).default([]),
+  required: z.array(FieldKey).max(100).default([]),
+  unused: z.array(FieldKey).max(200).default([]),
 }).strict();
 export type LayoutBody = z.infer<typeof LayoutBody>;
 

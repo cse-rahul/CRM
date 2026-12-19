@@ -431,17 +431,21 @@ model CustomFieldDefinition {
 /// renamed standard fields, and standard fields that must be unique. Custom fields keep their label and unique
 /// flag on their definition. Fields left out of the layout fall back to their default section.
 model ModuleLayout {
-  id           String   @id @default(uuid()) @db.Uuid
-  tenantId     String   @db.Uuid
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  module       String
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module         String
   /// [{ name, fields: [standard field name | customFields.<apiName>] }]
-  sections     Json     @default("[]")
+  sections       Json     @default("[]")
   /// { standardFieldName: label }
-  labels       Json     @default("{}")
-  uniqueFields String[] @default([])
-  updatedAt    DateTime @updatedAt
-  updatedBy    String?  @db.Uuid
+  labels         Json     @default("{}")
+  uniqueFields   String[] @default([])
+  /// Standard fields the organisation made mandatory (custom fields keep this on their definition).
+  requiredFields String[] @default([])
+  /// Fields taken off the layout (Unused items): not shown on forms and detail pages.
+  unusedFields   String[] @default([])
+  updatedAt      DateTime @updatedAt
+  updatedBy      String?  @db.Uuid
 
   @@unique([tenantId, module])
 }

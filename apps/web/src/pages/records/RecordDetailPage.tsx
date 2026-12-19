@@ -330,7 +330,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
   // Sections in the organisation's layout order, each with its standard and custom fields (Settings → Layouts).
   const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])]
-    .filter((s) => shown.some((f) => f.section === s) || customShown.some((c) => (c.section ?? CUSTOM_SECTION) === s));
+    .filter((s) => s && (shown.some((f) => f.section === s) || customShown.some((c) => (c.section ?? CUSTOM_SECTION) === s)));
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;

@@ -120,13 +120,16 @@ export class MetaController {
     let at = 0;
     for (const s of layout.sections) for (const k of s.fields) place.set(k, { section: s.name, at: at++ });
     const position = (k: string) => place.get(k)?.at ?? Number.MAX_SAFE_INTEGER;
+    // Fields taken off the layout keep working in lists and filters but have no section on forms and detail pages.
+    const unused = new Set(layout.unused);
+    const sectionOf = (k: string, fallback: string) => (unused.has(k) ? '' : place.get(k)?.section ?? fallback);
     const fields = [...def.fields]
       .sort((a, b) => position(a.name) - position(b.name))
       .filter((f) => access(f.name) !== 'HIDDEN')
       .map((f) => ({
-        name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: place.get(f.name)?.section ?? f.section,
+        name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: sectionOf(f.name, f.section),
         unique: layout.unique.has(f.name),
-        required: !!f.required, readOnly: !!f.readOnly || access(f.name) === 'READ',
+        required: !!f.required || layout.required.has(f.name), readOnly: !!f.readOnly || access(f.name) === 'READ',
         options: f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen,
         lookup: f.lookup ? { module: f.lookup.module, path: moduleDef(f.lookup.module as ModuleName)?.path ?? null, relation: f.lookup.relation } : undefined,
         list: !!f.list, filterable: !!filterKind(f), sortable: isSortable(f),
@@ -136,7 +139,7 @@ export class MetaController {
       .filter((d) => access(`customFields.${d.apiName}`) !== 'HIDDEN')
       .map((d) => ({
         id: d.id, apiName: d.apiName, label: d.label, type: d.type, required: d.required, unique: d.unique,
-        options: d.options, sortOrder: d.sortOrder, section: place.get(`customFields.${d.apiName}`)?.section ?? 'Additional information',
+        options: d.options, sortOrder: d.sortOrder, section: sectionOf(`customFields.${d.apiName}`, 'Additional information'),
         readOnly: d.type === 'FORMULA' || access(`customFields.${d.apiName}`) === 'READ',
       }));
     const can = Object.fromEntries(

@@ -70,6 +70,35 @@ describe('module layouts', () => {
     expect(r.body).toMatchObject({ code: 'DUPLICATES_EXIST', details: { field: 'website', values: ['https://twin.example'] } });
   });
 
+  it('makes fields mandatory and takes fields off the layout', async () => {
+    const e: Editor & { unused: EditorField[] } = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
+    const sections = keysOf(e).map((x) => ({ ...x, fields: x.fields.filter((k) => k !== 'gstin') }));
+    const r = (await put(admin, '/admin/layouts/ACCOUNT', {
+      sections, labels: { phone: 'Office phone' }, unique: ['phone'], required: ['industry', 'customFields.erp_code'], unused: ['gstin'],
+    }).expect(200)).body;
+    expect(r.unused.map((f: EditorField) => f.key)).toEqual(['gstin']);
+
+    const meta = (await get(exec, '/meta/modules/ACCOUNT').expect(200)).body;
+    expect(meta.fields.find((f: { name: string }) => f.name === 'industry')).toMatchObject({ required: true });
+    expect(meta.fields.find((f: { name: string }) => f.name === 'gstin')).toMatchObject({ section: '' });
+    expect(meta.customFields[0]).toMatchObject({ apiName: 'erp_code', required: true });
+
+    // A new record must fill them; an edit may not clear them.
+    const missing = await post(exec, '/accounts', { name: 'No industry', customFields: { erp_code: 'E1' } }).expect(400);
+    expect(missing.body.details).toEqual([{ path: 'industry', message: 'Industry is required' }]);
+    const ok = (await post(exec, '/accounts', { name: 'Has industry', industry: 'Retail', customFields: { erp_code: 'E2' } }).expect(201)).body;
+    await w.http().patch(api(`/accounts/${ok.id}`)).set(bearer(exec)).send({ name: 'Renamed' }).expect(200);
+    expect((await w.http().patch(api(`/accounts/${ok.id}`)).set(bearer(exec)).send({ industry: '' }).expect(400)).body.details[0].path).toBe('industry');
+
+    // The record's name cannot come off the layout, and a mandatory field must stay on it.
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections, unused: ['gstin', 'name'] }).expect(400)).body.details[0].message).toMatch(/needed on the layout/);
+    expect((await put(admin, '/admin/layouts/ACCOUNT', { sections, unused: ['gstin'], required: ['gstin'] }).expect(400)).body.details[0].message).toMatch(/must stay on the layout/);
+
+    // Back to optional, for the tests that follow.
+    await put(admin, '/admin/layouts/ACCOUNT', { sections, labels: { phone: 'Office phone' }, unique: ['phone'], unused: ['gstin'] }).expect(200);
+    expect((await get(exec, '/meta/modules/ACCOUNT').expect(200)).body.customFields[0].required).toBe(false);
+  });
+
   it('validates sections and fields', async () => {
     const e: Editor = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
     const s = keysOf(e);

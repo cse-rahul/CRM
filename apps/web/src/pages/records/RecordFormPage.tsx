@@ -289,7 +289,7 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const otherErrors = Object.entries(errors).filter(([k]) => !shownErrorKeys.has(k) && !k.startsWith('lines') && !k.includes('Address.') && !k.startsWith('address.'));
 
   // Sections in the organisation's layout order; custom fields sit in theirs (Additional information by default).
-  const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])].filter((s) => s !== 'System' && s !== 'Totals');
+  const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])].filter((s) => s && s !== 'System' && s !== 'Totals');
   const errorsFor = (name: string) => Object.fromEntries(Object.entries(errors).filter(([k]) => k.startsWith(`${name}.`)).map(([k, v]) => [k.slice(name.length + 1), v]));
 
   return (

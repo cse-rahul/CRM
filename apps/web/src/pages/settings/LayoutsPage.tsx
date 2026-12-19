@@ -1,24 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, GripVertical, LayoutTemplate, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import {
+  AlignLeft, ArrowDown, ArrowUp, Calendar, CalendarClock, Check, EyeOff, FolderPlus, GripVertical, Hash, IndianRupee, LayoutTemplate,
+  Link, Link2, List, ListChecks, Lock, Mail, MoreHorizontal, Pencil, Percent, Phone, RotateCcw, Sigma, SquareCheck, Trash2, Type, Undo2,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useToast } from '@/components/Toast';
-import { Badge, Button, Card, Checkbox, Dialog, ErrorAlert, Input, PageHeader, Select, Spinner } from '@/components/ui';
+import { Badge, Button, Checkbox, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, PageHeader, Select, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useModules } from '@/lib/meta';
+import type { CustomFieldDefinition, CustomFieldType } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { AddFieldDialog } from './CustomFieldsPage';
 
 export interface LayoutField {
-  key: string; label: string; defaultLabel: string; type: string; custom: boolean; required: boolean; unique: boolean; canBeUnique: boolean;
+  key: string; label: string; defaultLabel: string; type: string; custom: boolean;
+  required: boolean; unique: boolean; canBeUnique: boolean;
+  /** Required by the app itself: stays required. */
+  requiredLocked?: boolean;
+  /** Can be marked required here (not for formulas). */
+  canRequire?: boolean;
+  /** Can be taken off the layout (into Unused items). */
+  removable?: boolean;
 }
 export interface LayoutSection { name: string; fields: LayoutField[] }
-interface Editor { module: string; label: string; plural: string; sections: LayoutSection[] }
+interface Editor { module: string; label: string; plural: string; sections: LayoutSection[]; unused?: LayoutField[] }
 /** A section being edited: a stable id for React keys while its name changes. */
 export interface DraftSection extends LayoutSection { id: string }
 interface FieldRef { section: number; index: number }
+interface Draft { sections: DraftSection[]; unused: LayoutField[] }
 
 let seq = 0;
 const nextId = () => `s${++seq}`;
 export const toDraft = (sections: LayoutSection[]): DraftSection[] => sections.map((s) => ({ ...s, id: nextId(), fields: [...s.fields] }));
+
+const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max));
 
 /** Move a field to another place: before `to.index` in section `to.section` (index = length appends). */
 export function moveField(sections: DraftSection[], from: FieldRef, to: FieldRef): DraftSection[] {
@@ -27,8 +42,18 @@ export function moveField(sections: DraftSection[], from: FieldRef, to: FieldRef
   if (!field) return sections;
   let index = to.index;
   if (from.section === to.section && from.index < to.index) index -= 1;
-  next[to.section]!.fields.splice(Math.max(0, Math.min(index, next[to.section]!.fields.length)), 0, field);
+  next[to.section]!.fields.splice(clamp(index, next[to.section]!.fields.length), 0, field);
   return next;
+}
+
+/** Put a field (new, or back from Unused items) at a place on the layout. */
+export function insertField(sections: DraftSection[], field: LayoutField, to: FieldRef): DraftSection[] {
+  return sections.map((s, i) => {
+    if (i !== to.section) return s;
+    const fields = [...s.fields];
+    fields.splice(clamp(to.index, fields.length), 0, field);
+    return { ...s, fields };
+  });
 }
 
 /** Move a section to another position. */
@@ -40,13 +65,16 @@ export function moveSection(sections: DraftSection[], from: number, to: number):
   return next;
 }
 
-/** The request body: section order with field keys, every field's name, the unique fields. */
-export function layoutBody(sections: DraftSection[]) {
-  const fields = sections.flatMap((s) => s.fields);
+/** The request body: section order with field keys, every field's name, the unique and required fields, the unused fields. */
+export function layoutBody(sections: DraftSection[], unused: LayoutField[] = []) {
+  const placed = sections.flatMap((s) => s.fields);
+  const all = [...placed, ...unused];
   return {
     sections: sections.map((s) => ({ name: s.name.trim(), fields: s.fields.map((f) => f.key) })),
-    labels: Object.fromEntries(fields.map((f) => [f.key, f.label.trim()])),
-    unique: fields.filter((f) => f.unique).map((f) => f.key),
+    labels: Object.fromEntries(all.map((f) => [f.key, f.label.trim()])),
+    unique: all.filter((f) => f.unique).map((f) => f.key),
+    required: placed.filter((f) => f.required).map((f) => f.key),
+    unused: unused.map((f) => f.key),
   };
 }
 
@@ -69,26 +97,61 @@ const TYPE_WORD: Record<string, string> = {
   text: 'Text', textarea: 'Long text', email: 'Email', phone: 'Phone', url: 'Web address', integer: 'Number', currency: 'Amount',
   percent: 'Percent', quantity: 'Quantity', date: 'Date', datetime: 'Date & time', boolean: 'Yes / No', picklist: 'Picklist',
   lookup: 'Lookup', state: 'State', gstin: 'GSTIN', pan: 'PAN', address: 'Address',
+  TEXT: 'Single line', TEXTAREA: 'Multi-line', EMAIL: 'Email', PHONE: 'Phone', PICKLIST: 'Pick list', MULTI_PICKLIST: 'Multi-select',
+  DATE: 'Date', DATETIME: 'Date & time', NUMBER: 'Number', DECIMAL: 'Decimal', CURRENCY: 'Currency', BOOLEAN: 'Checkbox',
+  URL: 'URL', LOOKUP: 'Lookup', FORMULA: 'Formula',
 };
+const WIDE = new Set(['textarea', 'address', 'TEXTAREA']);
+const UNIQUE_CUSTOM = new Set(['TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'URL']);
 
-/** Settings → Layouts: arrange a module's sections and fields, rename them and keep values unique. */
+/** The new-field palette: custom field types an admin drags onto the layout. */
+const PALETTE: { type: CustomFieldType; label: string; icon: ReactNode }[] = [
+  { type: 'TEXT', label: 'Single line', icon: <Type /> },
+  { type: 'TEXTAREA', label: 'Multi-line', icon: <AlignLeft /> },
+  { type: 'EMAIL', label: 'Email', icon: <Mail /> },
+  { type: 'PHONE', label: 'Phone', icon: <Phone /> },
+  { type: 'PICKLIST', label: 'Pick list', icon: <List /> },
+  { type: 'MULTI_PICKLIST', label: 'Multi-select', icon: <ListChecks /> },
+  { type: 'DATE', label: 'Date', icon: <Calendar /> },
+  { type: 'DATETIME', label: 'Date/Time', icon: <CalendarClock /> },
+  { type: 'NUMBER', label: 'Number', icon: <Hash /> },
+  { type: 'DECIMAL', label: 'Decimal', icon: <Percent /> },
+  { type: 'CURRENCY', label: 'Currency', icon: <IndianRupee /> },
+  { type: 'BOOLEAN', label: 'Checkbox', icon: <SquareCheck /> },
+  { type: 'URL', label: 'URL', icon: <Link /> },
+  { type: 'LOOKUP', label: 'Lookup', icon: <Link2 /> },
+  { type: 'FORMULA', label: 'Formula', icon: <Sigma /> },
+];
+
+type DragItem =
+  | { kind: 'field'; from: FieldRef }
+  | { kind: 'section'; from: number }
+  | { kind: 'palette'; type: CustomFieldType }
+  | { kind: 'unused'; key: string };
+
+/** Settings → Layouts: a layout builder. Arrange sections and fields, add new fields, mark them required or unique, take them off the layout. */
 export function LayoutsPage() {
   const modules = useModules();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [module, setModule] = useState('LEAD');
-  const [draft, setDraft] = useState<DraftSection[] | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState('');
   const [resetting, setResetting] = useState(false);
-  const [newSection, setNewSection] = useState('');
-  const drag = useRef<{ kind: 'field'; from: FieldRef } | { kind: 'section'; from: number } | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ type: CustomFieldType; to: FieldRef } | null>(null);
+  const drag = useRef<DragItem | null>(null);
   const [over, setOver] = useState<string | null>(null);
 
   const editor = useQuery({
     queryKey: ['admin-layout', module],
     queryFn: ({ signal }) => api<Editor>(`/admin/layouts/${module}`, { signal }),
   });
-  const load = (e: Editor) => { const d = toDraft(e.sections); setDraft(d); setSaved(JSON.stringify(layoutBody(d))); };
+  const load = (e: Editor) => {
+    const d = { sections: toDraft(e.sections), unused: [...(e.unused ?? [])] };
+    setDraft(d);
+    setSaved(JSON.stringify(layoutBody(d.sections, d.unused)));
+  };
   useEffect(() => { if (editor.data) load(editor.data); }, [editor.data]);
 
   const afterChange = async (e: Editor) => {
@@ -98,7 +161,7 @@ export function LayoutsPage() {
     await queryClient.invalidateQueries({ queryKey: ['admin-custom-fields'] });
   };
   const save = useMutation({
-    mutationFn: () => api<Editor>(`/admin/layouts/${module}`, { method: 'PUT', body: layoutBody(draft!) }),
+    mutationFn: () => api<Editor>(`/admin/layouts/${module}`, { method: 'PUT', body: layoutBody(draft!.sections, draft!.unused) }),
     onSuccess: async (e) => { await afterChange(e); toast('Layout saved'); },
   });
   const reset = useMutation({
@@ -106,11 +169,53 @@ export function LayoutsPage() {
     onSuccess: async (e) => { await afterChange(e); setResetting(false); toast('Layout reset'); },
   });
 
-  const dirty = !!draft && JSON.stringify(layoutBody(draft)) !== saved;
-  const problems = draft ? layoutProblems(draft) : [];
-  const update = (fn: (d: DraftSection[]) => DraftSection[]) => setDraft((d) => (d ? fn(d) : d));
-  const setField = (si: number, fi: number, patch: Partial<LayoutField>) =>
-    update((d) => d.map((s, i) => (i !== si ? s : { ...s, fields: s.fields.map((f, j) => (j === fi ? { ...f, ...patch } : f)) })));
+  const dirty = !!draft && JSON.stringify(layoutBody(draft.sections, draft.unused)) !== saved;
+  const problems = draft ? layoutProblems(draft.sections) : [];
+  const sections = draft?.sections ?? [];
+  const setSections = (fn: (s: DraftSection[]) => DraftSection[]) => setDraft((d) => (d ? { ...d, sections: fn(d.sections) } : d));
+  const findField = (key: string): FieldRef | null => {
+    for (let si = 0; si < sections.length; si++) {
+      const index = sections[si]!.fields.findIndex((f) => f.key === key);
+      if (index >= 0) return { section: si, index };
+    }
+    return null;
+  };
+  const patchField = (key: string, patch: Partial<LayoutField>) =>
+    setSections((d) => d.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) })));
+
+  /** Take a field off the layout, into Unused items. */
+  const removeField = (key: string) => setDraft((d) => {
+    if (!d) return d;
+    const field = d.sections.flatMap((s) => s.fields).find((f) => f.key === key);
+    if (!field) return d;
+    return { sections: d.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => f.key !== key) })), unused: [...d.unused, field] };
+  });
+  /** Bring a field back from Unused items. */
+  const restoreField = (key: string, to?: FieldRef) => setDraft((d) => {
+    if (!d || !d.sections.length) return d;
+    const field = d.unused.find((f) => f.key === key);
+    if (!field) return d;
+    const at = to ?? { section: 0, index: d.sections[0]!.fields.length };
+    return { sections: insertField(d.sections, field, at), unused: d.unused.filter((f) => f.key !== key) };
+  });
+  const addSection = () => {
+    const taken = new Set(sections.map((s) => s.name.trim().toLowerCase()));
+    let n = 1;
+    while (taken.has(`new section${n === 1 ? '' : ` ${n}`}`)) n++;
+    setSections((d) => [...d, { id: nextId(), name: `New section${n === 1 ? '' : ` ${n}`}`, fields: [] }]);
+  };
+  /** Where a new field goes when its type is clicked, not dragged: the end of the last section. */
+  const endOfLast = (): FieldRef => ({ section: sections.length - 1, index: sections[sections.length - 1]?.fields.length ?? 0 });
+
+  const created = (def: CustomFieldDefinition, to: FieldRef) => {
+    const field: LayoutField = {
+      key: `customFields.${def.apiName}`, label: def.label, defaultLabel: def.label, type: def.type, custom: true,
+      required: def.required, unique: def.unique, canBeUnique: UNIQUE_CUSTOM.has(def.type),
+      requiredLocked: false, canRequire: def.type !== 'FORMULA', removable: true,
+    };
+    setSections((d) => insertField(d, field, { section: clamp(to.section, d.length - 1), index: to.index }));
+    toast(`${def.label} added: save the layout to keep it here`);
+  };
 
   const changeModule = (m: string) => {
     if (dirty && !window.confirm('Discard the changes to this layout?')) return;
@@ -119,45 +224,50 @@ export function LayoutsPage() {
     setModule(m);
   };
 
-  // Drag and drop: a field onto a field (before it) or onto a section (at its end); a section onto a section.
-  const onDragStart = (e: DragEvent, d: NonNullable<typeof drag.current>) => {
+  // Drag and drop. Onto a field: before it. Onto a section: at its end. Onto Unused items: off the layout.
+  const onDragStart = (e: DragEvent, d: DragItem) => {
+    e.stopPropagation();
     drag.current = d;
-    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.effectAllowed = d.kind === 'palette' ? 'copy' : 'move';
     e.dataTransfer.setData('text/plain', d.kind);
   };
-  const allow = (id: string) => (e: DragEvent) => { if (drag.current) { e.preventDefault(); setOver(id); } };
-  const dropOnField = (to: FieldRef) => (e: DragEvent) => {
-    e.preventDefault(); e.stopPropagation();
-    const d = drag.current;
-    drag.current = null; setOver(null);
-    if (d?.kind === 'field') update((s) => moveField(s, d.from, to));
+  const allow = (id: string) => (e: DragEvent) => { if (drag.current) { e.preventDefault(); e.stopPropagation(); setOver(id); } };
+  const take = (e: DragEvent) => { e.preventDefault(); e.stopPropagation(); const d = drag.current; drag.current = null; setOver(null); return d; };
+  const dropAt = (to: FieldRef, d: DragItem | null) => {
+    if (!d) return;
+    if (d.kind === 'field') setSections((s) => moveField(s, d.from, to));
+    if (d.kind === 'unused') restoreField(d.key, to);
+    if (d.kind === 'palette') setAdding({ type: d.type, to });
   };
+  const dropOnField = (to: FieldRef) => (e: DragEvent) => dropAt(to, take(e));
   const dropOnSection = (si: number) => (e: DragEvent) => {
-    e.preventDefault();
-    const d = drag.current;
-    drag.current = null; setOver(null);
-    if (d?.kind === 'field') update((s) => moveField(s, d.from, { section: si, index: s[si]!.fields.length }));
-    if (d?.kind === 'section') update((s) => moveSection(s, d.from, si));
+    const d = take(e);
+    if (d?.kind === 'section') setSections((s) => moveSection(s, d.from, si));
+    else dropAt({ section: si, index: sections[si]?.fields.length ?? 0 }, d);
+  };
+  const dropOnUnused = (e: DragEvent) => {
+    const d = take(e);
+    if (d?.kind !== 'field') return;
+    const f = sections[d.from.section]?.fields[d.from.index];
+    if (!f) return;
+    if (!f.removable || f.required) toast(`${f.label} is required, so it stays on the layout`);
+    else removeField(f.key);
   };
   const endDrag = () => { drag.current = null; setOver(null); };
 
-  const addSection = () => {
-    const name = newSection.trim();
-    if (!name) return;
-    update((d) => [...d, { id: nextId(), name, fields: [] }]);
-    setNewSection('');
-  };
+  const editingRef = editing ? findField(editing) : null;
+  const editingField = editingRef ? sections[editingRef.section]!.fields[editingRef.index]! : null;
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-7xl">
       <PageHeader
         title="Layouts"
         icon={<LayoutTemplate />}
-        description="Arrange each module's form and detail page: drag fields between sections, add and order sections, rename fields and keep a field's values unique."
+        description="Build each module's form and detail page: drag fields between sections, add new fields from the palette, mark fields required or unique, and take unused ones off the layout."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setResetting(true)} disabled={!draft}><RotateCcw className="size-4" aria-hidden /> Reset to default</Button>
-            <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => editor.data && load(editor.data)}>Discard</Button>
+            <Button variant="outline" disabled={!dirty || save.isPending} onClick={() => editor.data && load(editor.data)}>Cancel</Button>
             <Button loading={save.isPending} disabled={!dirty || problems.length > 0} onClick={() => save.mutate()}>Save layout</Button>
           </div>
         }
@@ -176,82 +286,196 @@ export function LayoutsPage() {
         </div>
       )}
 
-      {!draft ? <Card><div className="p-8 text-center"><Spinner label="Loading layout" /></div></Card> : (
-        <div className="space-y-4">
-          {draft.map((s, si) => (
-            <Card key={s.id}
-              className={cn('overflow-hidden transition', over === s.id && 'ring-2 ring-brand-400')}
-              onDragOver={allow(s.id)} onDragLeave={() => setOver((o) => (o === s.id ? null : o))} onDrop={dropOnSection(si)}>
-              <section aria-label={`Section ${s.name || si + 1}`}>
-                <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-3 py-2">
+      {!draft ? <div className="rounded-xl border border-slate-200 bg-white p-8 text-center"><Spinner label="Loading layout" /></div> : (
+        <div className="grid items-start gap-5 lg:grid-cols-[15rem_1fr]">
+          {/* Sidebar: new fields, new section, unused items */}
+          <aside className="space-y-4 lg:sticky lg:top-4" aria-label="Layout tools">
+            <div className="rounded-xl border border-slate-200 bg-white">
+              <h2 className="border-b border-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">New fields</h2>
+              <ul className="grid grid-cols-2 gap-1.5 p-2">
+                {PALETTE.map((p) => (
+                  <li key={p.type}>
+                    <button type="button" draggable onDragStart={(e) => onDragStart(e, { kind: 'palette', type: p.type })} onDragEnd={endDrag}
+                      onClick={() => setAdding({ type: p.type, to: endOfLast() })} aria-label={`New ${p.label} field`}
+                      title="Drag onto a section, or click to add at the end"
+                      className="flex w-full cursor-grab items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs text-slate-700 hover:border-brand-300 hover:bg-brand-50 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-slate-400">
+                      {p.icon}<span className="truncate">{p.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="border-t border-slate-100 p-2">
+                <Button variant="outline" size="sm" className="w-full" onClick={addSection}><FolderPlus className="size-4" aria-hidden /> New section</Button>
+              </div>
+            </div>
+
+            <section aria-label="Unused items" onDragOver={allow('unused')} onDragLeave={() => setOver((o) => (o === 'unused' ? null : o))} onDrop={dropOnUnused}
+              className={cn('rounded-xl border border-slate-200 bg-white transition', over === 'unused' && 'ring-2 ring-brand-400')}>
+              <h2 className="flex items-center justify-between border-b border-slate-100 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Unused items <span className="rounded-full bg-slate-100 px-1.5 text-[11px] text-slate-600">{draft.unused.length}</span>
+              </h2>
+              {!draft.unused.length ? (
+                <p className="px-3 py-4 text-center text-xs text-slate-500">Drag a field here to take it off the layout.</p>
+              ) : (
+                <ul className="space-y-1 p-2">
+                  {draft.unused.map((f) => (
+                    <li key={f.key} draggable onDragStart={(e) => onDragStart(e, { kind: 'unused', key: f.key })} onDragEnd={endDrag}
+                      className="flex cursor-grab items-center gap-1.5 rounded-md border border-dashed border-slate-300 px-2 py-1.5 text-xs text-slate-600">
+                      <GripVertical className="size-3.5 shrink-0 text-slate-300" aria-hidden />
+                      <span className="flex-1 truncate">{f.label}</span>
+                      <button type="button" className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label={`Add ${f.label} back`} title="Add back to the layout" onClick={() => restoreField(f.key)}>
+                        <Undo2 className="size-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <p className="px-1 text-xs text-slate-500">Record history and document totals keep their own place.</p>
+          </aside>
+
+          {/* Canvas */}
+          <div className="space-y-4 rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200">
+            {sections.map((s, si) => (
+              <section key={s.id} aria-label={`Section ${s.name || si + 1}`}
+                onDragOver={allow(s.id)} onDragLeave={() => setOver((o) => (o === s.id ? null : o))} onDrop={dropOnSection(si)}
+                className={cn('rounded-xl border-2 border-dashed bg-white p-3 transition', over === s.id ? 'border-brand-400 bg-brand-50/40' : 'border-slate-300')}>
+                <div className="mb-3 flex items-center gap-2">
                   <span draggable onDragStart={(e) => onDragStart(e, { kind: 'section', from: si })} onDragEnd={endDrag}
                     className="cursor-grab text-slate-400 hover:text-slate-600" title="Drag to reorder sections" aria-hidden>
                     <GripVertical className="size-4" />
                   </span>
-                  <Input aria-label={`Section name ${si + 1}`} className="h-8 max-w-xs font-semibold" value={s.name}
-                    onChange={(e) => update((d) => d.map((x, i) => (i === si ? { ...x, name: e.target.value } : x)))} />
+                  <input aria-label={`Section name ${si + 1}`} value={s.name}
+                    onChange={(e) => setSections((d) => d.map((x, i) => (i === si ? { ...x, name: e.target.value } : x)))}
+                    className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold text-slate-800 hover:border-slate-200 focus:border-brand-400 focus:outline-none" />
                   <span className="text-xs text-slate-500">{s.fields.length} field{s.fields.length === 1 ? '' : 's'}</span>
-                  <div className="ml-auto flex items-center gap-1">
-                    <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} up`} disabled={si === 0} onClick={() => update((d) => moveSection(d, si, si - 1))}><ArrowUp className="size-4" /></Button>
-                    <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} down`} disabled={si === draft.length - 1} onClick={() => update((d) => moveSection(d, si, si + 1))}><ArrowDown className="size-4" /></Button>
-                    <Button variant="ghost" size="sm" aria-label={`Delete section ${s.name}`} disabled={s.fields.length > 0 || draft.length === 1}
-                      title={s.fields.length ? 'Move its fields out first' : undefined}
-                      onClick={() => update((d) => d.filter((_, i) => i !== si))}><Trash2 className="size-4" /></Button>
-                  </div>
+                  <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} up`} disabled={si === 0} onClick={() => setSections((d) => moveSection(d, si, si - 1))}><ArrowUp className="size-4" /></Button>
+                  <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} down`} disabled={si === sections.length - 1} onClick={() => setSections((d) => moveSection(d, si, si + 1))}><ArrowDown className="size-4" /></Button>
+                  <Button variant="ghost" size="sm" aria-label={`Delete section ${s.name}`} disabled={s.fields.length > 0 || sections.length === 1}
+                    title={s.fields.length ? 'Move its fields out first' : undefined}
+                    onClick={() => setSections((d) => d.filter((_, i) => i !== si))}><Trash2 className="size-4" /></Button>
                 </div>
                 {!s.fields.length ? (
-                  <p className="px-4 py-6 text-center text-sm text-slate-500">Drag fields here.</p>
+                  <p className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">Drag fields here.</p>
                 ) : (
-                  <ul className="divide-y divide-slate-100">
+                  <ul className="grid gap-2 sm:grid-cols-2">
                     {s.fields.map((f, fi) => {
                       const id = `${s.id}:${f.key}`;
+                      const canRemove = f.removable !== false && !f.required;
                       return (
                         <li key={f.key} draggable onDragStart={(e) => onDragStart(e, { kind: 'field', from: { section: si, index: fi } })} onDragEnd={endDrag}
-                          onDragOver={allow(id)} onDrop={dropOnField({ section: si, index: fi })}
-                          className={cn('flex flex-wrap items-center gap-2 bg-white px-3 py-2', over === id && 'border-t-2 border-t-brand-500')}>
-                          <GripVertical className="size-4 shrink-0 cursor-grab text-slate-300" aria-hidden />
-                          <Input aria-label={`Name of ${f.defaultLabel}`} className="h-8 w-56" value={f.label} onChange={(e) => setField(si, fi, { label: e.target.value })} />
-                          <span className="text-xs text-slate-500">{f.custom ? f.type.charAt(0) + f.type.slice(1).toLowerCase().replace('_', ' ') : TYPE_WORD[f.type] ?? f.type}</span>
-                          {f.label.trim() !== f.defaultLabel && <span className="text-xs text-slate-400">was {f.defaultLabel}</span>}
-                          {f.custom && <Badge tone="sky">Custom</Badge>}
-                          {f.required && <Badge tone="slate">Required</Badge>}
-                          <div className="ml-auto flex flex-wrap items-center gap-2">
-                            <span title={f.canBeUnique ? 'No two records may have the same value' : 'Only text, email, phone, web address, GSTIN, PAN and number fields can be unique'}>
-                              <Checkbox label="Unique" aria-label={`${f.label} must be unique`} className={cn('gap-1.5 text-xs', !f.canBeUnique && 'text-slate-400')}
-                                checked={f.unique} disabled={!f.canBeUnique} onChange={(e) => setField(si, fi, { unique: e.target.checked })} />
-                            </span>
-                            <Select aria-label={`Section for ${f.label}`} className="h-8 w-40 py-0 text-xs" value={si}
-                              onChange={(e) => { const to = Number(e.target.value); update((d) => moveField(d, { section: si, index: fi }, { section: to, index: d[to]!.fields.length })); }}>
-                              {draft.map((x, i) => <option key={x.id} value={i}>{x.name || `Section ${i + 1}`}</option>)}
-                            </Select>
-                            <Button variant="ghost" size="sm" aria-label={`Move ${f.label} up`} disabled={fi === 0} onClick={() => update((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi - 1 }))}><ArrowUp className="size-4" /></Button>
-                            <Button variant="ghost" size="sm" aria-label={`Move ${f.label} down`} disabled={fi === s.fields.length - 1} onClick={() => update((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi + 2 }))}><ArrowDown className="size-4" /></Button>
+                          onDragOver={allow(id)} onDrop={dropOnField({ section: si, index: fi })} aria-label={f.label}
+                          className={cn('group flex min-w-0 cursor-grab items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-xs hover:border-slate-300',
+                            f.required && 'border-l-4 border-l-red-500', WIDE.has(f.type) && 'sm:col-span-2', over === id && 'ring-2 ring-brand-400')}>
+                          <GripVertical className="size-4 shrink-0 text-slate-300 group-hover:text-slate-400" aria-hidden />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-slate-800">
+                              {f.label || <span className="text-red-600">(no name)</span>}
+                              {f.required && <span className="ml-0.5 text-red-600" aria-hidden>*</span>}
+                            </p>
+                            <p className="truncate text-xs text-slate-500">
+                              {TYPE_WORD[f.type] ?? f.type}
+                              {f.label.trim() !== f.defaultLabel && <> · was {f.defaultLabel}</>}
+                            </p>
                           </div>
+                          {f.custom && <Badge tone="sky">Custom</Badge>}
+                          {f.unique && <Badge tone="slate">Unique</Badge>}
+                          {f.requiredLocked && <span title="The app needs this field"><Lock className="size-3.5 text-slate-400" aria-label="Always required" /></span>}
+                          <Menu button={(toggle) => (
+                            <button type="button" onClick={toggle} aria-label={`Options for ${f.label}`} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          )}>
+                            {(close) => (
+                              <>
+                                {f.requiredLocked ? (
+                                  <p className="flex items-center gap-2.5 px-2.5 py-2 text-sm text-slate-400"><Lock className="size-4" /> Always required</p>
+                                ) : f.canRequire !== false && (
+                                  <MenuItem icon={f.required ? <Check /> : <span className="size-4" />} onClick={() => { patchField(f.key, { required: !f.required }); close(); }}>Mark as required</MenuItem>
+                                )}
+                                {f.canBeUnique && (
+                                  <MenuItem icon={f.unique ? <Check /> : <span className="size-4" />} onClick={() => { patchField(f.key, { unique: !f.unique }); close(); }}>Do not allow duplicate values</MenuItem>
+                                )}
+                                <MenuItem icon={<Pencil />} onClick={() => { setEditing(f.key); close(); }}>Edit properties</MenuItem>
+                                {fi > 0 && <MenuItem icon={<ArrowUp />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi - 1 })); close(); }}>Move up</MenuItem>}
+                                {fi < s.fields.length - 1 && <MenuItem icon={<ArrowDown />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi + 2 })); close(); }}>Move down</MenuItem>}
+                                {canRemove ? (
+                                  <MenuItem danger icon={<EyeOff />} onClick={() => { removeField(f.key); close(); }}>Remove field</MenuItem>
+                                ) : (
+                                  <p className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-400"><EyeOff className="size-4" /> Required fields stay on the layout</p>
+                                )}
+                              </>
+                            )}
+                          </Menu>
                         </li>
                       );
                     })}
                   </ul>
                 )}
               </section>
-            </Card>
-          ))}
-          <Card>
-            <form className="flex flex-wrap items-center gap-2 p-3" onSubmit={(e) => { e.preventDefault(); addSection(); }}>
-              <Input aria-label="New section name" placeholder="New section name" className="h-9 max-w-xs" value={newSection} onChange={(e) => setNewSection(e.target.value)} />
-              <Button type="submit" variant="outline" disabled={!newSection.trim()}><Plus className="size-4" aria-hidden /> Add section</Button>
-              <p className="text-xs text-slate-500">Record history and document totals keep their own place.</p>
-            </form>
-          </Card>
+            ))}
+            <button type="button" onClick={addSection}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 py-3 text-sm font-medium text-slate-500 hover:border-brand-400 hover:text-brand-700">
+              <FolderPlus className="size-4" aria-hidden /> Add section
+            </button>
+          </div>
         </div>
+      )}
+
+      {editingField && editingRef && (
+        <FieldProperties key={editingField.key} field={editingField} section={editingRef.section} sections={sections}
+          onClose={() => setEditing(null)}
+          onApply={(patch, section) => {
+            patchField(editingField.key, patch);
+            if (section !== editingRef.section) setSections((d) => moveField(d, editingRef, { section, index: d[section]!.fields.length }));
+            setEditing(null);
+          }} />
+      )}
+
+      {adding && (
+        <AddFieldDialog key={`${adding.type}:${adding.to.section}:${adding.to.index}`} module={module} open initialType={adding.type}
+          onClose={() => setAdding(null)} onCreated={(def) => created(def, adding.to)} />
       )}
 
       <Dialog open={resetting} onClose={() => setResetting(false)} title="Reset this layout?"
         footer={<><Button variant="outline" onClick={() => setResetting(false)}>Cancel</Button><Button variant="destructive" loading={reset.isPending} onClick={() => reset.mutate()}>Reset</Button></>}>
         <div className="space-y-3 px-5 py-4 text-sm text-slate-600">
-          <p>Sections, field order, standard field names and unique standard fields go back to the app&apos;s default. Custom fields keep their names and unique setting.</p>
+          <p>Sections, field order, standard field names, required and unique standard fields and unused items go back to the app&apos;s default. Custom fields keep their names, required and unique settings.</p>
           <ErrorAlert error={reset.error} />
         </div>
       </Dialog>
     </div>
+  );
+}
+
+/** Edit properties: the field's name, its section, required and unique. */
+function FieldProperties({ field, section, sections, onClose, onApply }: {
+  field: LayoutField; section: number; sections: DraftSection[];
+  onClose: () => void; onApply: (patch: Partial<LayoutField>, section: number) => void;
+}) {
+  const [label, setLabel] = useState(field.label);
+  const [to, setTo] = useState(section);
+  const [required, setRequired] = useState(field.required);
+  const [unique, setUnique] = useState(field.unique);
+  return (
+    <Dialog open onClose={onClose} title={`Edit properties: ${field.defaultLabel}`}
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={!label.trim()} onClick={() => onApply({ label, required, unique }, to)}>Done</Button></>}>
+      <form className="space-y-4 px-5 py-4" onSubmit={(e) => { e.preventDefault(); if (label.trim()) onApply({ label, required, unique }, to); }}>
+        <Field label="Field name" hint={label.trim() !== field.defaultLabel ? `Default name: ${field.defaultLabel}` : undefined}>
+          {(p) => <Input {...p} aria-label={`Name of ${field.defaultLabel}`} value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />}
+        </Field>
+        <Field label="Section">
+          {(p) => <Select {...p} aria-label={`Section for ${field.label}`} value={to} onChange={(e) => setTo(Number(e.target.value))}>
+            {sections.map((x, i) => <option key={x.id} value={i}>{x.name || `Section ${i + 1}`}</option>)}
+          </Select>}
+        </Field>
+        <div className="space-y-2">
+          <Checkbox label="Mark as required" checked={field.requiredLocked || required}
+            disabled={field.requiredLocked || field.canRequire === false} onChange={(e) => setRequired(e.target.checked)} />
+          {field.canBeUnique && <Checkbox label="Do not allow duplicate values" checked={unique} onChange={(e) => setUnique(e.target.checked)} />}
+        </div>
+        <button type="submit" hidden />
+      </form>
+    </Dialog>
   );
 }

@@ -15,12 +15,17 @@ export const TYPE_LABELS: Record<CustomFieldType, string> = {
 };
 const UNIQUE_TYPES: CustomFieldType[] = ['TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'URL'];
 
-function AddFieldDialog({ module, open, onClose }: { module: string; open: boolean; onClose: () => void }) {
+export function AddFieldDialog({ module, open, onClose, initialType = 'TEXT', onCreated }: {
+  module: string; open: boolean; onClose: () => void;
+  /** The type picked before opening (e.g. dragged from the Layouts palette). */
+  initialType?: CustomFieldType;
+  onCreated?: (field: CustomFieldDefinition) => void;
+}) {
   const queryClient = useQueryClient();
   const [label, setLabel] = useState('');
   const [apiName, setApiName] = useState('');
   const [apiNameTouched, setApiNameTouched] = useState(false);
-  const [type, setType] = useState<CustomFieldType>('TEXT');
+  const [type, setType] = useState<CustomFieldType>(initialType);
   const [required, setRequired] = useState(false);
   const [unique, setUnique] = useState(false);
   const [values, setValues] = useState('');
@@ -48,7 +53,8 @@ function AddFieldDialog({ module, open, onClose }: { module: string; open: boole
         body: { module, label: label.trim(), apiName, type, required: type !== 'FORMULA' && required, unique: UNIQUE_TYPES.includes(type) && unique, options },
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (created) => {
+      onCreated?.(created);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin-custom-fields'] }),
         queryClient.invalidateQueries({ queryKey: ['custom-fields'] }),
