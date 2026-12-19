@@ -8,7 +8,7 @@ import { AppError } from '../errors/app-error';
 import { LayoutsService } from '../layouts/layouts';
 import { moduleDef } from '../records/module-def';
 import { ZodPipe } from '../validation/zod';
-import { MODULES, SYSTEM_PERMISSIONS, type ModuleName } from './catalog';
+import { MODULES, SYSTEM_PERMISSIONS, isSharedModule, type ModuleName } from './catalog';
 import { RequireSystemPermission } from './decorators';
 
 /** What each special permission allows, for the profile editor. */
@@ -63,7 +63,8 @@ export class AccessAdminService {
   async catalog() {
     const modules = await Promise.all(MODULES.map(async (m) => {
       const def = moduleDef(m);
-      if (!def) return { module: m, label: moduleLabel(m), fields: [] };
+      const shared = isSharedModule(m);
+      if (!def) return { module: m, label: moduleLabel(m), shared, fields: [] };
       const [layout, defs] = await Promise.all([this.layouts.effective(m), this.customFields.definitions(m)]);
       const fields = [
         ...def.fields.filter((f) => f.section !== 'System').map((f) => ({
@@ -72,7 +73,7 @@ export class AccessAdminService {
         })),
         ...defs.map((d) => ({ key: CF + d.apiName, label: d.label, required: d.required, readOnly: d.type === 'FORMULA' })),
       ];
-      return { module: m, label: moduleLabel(m), fields };
+      return { module: m, label: moduleLabel(m), shared, fields };
     }));
     return {
       modules,
@@ -230,7 +231,8 @@ export class AccessAdminService {
         seen.add(m.module);
         const any = m.canCreate || m.canEdit || m.canDelete || m.canImport || m.canExport;
         if (any && !m.canView) throw at('give View before other rights');
-        const viewScope: RecordScope = m.canView ? m.viewScope : 'NONE';
+        // Catalogue modules are seen org-wide by anyone who can view them; store what is enforced.
+        const viewScope: RecordScope = !m.canView ? 'NONE' : isSharedModule(m.module) ? 'ALL' : m.viewScope;
         if (m.canView && viewScope === 'NONE') throw at('choose whose records it sees');
         const edits = m.canEdit || m.canDelete;
         const editScope: RecordScope = edits ? m.editScope : 'NONE';

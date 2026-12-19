@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/Toast';
 import { setAccessToken } from '@/lib/api';
 import { AuthProvider } from '@/lib/auth';
-import { editScopes, ProfilesPage, setRight, type AccessProfile, type AccessRole, type Catalog, type ModuleRights } from './AccessPage';
+import { editScopes, ProfilesPage, setAllViewScopes, setRight, type AccessProfile, type AccessRole, type Catalog, type ModuleRights } from './AccessPage';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const none = (module: string): ModuleRights => ({ module, canView: false, canCreate: false, canEdit: false, canDelete: false, canImport: false, canExport: false, viewScope: 'NONE', editScope: 'NONE' });
@@ -66,6 +66,16 @@ describe('profile rights', () => {
     expect(setRight(edit, 'canView', false)).toEqual(none('LEAD'));
     expect(editScopes('TEAM')).toEqual(['OWN', 'TEAM']);
     expect(editScopes('ALL')).toEqual(['OWN', 'SUBORDINATES', 'TEAM', 'TERRITORY', 'ALL']);
+  });
+
+  it('sets “Sees” on every viewable module, narrowing edits and leaving the catalogue alone', () => {
+    const deal = { ...setRight(none('DEAL'), 'canEdit', true), viewScope: 'ALL' as const, editScope: 'ALL' as const };
+    const product = { ...setRight(none('PRODUCT'), 'canView', true), viewScope: 'ALL' as const };
+    const rows = setAllViewScopes([deal, product, none('LEAD')], 'OWN', new Set(['PRODUCT']));
+    expect(rows[0]).toMatchObject({ viewScope: 'OWN', editScope: 'OWN' });
+    expect(rows[1]).toEqual(product);
+    expect(rows[2]).toEqual(none('LEAD'));
+    expect(setAllViewScopes([rows[0]!], 'ALL', new Set())[0]).toMatchObject({ viewScope: 'ALL', editScope: 'OWN' });
   });
 });
 

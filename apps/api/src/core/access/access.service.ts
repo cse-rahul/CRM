@@ -3,7 +3,7 @@ import { Prisma, type FieldAccess, type ProfileModulePermission, type RecordScop
 import { RequestContext, type Principal } from '../context/request-context';
 import { DatabaseService } from '../database/database.service';
 import { AppError } from '../errors/app-error';
-import type { ModuleAction, ModuleName } from './catalog';
+import { isSharedModule, type ModuleAction, type ModuleName } from './catalog';
 
 const ACTION_FLAG: Record<ModuleAction, keyof ProfileModulePermission> = {
   view: 'canView',
@@ -84,6 +84,8 @@ export class AccessService {
     const perm = await this.modulePermission(module);
     const scope: RecordScope = !perm ? 'NONE' : mode === 'view' ? perm.viewScope : perm.editScope;
     if (scope === 'ALL') return { all: true };
+    // Catalogue data is org-wide: viewing it is never limited to one's own records.
+    if (mode === 'view' && perm?.canView && scope !== 'NONE' && isSharedModule(module)) return { all: true };
 
     const spec = { all: false as const, ownerIds: [] as string[], ownerRolesBelow: [] as string[], ownerRoleSubtrees: [] as string[], territoryIds: [] as string[], recordIds: [] as string[] };
     if (scope === 'NONE') return spec;

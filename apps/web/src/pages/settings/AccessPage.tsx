@@ -23,7 +23,7 @@ export interface AccessProfile {
   modules: ModuleRights[]; fields: { module: string; field: string; access: Access }[]; _count: { users: number };
 }
 export interface Catalog {
-  modules: { module: string; label: string; fields: { key: string; label: string; required: boolean; readOnly: boolean }[] }[];
+  modules: { module: string; label: string; shared?: boolean; fields: { key: string; label: string; required: boolean; readOnly: boolean }[] }[];
   systemPermissions: { key: string; label: string; description: string }[];
 }
 export interface AccessRole {
@@ -32,7 +32,7 @@ export interface AccessRole {
 }
 
 const SCOPE_LABEL: Record<Scope, string> = {
-  NONE: '—', OWN: 'Own records', SUBORDINATES: 'Own + subordinates', TEAM: 'Own + team', TERRITORY: 'Own + territory', ALL: 'All records',
+  NONE: '—', OWN: 'Private — own only', SUBORDINATES: 'Own + subordinates', TEAM: 'Own + team', TERRITORY: 'Own + territory', ALL: 'Public — all records',
 };
 const SCOPES: Scope[] = ['OWN', 'SUBORDINATES', 'TEAM', 'TERRITORY', 'ALL'];
 const RIGHTS = [
@@ -63,6 +63,15 @@ export function setRight(m: ModuleRights, right: Right, on: boolean): ModuleRigh
 
 /** Whose records a profile may edit, given whose it sees: the same, its own, or anything when it sees all. */
 export const editScopes = (view: Scope): Scope[] => SCOPES.filter((s) => s === view || s === 'OWN' || view === 'ALL');
+
+/** Change what one module sees, narrowing what it edits if that would go beyond what it sees. */
+export const setViewScope = (m: ModuleRights, viewScope: Scope): ModuleRights => ({
+  ...m, viewScope, editScope: m.editScope === 'NONE' || editScopes(viewScope).includes(m.editScope) ? m.editScope : viewScope,
+});
+
+/** Set "Sees" on every module the profile can view, except catalogue modules, which are always seen in full. */
+export const setAllViewScopes = (modules: ModuleRights[], viewScope: Scope, shared: ReadonlySet<string>): ModuleRights[] =>
+  modules.map((m) => (m.canView && !shared.has(m.module) ? setViewScope(m, viewScope) : m));
 
 interface Draft { name: string; description: string; systemPermissions: string[]; modules: ModuleRights[]; fields: Record<string, Access> }
 const toDraft = (p: AccessProfile, catalog: Catalog): Draft => ({
@@ -177,6 +186,8 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
   const setModule = (i: number, m: ModuleRights) => setDraft((d) => ({ ...d, modules: d.modules.map((x, j) => (j === i ? m : x)) }));
   const label = (module: string) => catalog.modules.find((m) => m.module === module)?.label ?? module;
   const fields = catalog.modules.find((m) => m.module === fieldModule)?.fields ?? [];
+  const shared = useMemo(() => new Set(catalog.modules.filter((m) => m.shared).map((m) => m.module)), [catalog]);
+  const [bulkScope, setBulkScope] = useState<Scope | ''>('');
 
   return (
     <div className="space-y-5">
@@ -207,9 +218,27 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
 
       <Card className="overflow-hidden">
         <CardHeader title="Module rights" />
-        <p className="px-5 pb-2 text-xs text-slate-500">
-          “Sees” and “Edits” decide whose records: their own, their own plus their subordinates’ in the role hierarchy, their team’s or territory’s, or all records.
-        </p>
+        <div className="space-y-1 px-5 pb-2 text-xs text-slate-500">
+          <p>
+            “Sees” and “Edits” decide whose records: <strong>Private</strong> (their own), their own plus their subordinates’ in the role hierarchy,
+            their team’s or territory’s, or <strong>Public</strong> (all records). Set this per module for each profile — for example Accounts public and Deals private.
+          </p>
+          <p>Products and price books are the shared catalogue: anyone who can view them sees them all, so quotes and invoices can always pick any product.</p>
+        </div>
+        {!locked && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-2 text-xs">
+            <span className="text-slate-600">Set “Sees” on every module it can view:</span>
+            <Select aria-label="Sees on every module" className="h-8 w-48 py-0 text-xs" value={bulkScope} onChange={(e) => setBulkScope(e.target.value as Scope | '')}>
+              <option value="">Choose…</option>
+              {SCOPES.map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}
+            </Select>
+            <Button size="sm" variant="outline" disabled={!bulkScope}
+              onClick={() => { if (bulkScope) { setDraft((d) => ({ ...d, modules: setAllViewScopes(d.modules, bulkScope, shared) })); setBulkScope(''); } }}>
+              Apply to all
+            </Button>
+            <span className="text-slate-400">Then adjust single modules below, and save.</span>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600">
@@ -223,7 +252,10 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
             <tbody className="divide-y divide-slate-100">
               {draft.modules.map((m, i) => (
                 <tr key={m.module} className={cn(!m.canView && 'text-slate-400')}>
-                  <th scope="row" className="px-4 py-1.5 text-left font-medium">{label(m.module)}</th>
+                  <th scope="row" className="px-4 py-1.5 text-left font-medium">
+                    {label(m.module)}
+                    {shared.has(m.module) && <Badge tone="sky" className="ml-2">Shared catalogue</Badge>}
+                  </th>
                   {RIGHTS.map((r) => (
                     <td key={r.key} className="px-2 py-1.5 text-center">
                       <input type="checkbox" aria-label={`${label(m.module)}: ${r.label}`} checked={m[r.key]} disabled={locked}
@@ -231,20 +263,19 @@ function ProfileEditor({ profile, catalog, profiles, onDeleted }: { profile: Acc
                     </td>
                   ))}
                   <td className="px-2 py-1.5">
-                    <Select aria-label={`${label(m.module)}: sees`} className="h-8 w-44 py-0 text-xs" disabled={locked || !m.canView} value={m.canView ? m.viewScope : 'NONE'}
-                      onChange={(e) => {
-                        const viewScope = e.target.value as Scope;
-                        setModule(i, { ...m, viewScope, editScope: m.editScope === 'NONE' || editScopes(viewScope).includes(m.editScope) ? m.editScope : viewScope });
-                      }}>
+                    <Select aria-label={`${label(m.module)}: sees`} className="h-8 w-48 py-0 text-xs" disabled={locked || !m.canView || shared.has(m.module)}
+                      title={shared.has(m.module) ? 'Catalogue data: everyone who can view it sees all of it' : undefined}
+                      value={!m.canView ? 'NONE' : shared.has(m.module) ? 'ALL' : m.viewScope}
+                      onChange={(e) => setModule(i, setViewScope(m, e.target.value as Scope))}>
                       {!m.canView && <option value="NONE">—</option>}
                       {SCOPES.map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}
                     </Select>
                   </td>
                   <td className="px-2 py-1.5">
-                    <Select aria-label={`${label(m.module)}: edits`} className="h-8 w-44 py-0 text-xs" disabled={locked || !(m.canEdit || m.canDelete)} value={m.editScope}
+                    <Select aria-label={`${label(m.module)}: edits`} className="h-8 w-48 py-0 text-xs" disabled={locked || !(m.canEdit || m.canDelete)} value={m.editScope}
                       onChange={(e) => setModule(i, { ...m, editScope: e.target.value as Scope })}>
                       {!(m.canEdit || m.canDelete) && <option value="NONE">—</option>}
-                      {editScopes(m.viewScope).map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}
+                      {editScopes(shared.has(m.module) ? 'ALL' : m.viewScope).map((s) => <option key={s} value={s}>{SCOPE_LABEL[s]}</option>)}
                     </Select>
                   </td>
                 </tr>

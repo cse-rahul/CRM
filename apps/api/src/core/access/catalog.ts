@@ -7,6 +7,14 @@ export const MODULES = [
 ] as const;
 export type ModuleName = (typeof MODULES)[number];
 
+/**
+ * Catalogue modules: reference data the whole organisation sells from (products, price books). Anyone whose
+ * profile can view one sees every record, so a quote or invoice can always pick from the full catalogue.
+ * Who may change them still follows the profile's edit scope.
+ */
+export const SHARED_MODULES: readonly ModuleName[] = ['PRODUCT', 'PRICE_BOOK'];
+export const isSharedModule = (m: ModuleName): boolean => SHARED_MODULES.includes(m);
+
 export type ModuleAction = 'view' | 'create' | 'edit' | 'delete' | 'import' | 'export';
 
 /** Special actions, granted per profile in Profile.systemPermissions. */

@@ -124,6 +124,35 @@ describe('profiles', () => {
     expect((await put(admin, `/admin/access/profiles/${inside.id}`, body(inside, { modules: wide })).expect(400)).body.message).toMatch(/only edit records it can see/);
   });
 
+  it('keeps modules private or public per profile, while the product catalogue is always seen in full', async () => {
+    const profiles: ProfileRow[] = (await get(admin, '/admin/access/profiles').expect(200)).body;
+    const execProfile = profiles.find((p) => p.name === 'Sales Executive')!;
+    const created = (await post(admin, '/admin/access/profiles', { name: 'Field Sales', cloneFrom: execProfile.id }).expect(201)).body;
+    const field: ProfileRow = created.profiles.find((p: ProfileRow) => p.id === created.id);
+    // Accounts public, leads private, and an attempt to make products private.
+    const modules = body(field).modules.map((m) =>
+      m.module === 'ACCOUNT' ? { ...m, viewScope: 'ALL' }
+        : m.module === 'LEAD' ? { ...m, viewScope: 'OWN', editScope: 'OWN' }
+          : m.module === 'PRODUCT' ? { ...m, canView: true, canCreate: true, canEdit: true, viewScope: 'OWN', editScope: 'OWN' }
+            : m);
+    const saved: ProfileRow[] = (await put(admin, `/admin/access/profiles/${field.id}`, body(field, { modules })).expect(200)).body;
+    const product = saved.find((p) => p.id === field.id)!.modules.find((m) => m.module === 'PRODUCT')!;
+    expect(product).toMatchObject({ viewScope: 'ALL', editScope: 'OWN' });
+    expect((await get(admin, '/admin/access/catalog').expect(200)).body.modules.find((m: { module: string }) => m.module === 'PRODUCT').shared).toBe(true);
+
+    w.tenant.profiles['Field Sales'] = field.id;
+    const caller = await w.user({ role: 'ceo/sales/exec', profile: 'Field Sales' });
+    const adminProduct = (await post(admin, '/products', { name: 'Catalogue item', unitPrice: '100', taxRate: '18' }).expect(201)).body.id;
+    const adminAccount = (await post(admin, '/accounts', { name: 'Shared account' }).expect(201)).body.id;
+    const adminLead = (await post(admin, '/leads', { lastName: 'Private lead' }).expect(201)).body.id;
+    const ids = async (path: string) => ((await get(caller, `${path}?limit=200`).expect(200)).body.items as { id: string }[]).map((r) => r.id);
+    expect(await ids('/products')).toContain(adminProduct);
+    expect(await ids('/accounts')).toContain(adminAccount);
+    expect(await ids('/leads')).not.toContain(adminLead);
+    // Seeing the catalogue does not mean editing it: edits still follow the profile.
+    await w.http().patch(api(`/products/${adminProduct}`)).set(bearer(caller)).send({ name: 'Renamed' }).expect((r) => expect([403, 404]).toContain(r.status));
+  });
+
   it('keeps the Administrator profile, the starter profiles and your own access', async () => {
     const profiles: ProfileRow[] = (await get(admin, '/admin/access/profiles').expect(200)).body;
     const administrator = profiles.find((p) => p.name === 'Administrator')!;
