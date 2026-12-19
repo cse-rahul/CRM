@@ -1,7 +1,7 @@
 import { validateGstin } from '@crm/gst';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Copy } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
@@ -15,7 +15,7 @@ import { useAuth } from '@/lib/auth';
 import { isFieldVisible, recordTitle } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
 import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
-import { cn } from '@/lib/utils';
+import { sectionColumns } from '@/lib/layout';
 
 type Values = Record<string, unknown>;
 
@@ -311,7 +311,8 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                 <Card>
                   <CardHeader title={section} />
                   <div className="grid gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
-                    {items.map((f) => (
+                    {sectionColumns<ReactNode>([
+                      ...items.map((f) => ({ at: f, item: (
                       <Field
                         key={f.name}
                         label={f.label}
@@ -322,7 +323,6 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                             <Copy className="size-3" aria-hidden /> Same as billing address
                           </button>
                         ) : f.hint}
-                        className={cn((f.type === 'textarea' || f.type === 'address') && 'sm:col-span-2')}
                       >
                         {(p) => (
                           <FieldInput
@@ -341,14 +341,14 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                           />
                         )}
                       </Field>
-                    ))}
-                    {customItems.map((c) => (
+                      ) })),
+                      ...customItems.map((c) => ({ at: c, item: (
                       <Field key={c.apiName} label={c.label} required={isRequired(`customFields.${c.apiName}`, c.required)} error={errors[`customFields.${c.apiName}`]}
-                        hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}
-                        className={cn((c.type === 'TEXTAREA' || c.type === 'MULTI_PICKLIST') && 'sm:col-span-2')}>
+                        hint={c.type === 'FORMULA' ? 'Calculated automatically' : undefined}>
                         {(p) => <CustomFieldInput field={c} control={p} value={custom[c.apiName]} onChange={(v) => change(values, { ...custom, [c.apiName]: v })} />}
                       </Field>
-                    ))}
+                      ) })),
+                    ]).map((column, i) => <div key={i} className="space-y-4">{column}</div>)}
                   </div>
                 </Card>
               )}

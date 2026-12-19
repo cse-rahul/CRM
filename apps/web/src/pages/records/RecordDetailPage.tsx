@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
@@ -18,6 +18,7 @@ import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STA
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import { evaluateRules } from '@/lib/rules';
 import type { CustomField, DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
+import { sectionColumns } from '@/lib/layout';
 import { cn } from '@/lib/utils';
 
 export function RecordDetailPage() {
@@ -388,10 +389,11 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
         <Card key={s}>
           <CardHeader title={s} />
           <dl className="grid gap-x-8 px-5 pb-2 sm:grid-cols-2">
-            {shown.filter((f) => f.section === s).map((f) => {
+            {sectionColumns<ReactNode>([
+            ...shown.filter((f) => f.section === s).map((f) => {
               const v = renderValue(f, row, link);
-              return (
-                <InlineField key={f.name} label={f.label} wide={f.type === 'textarea' || f.type === 'address'} field={f} row={row}
+              return { at: f, item: (
+                <InlineField key={f.name} label={f.label} field={f} row={row}
                   editable={inlineStandard(f)} editing={editingField === f.name} onEditingChange={(on) => setEditingField(on ? f.name : null)}
                   onSave={saveField(f.label)} pending={patcher.pending}>
                   {f.type === 'url' && row[f.name] ? <a href={String(row[f.name])} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">{String(row[f.name])}</a>
@@ -399,16 +401,17 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                     : f.type === 'phone' && row[f.name] ? <a href={`tel:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : STATUS_FIELDS.has(f.name) && v ? <Badge tone={statusTone(v)} dot>{v}</Badge> : v}
                 </InlineField>
-              );
-            })}
-            {customShown.filter((c) => (c.section ?? CUSTOM_SECTION) === s).map((c) => (
-              <InlineField key={c.apiName} label={c.label} wide={c.type === 'TEXTAREA'} custom={c} row={row}
+              ) };
+            }),
+            ...customShown.filter((c) => (c.section ?? CUSTOM_SECTION) === s).map((c) => ({ at: c, item: (
+              <InlineField key={c.apiName} label={c.label} custom={c} row={row}
                 editable={inlineCustom(c)} editing={editingField === `customFields.${c.apiName}`}
                 onEditingChange={(on) => setEditingField(on ? `customFields.${c.apiName}` : null)}
                 onSave={saveField(c.label)} pending={patcher.pending}>
                 {formatCustom(c, row)}
               </InlineField>
-            ))}
+            ) })),
+            ]).map((column, i) => <div key={i}>{column}</div>)}
           </dl>
         </Card>
       ))}

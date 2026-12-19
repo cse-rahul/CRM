@@ -116,9 +116,9 @@ export class MetaController {
     const access = (name: string) => fa.get(name) ?? 'WRITE';
     // The organisation's layout: section order, where each field sits and in what order, names, unique fields.
     const layout = await this.layouts.effective(m);
-    const place = new Map<string, { section: string; at: number }>();
+    const place = new Map<string, { section: string; column: number; at: number }>();
     let at = 0;
-    for (const s of layout.sections) for (const k of s.fields) place.set(k, { section: s.name, at: at++ });
+    for (const s of layout.sections) s.columns.forEach((col, column) => { for (const k of col) place.set(k, { section: s.name, column, at: at++ }); });
     const position = (k: string) => place.get(k)?.at ?? Number.MAX_SAFE_INTEGER;
     // Fields taken off the layout keep working in lists and filters but have no section on forms and detail pages.
     const unused = new Set(layout.unused);
@@ -127,7 +127,7 @@ export class MetaController {
       .sort((a, b) => position(a.name) - position(b.name))
       .filter((f) => access(f.name) !== 'HIDDEN')
       .map((f) => ({
-        name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: sectionOf(f.name, f.section),
+        name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: sectionOf(f.name, f.section), column: place.get(f.name)?.column, position: place.get(f.name)?.at,
         unique: layout.unique.has(f.name),
         required: !!f.required || layout.required.has(f.name), readOnly: !!f.readOnly || access(f.name) === 'READ',
         options: layout.options[f.name] ?? f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen,
@@ -140,6 +140,7 @@ export class MetaController {
       .map((d) => ({
         id: d.id, apiName: d.apiName, label: d.label, type: d.type, required: d.required, unique: d.unique,
         options: d.options, sortOrder: d.sortOrder, section: sectionOf(`customFields.${d.apiName}`, 'Additional information'),
+        column: place.get(`customFields.${d.apiName}`)?.column, position: place.get(`customFields.${d.apiName}`)?.at,
         readOnly: d.type === 'FORMULA' || access(`customFields.${d.apiName}`) === 'READ',
       }));
     const can = Object.fromEntries(

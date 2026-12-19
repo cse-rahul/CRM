@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlignLeft, ArrowDown, ArrowUp, Calendar, CalendarClock, Check, EyeOff, FolderPlus, GripVertical, Hash, IndianRupee, ChevronLeft, LayoutTemplate,
+  AlignLeft, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calendar, CalendarClock, Check, EyeOff, FolderPlus, GripVertical, Hash, IndianRupee, ChevronLeft, LayoutTemplate,
   Link, Link2, List, ListChecks, Lock, Mail, MoreHorizontal, Pencil, Percent, Phone, RotateCcw, Sigma, SquareCheck, Trash2, Type, Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -42,38 +42,57 @@ export interface Picklist {
   /** Other modules sharing this list (lead source, salutation). */
   sharedWith: string[];
 }
-export interface LayoutSection { name: string; fields: LayoutField[] }
+/** A section from the server: its two columns (left, right), or one list to split into two. */
+export interface LayoutSection { name: string; columns?: [LayoutField[], LayoutField[]]; fields?: LayoutField[] }
 interface Editor { module: string; label: string; plural: string; sections: LayoutSection[]; unused?: LayoutField[] }
-/** A section being edited: a stable id for React keys while its name changes. */
-export interface DraftSection extends LayoutSection { id: string }
-interface FieldRef { section: number; index: number }
+/** A section being edited: a stable id for React keys while its name changes, and its two columns top to bottom. */
+export interface DraftSection { id: string; name: string; columns: [LayoutField[], LayoutField[]] }
+/** A place on the layout: section, column (0 left, 1 right), position in the column. */
+export interface FieldRef { section: number; column: 0 | 1; index: number }
 interface Draft { sections: DraftSection[]; unused: LayoutField[] }
 
 let seq = 0;
 const nextId = () => `s${++seq}`;
-export const toDraft = (sections: LayoutSection[]): DraftSection[] => sections.map((s) => ({ ...s, id: nextId(), fields: [...s.fields] }));
+/** The column a field joins when none is chosen: the shorter one, the left on a tie. */
+export const shorterColumn = (s: Pick<DraftSection, 'columns'>): 0 | 1 => (s.columns[0].length <= s.columns[1].length ? 0 : 1);
+const splitColumns = (fields: LayoutField[]): [LayoutField[], LayoutField[]] => {
+  const c: [LayoutField[], LayoutField[]] = [[], []];
+  for (const f of fields) c[shorterColumn({ columns: c })].push(f);
+  return c;
+};
+export const toDraft = (sections: LayoutSection[]): DraftSection[] => sections.map((s) => ({
+  id: nextId(), name: s.name, columns: s.columns ? [[...s.columns[0]], [...s.columns[1]]] : splitColumns(s.fields ?? []),
+}));
+/** A section's fields, left column first. */
+export const fieldsOf = (s: DraftSection) => [...s.columns[0], ...s.columns[1]];
+const clone = (sections: DraftSection[]) => sections.map((s) => ({ ...s, columns: [[...s.columns[0]], [...s.columns[1]]] as [LayoutField[], LayoutField[]] }));
+/** Change or drop fields across every column. */
+const mapFields = (sections: DraftSection[], fn: (f: LayoutField) => LayoutField | null): DraftSection[] =>
+  sections.map((s) => ({ ...s, columns: [s.columns[0].map(fn).filter((f): f is LayoutField => !!f), s.columns[1].map(fn).filter((f): f is LayoutField => !!f)] }));
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max));
 
-/** Move a field to another place: before `to.index` in section `to.section` (index = length appends). */
+/**
+ * Move a field to another place: before `to.index` in column `to.column` of section `to.section` (index = length
+ * appends). Only the two columns involved change: the fields of every other column stay where they are.
+ */
 export function moveField(sections: DraftSection[], from: FieldRef, to: FieldRef): DraftSection[] {
-  const next = sections.map((s) => ({ ...s, fields: [...s.fields] }));
-  const [field] = next[from.section]!.fields.splice(from.index, 1);
+  const next = clone(sections);
+  const [field] = next[from.section]!.columns[from.column].splice(from.index, 1);
   if (!field) return sections;
   let index = to.index;
-  if (from.section === to.section && from.index < to.index) index -= 1;
-  next[to.section]!.fields.splice(clamp(index, next[to.section]!.fields.length), 0, field);
+  if (from.section === to.section && from.column === to.column && from.index < to.index) index -= 1;
+  const dest = next[to.section]!.columns[to.column];
+  dest.splice(clamp(index, dest.length), 0, field);
   return next;
 }
 
 /** Put a field (new, or back from Unused items) at a place on the layout. */
 export function insertField(sections: DraftSection[], field: LayoutField, to: FieldRef): DraftSection[] {
-  return sections.map((s, i) => {
-    if (i !== to.section) return s;
-    const fields = [...s.fields];
-    fields.splice(clamp(to.index, fields.length), 0, field);
-    return { ...s, fields };
-  });
+  const next = clone(sections);
+  const dest = next[to.section]!.columns[to.column];
+  dest.splice(clamp(to.index, dest.length), 0, field);
+  return next;
 }
 
 /** Move a section to another position. */
@@ -85,12 +104,12 @@ export function moveSection(sections: DraftSection[], from: number, to: number):
   return next;
 }
 
-/** The request body: section order with field keys, every field's name, the unique and required fields, the unused fields. */
+/** The request body: sections with their two columns of field keys, every field's name, the unique and required fields, the unused fields, picklist values. */
 export function layoutBody(sections: DraftSection[], unused: LayoutField[] = []) {
-  const placed = sections.flatMap((s) => s.fields);
+  const placed = sections.flatMap(fieldsOf);
   const all = [...placed, ...unused];
   return {
-    sections: sections.map((s) => ({ name: s.name.trim(), fields: s.fields.map((f) => f.key) })),
+    sections: sections.map((s) => ({ name: s.name.trim(), columns: [s.columns[0].map((f) => f.key), s.columns[1].map((f) => f.key)] as [string[], string[]] })),
     labels: Object.fromEntries(all.map((f) => [f.key, f.label.trim()])),
     unique: all.filter((f) => f.unique).map((f) => f.key),
     required: placed.filter((f) => f.required).map((f) => f.key),
@@ -104,7 +123,7 @@ export function dropKey(body: ReturnType<typeof layoutBody>, key: string): Retur
   const labels = { ...body.labels };
   delete labels[key];
   return {
-    sections: body.sections.map((s) => ({ ...s, fields: s.fields.filter((k) => k !== key) })),
+    sections: body.sections.map((s) => ({ ...s, columns: [s.columns[0].filter((k) => k !== key), s.columns[1].filter((k) => k !== key)] as [string[], string[]] })),
     labels,
     unique: body.unique.filter((k) => k !== key),
     required: body.required.filter((k) => k !== key),
@@ -124,7 +143,7 @@ export function layoutProblems(sections: DraftSection[]): string[] {
     else if (n === 'system' || n === 'totals') out.push(`"${s.name.trim()}" is kept by the app; choose another section name.`);
     seen.add(n);
   }
-  if (sections.some((s) => s.fields.some((f) => !f.label.trim()))) out.push('Every field needs a name.');
+  if (sections.some((s) => fieldsOf(s).some((f) => !f.label.trim()))) out.push('Every field needs a name.');
   return [...new Set(out)];
 }
 
@@ -136,7 +155,6 @@ const TYPE_WORD: Record<string, string> = {
   DATE: 'Date', DATETIME: 'Date & time', NUMBER: 'Number', DECIMAL: 'Decimal', CURRENCY: 'Currency', BOOLEAN: 'Checkbox',
   URL: 'URL', LOOKUP: 'Lookup', FORMULA: 'Formula',
 };
-const WIDE = new Set(['textarea', 'address', 'TEXTAREA']);
 const UNIQUE_CUSTOM = new Set(['TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'URL']);
 
 /** The new-field palette: custom field types an admin drags onto the layout. */
@@ -205,7 +223,7 @@ export function LayoutsPage() {
     mutationFn: (f: LayoutField) => api(`/admin/custom-fields/${f.id}`, { method: 'DELETE' }),
     onSuccess: async (_r, f) => {
       setDraft((d) => (d ? {
-        sections: d.sections.map((s) => ({ ...s, fields: s.fields.filter((x) => x.key !== f.key) })),
+        sections: mapFields(d.sections, (x) => (x.key === f.key ? null : x)),
         unused: d.unused.filter((x) => x.key !== f.key),
       } : d));
       setSaved((prev) => JSON.stringify(dropKey(JSON.parse(prev), f.key)));
@@ -227,37 +245,46 @@ export function LayoutsPage() {
   const setSections = (fn: (s: DraftSection[]) => DraftSection[]) => setDraft((d) => (d ? { ...d, sections: fn(d.sections) } : d));
   const findField = (key: string): FieldRef | null => {
     for (let si = 0; si < sections.length; si++) {
-      const index = sections[si]!.fields.findIndex((f) => f.key === key);
-      if (index >= 0) return { section: si, index };
+      for (const column of [0, 1] as const) {
+        const index = sections[si]!.columns[column].findIndex((f) => f.key === key);
+        if (index >= 0) return { section: si, column, index };
+      }
     }
     return null;
   };
   const patchField = (key: string, patch: Partial<LayoutField>) =>
-    setSections((d) => d.map((s) => ({ ...s, fields: s.fields.map((f) => (f.key === key ? { ...f, ...patch } : f)) })));
+    setSections((d) => mapFields(d, (f) => (f.key === key ? { ...f, ...patch } : f)));
 
   /** Take a field off the layout, into Unused items. */
   const removeField = (key: string) => setDraft((d) => {
     if (!d) return d;
-    const field = d.sections.flatMap((s) => s.fields).find((f) => f.key === key);
+    const field = d.sections.flatMap(fieldsOf).find((f) => f.key === key);
     if (!field) return d;
-    return { sections: d.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => f.key !== key) })), unused: [...d.unused, field] };
+    return { sections: mapFields(d.sections, (f) => (f.key === key ? null : f)), unused: [...d.unused, field] };
   });
   /** Bring a field back from Unused items. */
   const restoreField = (key: string, to?: FieldRef) => setDraft((d) => {
     if (!d || !d.sections.length) return d;
     const field = d.unused.find((f) => f.key === key);
     if (!field) return d;
-    const at = to ?? { section: 0, index: d.sections[0]!.fields.length };
+    const first = d.sections[0]!;
+    const at = to ?? { section: 0, column: shorterColumn(first), index: first.columns[shorterColumn(first)].length };
     return { sections: insertField(d.sections, field, at), unused: d.unused.filter((f) => f.key !== key) };
   });
   const addSection = () => {
     const taken = new Set(sections.map((s) => s.name.trim().toLowerCase()));
     let n = 1;
     while (taken.has(`new section${n === 1 ? '' : ` ${n}`}`)) n++;
-    setSections((d) => [...d, { id: nextId(), name: `New section${n === 1 ? '' : ` ${n}`}`, fields: [] }]);
+    setSections((d) => [...d, { id: nextId(), name: `New section${n === 1 ? '' : ` ${n}`}`, columns: [[], []] }]);
+  };
+  /** The end of a section's shorter column: where a field goes when no column is chosen. */
+  const endOf = (si: number): FieldRef => {
+    const sec = sections[si];
+    const column = sec ? shorterColumn(sec) : 0;
+    return { section: si, column, index: sec?.columns[column].length ?? 0 };
   };
   /** Where a new field goes when its type is clicked, not dragged: the end of the last section. */
-  const endOfLast = (): FieldRef => ({ section: sections.length - 1, index: sections[sections.length - 1]?.fields.length ?? 0 });
+  const endOfLast = (): FieldRef => endOf(sections.length - 1);
 
   const created = (def: CustomFieldDefinition, to: FieldRef) => {
     const field: LayoutField = {
@@ -268,7 +295,7 @@ export function LayoutsPage() {
         ? { picklist: { values: def.options?.values ?? [], defaults: null, keep: [], editable: true, usage: [], sharedWith: [] } }
         : {}),
     };
-    setSections((d) => insertField(d, field, { section: clamp(to.section, d.length - 1), index: to.index }));
+    setSections((d) => insertField(d, field, { ...to, section: clamp(to.section, d.length - 1) }));
     toast(`${def.label} added: save the layout to keep it here`);
   };
 
@@ -279,7 +306,8 @@ export function LayoutsPage() {
     navigate(`/settings/modules/${m}`);
   };
 
-  // Drag and drop. Onto a field: before it. Onto a section: at its end. Onto Unused items: off the layout.
+  // Drag and drop. Onto a field: before it, in its column. Onto a column's empty space: at its end. Onto a section's
+  // edge: at the end of its shorter column. Onto Unused items: off the layout. Other columns never move.
   const onDragStart = (e: DragEvent, d: DragItem) => {
     e.stopPropagation();
     drag.current = d;
@@ -298,12 +326,17 @@ export function LayoutsPage() {
   const dropOnSection = (si: number) => (e: DragEvent) => {
     const d = take(e);
     if (d?.kind === 'section') setSections((s) => moveSection(s, d.from, si));
-    else dropAt({ section: si, index: sections[si]?.fields.length ?? 0 }, d);
+    else dropAt(endOf(si), d);
+  };
+  const dropOnColumn = (si: number, column: 0 | 1) => (e: DragEvent) => {
+    const d = take(e);
+    if (d?.kind === 'section') setSections((s) => moveSection(s, d.from, si));
+    else dropAt({ section: si, column, index: sections[si]?.columns[column].length ?? 0 }, d);
   };
   const dropOnUnused = (e: DragEvent) => {
     const d = take(e);
     if (d?.kind !== 'field') return;
-    const f = sections[d.from.section]?.fields[d.from.index];
+    const f = sections[d.from.section]?.columns[d.from.column][d.from.index];
     if (!f) return;
     if (f.removable === false || f.required) toast(`${f.label} is ${f.system ? 'a system field' : 'required'}, so it stays on the layout`);
     else removeField(f.key);
@@ -311,14 +344,14 @@ export function LayoutsPage() {
   const endDrag = () => { drag.current = null; setOver(null); };
 
   const editingRef = editing ? findField(editing) : null;
-  const editingField = editingRef ? sections[editingRef.section]!.fields[editingRef.index]! : null;
+  const editingField = editingRef ? sections[editingRef.section]!.columns[editingRef.column][editingRef.index]! : null;
 
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
         title={`${editor.data?.plural ?? modules.data?.find((m) => m.module === module)?.plural ?? ''} layout`}
         icon={<LayoutTemplate />}
-        description="Drag new fields from the palette onto a section, move fields between sections, mark them required or unique, and take the ones you don't use off the layout. Fields with a lock are system fields: rename or move them, but they stay."
+        description="Drag new fields from the palette onto a column, move fields between columns and sections, mark them required or unique, and take the ones you don't use off the layout. Each section has a left and a right column: moving a field shifts only its own column. Fields with a lock are system fields: rename or move them, but they stay."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setResetting(true)} disabled={!draft}><RotateCcw className="size-4" aria-hidden /> Reset to default</Button>
@@ -404,25 +437,31 @@ export function LayoutsPage() {
                   <input aria-label={`Section name ${si + 1}`} value={s.name}
                     onChange={(e) => setSections((d) => d.map((x, i) => (i === si ? { ...x, name: e.target.value } : x)))}
                     className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-sm font-semibold text-slate-800 hover:border-slate-200 focus:border-brand-400 focus:outline-none" />
-                  <span className="text-xs text-slate-500">{s.fields.length} field{s.fields.length === 1 ? '' : 's'}</span>
+                  <span className="text-xs text-slate-500">{fieldsOf(s).length} field{fieldsOf(s).length === 1 ? '' : 's'}</span>
                   <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} up`} disabled={si === 0} onClick={() => setSections((d) => moveSection(d, si, si - 1))}><ArrowUp className="size-4" /></Button>
                   <Button variant="ghost" size="sm" aria-label={`Move section ${s.name} down`} disabled={si === sections.length - 1} onClick={() => setSections((d) => moveSection(d, si, si + 1))}><ArrowDown className="size-4" /></Button>
-                  <Button variant="ghost" size="sm" aria-label={`Delete section ${s.name}`} disabled={s.fields.length > 0 || sections.length === 1}
-                    title={s.fields.length ? 'Move its fields out first' : undefined}
+                  <Button variant="ghost" size="sm" aria-label={`Delete section ${s.name}`} disabled={fieldsOf(s).length > 0 || sections.length === 1}
+                    title={fieldsOf(s).length ? 'Move its fields out first' : undefined}
                     onClick={() => setSections((d) => d.filter((_, i) => i !== si))}><Trash2 className="size-4" /></Button>
                 </div>
-                {!s.fields.length ? (
-                  <p className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">Drag fields here.</p>
-                ) : (
-                  <ul className="grid gap-2 sm:grid-cols-2">
-                    {s.fields.map((f, fi) => {
-                      const id = `${s.id}:${f.key}`;
-                      const canRemove = f.removable !== false && !f.required;
-                      return (
-                        <li key={f.key} draggable onDragStart={(e) => onDragStart(e, { kind: 'field', from: { section: si, index: fi } })} onDragEnd={endDrag}
-                          onDragOver={allow(id)} onDrop={dropOnField({ section: si, index: fi })} aria-label={f.label}
-                          className={cn('group flex min-w-0 cursor-grab items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-xs hover:border-slate-300',
-                            f.required && 'border-l-4 border-l-red-500', WIDE.has(f.type) && 'sm:col-span-2', over === id && 'ring-2 ring-brand-400')}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {s.columns.map((col, c) => {
+                    const ci = c as 0 | 1;
+                    const zone = `${s.id}:c${ci}`;
+                    return (
+                      <ul key={ci} aria-label={`${s.name || `Section ${si + 1}`} ${ci === 0 ? 'left' : 'right'} column`}
+                        onDragOver={allow(zone)} onDrop={dropOnColumn(si, ci)}
+                        className={cn('flex min-h-16 flex-col gap-2 rounded-lg p-1 transition', over === zone && 'bg-brand-50 ring-2 ring-brand-300 ring-dashed')}>
+                        {col.map((f, fi) => {
+                          const id = `${s.id}:${f.key}`;
+                          const here: FieldRef = { section: si, column: ci, index: fi };
+                          const canRemove = f.removable !== false && !f.required;
+                          return (
+                        <li key={f.key} draggable onDragStart={(e) => onDragStart(e, { kind: 'field', from: here })} onDragEnd={endDrag}
+                          onDragOver={allow(id)} onDrop={dropOnField(here)} aria-label={f.label}
+                          className={cn('group relative flex min-w-0 cursor-grab items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 shadow-xs hover:border-slate-300',
+                            f.required && 'border-l-4 border-l-red-500')}>
+                          {over === id && <span className="pointer-events-none absolute inset-x-0 -top-1.5 h-0.5 rounded bg-brand-500" aria-hidden />}
                           <GripVertical className="size-4 shrink-0 text-slate-300 group-hover:text-slate-400" aria-hidden />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-slate-800">
@@ -455,8 +494,11 @@ export function LayoutsPage() {
                                 )}
                                 <MenuItem icon={<Pencil />} onClick={() => { setEditing(f.key); close(); }}>Edit properties</MenuItem>
                                 {f.picklist && <MenuItem icon={<List />} onClick={() => { setEditing(f.key); close(); }}>{f.picklist.editable ? 'Edit picklist values' : 'View picklist values'}</MenuItem>}
-                                {fi > 0 && <MenuItem icon={<ArrowUp />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi - 1 })); close(); }}>Move up</MenuItem>}
-                                {fi < s.fields.length - 1 && <MenuItem icon={<ArrowDown />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi + 2 })); close(); }}>Move down</MenuItem>}
+                                {fi > 0 && <MenuItem icon={<ArrowUp />} onClick={() => { setSections((d) => moveField(d, here, { ...here, index: fi - 1 })); close(); }}>Move up</MenuItem>}
+                                {fi < col.length - 1 && <MenuItem icon={<ArrowDown />} onClick={() => { setSections((d) => moveField(d, here, { ...here, index: fi + 2 })); close(); }}>Move down</MenuItem>}
+                                <MenuItem icon={ci === 0 ? <ArrowRight /> : <ArrowLeft />} onClick={() => { setSections((d) => moveField(d, here, { section: si, column: ci === 0 ? 1 : 0, index: fi })); close(); }}>
+                                  {ci === 0 ? 'Move to right column' : 'Move to left column'}
+                                </MenuItem>
                                 {canRemove ? (
                                   <MenuItem icon={<EyeOff />} onClick={() => { removeField(f.key); close(); }}>Remove from layout</MenuItem>
                                 ) : (
@@ -469,10 +511,13 @@ export function LayoutsPage() {
                             )}
                           </Menu>
                         </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                          );
+                        })}
+                        {!col.length && <li className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-xs text-slate-400">Drop fields here</li>}
+                      </ul>
+                    );
+                  })}
+                </div>
               </section>
             ))}
             <button type="button" onClick={addSection}
@@ -488,7 +533,7 @@ export function LayoutsPage() {
           onClose={() => setEditing(null)}
           onApply={(patch, section) => {
             patchField(editingField.key, patch);
-            if (section !== editingRef.section) setSections((d) => moveField(d, editingRef, { section, index: d[section]!.fields.length }));
+            if (section !== editingRef.section) setSections((d) => moveField(d, editingRef, { section, column: shorterColumn(d[section]!), index: d[section]!.columns[shorterColumn(d[section]!)].length }));
             setEditing(null);
           }} />
       )}

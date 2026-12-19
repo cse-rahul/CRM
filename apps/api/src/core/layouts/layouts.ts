@@ -22,9 +22,24 @@ export const UNIQUE_CUSTOM_TYPES = ['TEXT', 'EMAIL', 'PHONE', 'NUMBER', 'URL'];
 
 const CF = 'customFields.';
 
+/** A section's two columns, left then right: field keys (standard names or customFields.<apiName>) top to bottom. */
+export type Columns = [string[], string[]];
+export interface LayoutSection { name: string; columns: Columns }
+
+/** All of a section's fields, left column first. */
+export const sectionFields = (s: LayoutSection) => [...s.columns[0], ...s.columns[1]];
+/** The column a new field joins: the shorter one, the left on a tie (so a plain list fills left, right, left…). */
+const shorterColumn = (c: Columns) => (c[0].length <= c[1].length ? 0 : 1);
+/** Split a plain list of fields into two columns, as the form would show it row by row. */
+export const splitColumns = (keys: string[]): Columns => {
+  const c: Columns = [[], []];
+  for (const k of keys) c[shorterColumn(c)].push(k);
+  return c;
+};
+
 export interface EffectiveLayout {
-  /** Sections in order, each with its field keys (standard names or customFields.<apiName>). */
-  sections: { name: string; fields: string[] }[];
+  /** Sections in order, each with its two columns of fields. */
+  sections: LayoutSection[];
   /** Fields taken off the layout (Unused items). */
   unused: string[];
   /** Renamed standard fields. */
@@ -37,7 +52,8 @@ export interface EffectiveLayout {
   options: Record<string, readonly string[]>;
 }
 
-interface Stored { sections: { name: string; fields: string[] }[]; labels: Record<string, string>; unique: string[]; required: string[]; unused: string[] }
+/** Stored sections have columns; layouts saved before columns have one list, split on reading. */
+interface Stored { sections: { name: string; columns?: Columns; fields?: string[] }[]; labels: Record<string, string>; unique: string[]; required: string[]; unused: string[] }
 
 const tableOf = (def: ModuleDef) => def.delegate.charAt(0).toUpperCase() + def.delegate.slice(1);
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -165,7 +181,12 @@ export class LayoutsService {
     const fields = (keys: string[]) => keys.map((k) => byKey.get(k)!).filter(Boolean);
     return {
       module, label: def.label, plural: def.plural,
-      sections: layout.sections.map((s) => ({ name: s.name, fields: fields(s.fields) })),
+      sections: layout.sections.map((s) => ({
+        name: s.name,
+        columns: [fields(s.columns[0]), fields(s.columns[1])],
+        /** Every field of the section, left column first. */
+        fields: fields(sectionFields(s)),
+      })),
       unused: fields(layout.unused),
     };
   }
@@ -181,14 +202,16 @@ export class LayoutsService {
     // Sections: named, no repeats, not the app's own; every field in one place at most.
     const seenSections = new Set<string>();
     const placed = new Set<string>();
-    body.sections.forEach((s, i) => {
+    // A section comes with its two columns, or with one list the app splits into two.
+    const sections: LayoutSection[] = body.sections.map((s) => ({ name: s.name, columns: s.columns ?? splitColumns(s.fields ?? []) }));
+    sections.forEach((s, i) => {
       const lower = s.name.toLowerCase();
       if ([...FIXED_SECTIONS].some((f) => f.toLowerCase() === lower)) fail(`sections.${i}.name`, `"${s.name}" is kept by the app; choose another name`);
       if (seenSections.has(lower)) fail(`sections.${i}.name`, `There are two sections called "${s.name}"`);
       seenSections.add(lower);
-      s.fields.forEach((k, j) => {
-        if (!known(k)) fail(`sections.${i}.fields.${j}`, `Unknown field ${k}`);
-        if (placed.has(k)) fail(`sections.${i}.fields.${j}`, 'A field can sit in one place only');
+      sectionFields(s).forEach((k) => {
+        if (!known(k)) fail(`sections.${i}`, `Unknown field ${k}`);
+        if (placed.has(k)) fail(`sections.${i}`, 'A field can sit in one place only');
         placed.add(k);
       });
     });
@@ -248,7 +271,7 @@ export class LayoutsService {
 
       const p = RequestContext.principal();
       const data = {
-        sections: body.sections as unknown as Prisma.InputJsonValue,
+        sections: sections as unknown as Prisma.InputJsonValue,
         labels: Object.fromEntries(Object.entries(body.labels).filter(([k, v]) => std.has(k) && v !== std.get(k)!.label)),
         uniqueFields: [...wantUnique].filter((k) => std.has(k)),
         requiredFields: [...wantRequired].filter((k) => std.has(k) && !std.get(k)!.required),
@@ -405,25 +428,28 @@ export function arrange(def: ModuleDef, defs: Pick<CustomFieldDefinition, 'apiNa
     return f ? removableStandard(def, f) : !defs.find((d) => CF + d.apiName === k)?.required;
   };
 
-  const sections: { name: string; fields: string[] }[] = [];
+  const sections: LayoutSection[] = [];
   const placed = new Set<string>();
   const sectionFor = (name: string) => {
     let s = sections.find((x) => x.name === name);
-    if (!s) { s = { name, fields: [] }; sections.push(s); }
+    if (!s) { s = { name, columns: [[], []] }; sections.push(s); }
     return s;
   };
+  const keep = (k: string) => valid.has(k) && !placed.has(k) && !!placed.add(k);
   if (stored?.sections.length) {
     for (const s of stored.sections) {
       if (!s?.name || FIXED_SECTIONS.has(s.name)) continue;
       const target = sectionFor(s.name);
-      for (const k of s.fields ?? []) if (valid.has(k) && !placed.has(k)) { target.fields.push(k); placed.add(k); }
+      const columns = Array.isArray(s.columns) && s.columns.length === 2 ? s.columns : splitColumns(s.fields ?? []);
+      columns.forEach((col, c) => { for (const k of Array.isArray(col) ? col : []) if (keep(k)) target.columns[c]!.push(k); });
     }
   } else {
     for (const name of def.sections) if (!FIXED_SECTIONS.has(name)) sectionFor(name);
   }
   const unused = (stored?.unused ?? []).filter((k) => valid.has(k) && !placed.has(k) && mayBeUnused(k));
   for (const k of unused) placed.add(k);
-  for (const k of keys) if (!placed.has(k)) { sectionFor(home(k)).fields.push(k); placed.add(k); }
+  // Fields not placed yet (the default layout, new custom fields) join their section's shorter column.
+  for (const k of keys) if (!placed.has(k)) { const t = sectionFor(home(k)); t.columns[shorterColumn(t.columns)].push(k); placed.add(k); }
 
   const labels = Object.fromEntries(Object.entries(stored?.labels ?? {}).filter(([k, v]) => stdByName.has(k) && typeof v === 'string' && v.trim()));
   const unique = new Set((stored?.unique ?? []).filter((k) => { const f = stdByName.get(k); return !!f && canBeUniqueStandard(f); }));
@@ -437,8 +463,11 @@ const FieldKey = z.string().regex(/^(customFields\.)?[A-Za-z_][A-Za-z0-9_]*$/, '
 const LayoutBody = z.object({
   sections: z.array(z.object({
     name: z.string().trim().min(1, 'Name the section').max(60),
-    fields: z.array(FieldKey).max(200),
-  }).strict()).min(1, 'Keep at least one section').max(30),
+    /** Left and right columns, top to bottom. */
+    columns: z.tuple([z.array(FieldKey).max(200), z.array(FieldKey).max(200)]).optional(),
+    /** Or one list, which the app splits into two columns (left, right, left…). */
+    fields: z.array(FieldKey).max(200).optional(),
+  }).strict().refine((s) => s.columns || s.fields, 'Give the section its columns')).min(1, 'Keep at least one section').max(30),
   labels: z.record(FieldKey, z.string().trim().min(1, 'A field needs a name').max(60)).default({}),
   unique: z.array(FieldKey).max(50).default([]),
   required: z.array(FieldKey).max(100).default([]),

@@ -78,6 +78,9 @@ export interface CustomField {
   readOnly: boolean;
   /** The layout section the field sits in (Settings → Layouts). */
   section?: string;
+  /** Its column in the section (0 left, 1 right) and its place on the layout. */
+  column?: number;
+  position?: number;
 }
 
 /** As served to admins (GET /admin/custom-fields). */
@@ -118,6 +121,9 @@ export interface FieldMeta {
   label: string;
   type: FieldType;
   section: string;
+  /** Its column in the section (0 left, 1 right) and its place on the layout; none in the app's own sections. */
+  column?: number;
+  position?: number;
   required: boolean;
   readOnly: boolean;
   options?: string[];

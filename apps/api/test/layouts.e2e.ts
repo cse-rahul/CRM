@@ -38,19 +38,28 @@ describe('module layouts', () => {
     const before: Editor = (await get(admin, '/admin/layouts/ACCOUNT').expect(200)).body;
     const moved = ['name', 'customFields.erp_code', 'phone'];
     const sections = [
-      { name: 'Key details', fields: moved },
+      { name: 'Key details', columns: [['name', 'phone'], ['customFields.erp_code']] },
       ...keysOf(before).map((s) => ({ ...s, fields: s.fields.filter((k) => !moved.includes(k)) })),
     ];
     const saved: Editor = (await put(admin, '/admin/layouts/ACCOUNT', {
       sections, labels: { phone: 'Office phone', 'customFields.erp_code': 'Tally code' }, unique: ['phone'],
     }).expect(200)).body;
-    expect(saved.sections[0]).toMatchObject({ name: 'Key details', fields: [{ key: 'name' }, { key: 'customFields.erp_code', label: 'Tally code' }, { key: 'phone', label: 'Office phone', unique: true }] });
+    expect(saved.sections[0]).toMatchObject({
+      name: 'Key details',
+      columns: [[{ key: 'name' }, { key: 'phone', label: 'Office phone', unique: true }], [{ key: 'customFields.erp_code', label: 'Tally code' }]],
+    });
 
     const meta = (await get(exec, '/meta/modules/ACCOUNT').expect(200)).body;
     expect(meta.sections[0]).toBe('Key details');
     expect(meta.fields.slice(0, 2).map((f: { name: string }) => f.name)).toEqual(['name', 'phone']);
-    expect(meta.fields.find((f: { name: string }) => f.name === 'phone')).toMatchObject({ label: 'Office phone', section: 'Key details', unique: true });
-    expect(meta.customFields[0]).toMatchObject({ apiName: 'erp_code', label: 'Tally code', section: 'Key details' });
+    expect(meta.fields.find((f: { name: string }) => f.name === 'phone')).toMatchObject({ label: 'Office phone', section: 'Key details', unique: true, column: 0 });
+    expect(meta.customFields[0]).toMatchObject({ apiName: 'erp_code', label: 'Tally code', section: 'Key details', column: 1 });
+
+    // A plain list of fields is split into two columns, left, right, left…
+    const split: Editor & { sections: { columns: { key: string }[][] }[] } = (await put(admin, '/admin/layouts/ACCOUNT', {
+      sections: [{ name: 'Key details', fields: moved }, ...sections.slice(1)], labels: { phone: 'Office phone', 'customFields.erp_code': 'Tally code' }, unique: ['phone'],
+    }).expect(200)).body;
+    expect(split.sections[0]!.columns.map((c) => c.map((f) => f.key))).toEqual([['name', 'phone'], ['customFields.erp_code']]);
   });
 
   it('refuses a second record with the same unique value, ignoring case and spaces', async () => {

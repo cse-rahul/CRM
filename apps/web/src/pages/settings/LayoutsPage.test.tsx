@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '@/components/Toast';
-import { dropKey, insertField, layoutBody, PicklistEditor, type Picklist, layoutProblems, LayoutsPage, moveField, moveSection, toDraft, type LayoutField } from './LayoutsPage';
+import { dropKey, insertField, layoutBody, PicklistEditor, type Picklist, layoutProblems, LayoutsPage, moveField, moveSection, toDraft, type DraftSection, type LayoutField } from './LayoutsPage';
 
 const field = (key: string, label: string, over: Partial<LayoutField> = {}): LayoutField => ({
   key, label, defaultLabel: label, type: 'text', custom: false, required: false, unique: false, canBeUnique: true, canRequire: true, removable: true, ...over,
@@ -15,20 +15,33 @@ const SECTIONS = [
   { name: 'Additional information', fields: [field('customFields.erp', 'ERP code', { custom: true, type: 'TEXT', id: 'cf-erp', apiName: 'erp' })] },
 ];
 
+const keys = (d: DraftSection[]) => d.map((x) => x.columns.map((c) => c.map((f) => f.key)));
+
 describe('layout helpers', () => {
-  it('moves fields within and across sections, and sections', () => {
+  it('splits a plain list into two columns, left, right, left', () => {
+    expect(keys(toDraft(SECTIONS))).toEqual([[['lastName', 'phone'], ['email']], [['customFields.erp'], []]]);
+  });
+
+  it('moves a field without shifting the other column', () => {
+    const d = toDraft([{ name: 'Lead', columns: [[field('a', 'A'), field('b', 'B'), field('c', 'C')], [field('x', 'X'), field('y', 'Y'), field('z', 'Z')]] }]);
+    // Left to right: the left column closes up, the right opens a gap; nothing else moves.
+    expect(keys(moveField(d, { section: 0, column: 0, index: 0 }, { section: 0, column: 1, index: 1 }))).toEqual([[['b', 'c'], ['x', 'a', 'y', 'z']]]);
+    // Right to left, at the end.
+    expect(keys(moveField(d, { section: 0, column: 1, index: 2 }, { section: 0, column: 0, index: 3 }))).toEqual([[['a', 'b', 'c', 'z'], ['x', 'y']]]);
+    // Within a column: only that column changes.
+    expect(keys(moveField(d, { section: 0, column: 0, index: 0 }, { section: 0, column: 0, index: 2 }))).toEqual([[['b', 'a', 'c'], ['x', 'y', 'z']]]);
+  });
+
+  it('moves fields across sections, and sections', () => {
     const d = toDraft(SECTIONS);
-    const down = moveField(d, { section: 0, index: 0 }, { section: 0, index: 2 });
-    expect(down[0]!.fields.map((f) => f.key)).toEqual(['email', 'lastName', 'phone']);
-    const across = moveField(d, { section: 1, index: 0 }, { section: 0, index: 1 });
-    expect(across.map((s) => s.fields.map((f) => f.key))).toEqual([['lastName', 'customFields.erp', 'email', 'phone'], []]);
-    expect(moveSection(d, 1, 0).map((s) => s.name)).toEqual(['Additional information', 'Lead']);
+    expect(keys(moveField(d, { section: 1, column: 0, index: 0 }, { section: 0, column: 1, index: 0 }))).toEqual([[['lastName', 'phone'], ['customFields.erp', 'email']], [[], []]]);
+    expect(moveSection(d, 1, 0).map((x) => x.name)).toEqual(['Additional information', 'Lead']);
   });
 
   it('builds the request and finds problems', () => {
     const d = toDraft(SECTIONS);
     expect(layoutBody(d)).toEqual({
-      sections: [{ name: 'Lead', fields: ['lastName', 'email', 'phone'] }, { name: 'Additional information', fields: ['customFields.erp'] }],
+      sections: [{ name: 'Lead', columns: [['lastName', 'phone'], ['email']] }, { name: 'Additional information', columns: [['customFields.erp'], []] }],
       labels: { lastName: 'Last name', email: 'Email', phone: 'Phone', 'customFields.erp': 'ERP code' },
       unique: [],
       required: ['lastName'],
@@ -37,9 +50,9 @@ describe('layout helpers', () => {
     });
     const fax = field('fax', 'Fax');
     expect(layoutBody(d, [fax])).toMatchObject({ unused: ['fax'], labels: { fax: 'Fax' } });
-    expect(dropKey(layoutBody(d), 'customFields.erp')).toMatchObject({ sections: [{ fields: ['lastName', 'email', 'phone'] }, { fields: [] }] });
-    expect(insertField(d, fax, { section: 1, index: 0 })[1]!.fields.map((f) => f.key)).toEqual(['fax', 'customFields.erp']);
-    expect(layoutProblems([...d, { ...d[0]!, id: 'x', name: ' lead ', fields: [] }])).toEqual(['There are two sections called "lead".']);
+    expect(dropKey(layoutBody(d), 'customFields.erp')).toMatchObject({ sections: [{ columns: [['lastName', 'phone'], ['email']] }, { columns: [[], []] }] });
+    expect(keys(insertField(d, fax, { section: 1, column: 1, index: 0 }))[1]).toEqual([['customFields.erp'], ['fax']]);
+    expect(layoutProblems([...d, { ...d[0]!, id: 'x', name: ' lead ', columns: [[], []] }])).toEqual(['There are two sections called "lead".']);
     expect(layoutProblems([{ ...d[0]!, name: 'System' }])).toEqual(['"System" is kept by the app; choose another section name.']);
   });
 });
@@ -117,10 +130,10 @@ describe('LayoutsPage', () => {
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
     await userEvent.click(save);
     await waitFor(() => expect(sent).toMatchObject({
-      sections: [{ name: 'Lead', fields: ['lastName', 'phone', 'customFields.erp'] }, { name: 'Additional information', fields: [] }],
+      sections: [{ name: 'Lead', columns: [['phone', 'lastName'], ['customFields.erp']] }, { name: 'Additional information', columns: [[], []] }],
       labels: { phone: 'Mobile', email: 'Email' },
       unique: ['phone'],
-      required: ['lastName', 'phone'],
+      required: ['phone', 'lastName'],
       unused: ['email'],
     }));
   });
