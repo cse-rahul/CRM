@@ -45,6 +45,7 @@ model Tenant {
   fieldRules    FieldRule[]
   picklistSets  PicklistSet[]
   moduleLayouts ModuleLayout[]
+  listColumnDefaults ListColumnsDefault[]
 }
 
 /// The organisation's logo, kept apart from Tenant so tenant lookups do not load the image.
@@ -115,6 +116,7 @@ model User {
   territories         UserTerritory[]
   issuingEntities     UserIssuingEntity[]
   apiKeys             ApiKey[]
+  listColumns         UserListColumns[]
   ownedAccounts       Account[]           @relation("AccountOwner")
   ownedLeads          Lead[]              @relation("LeadOwner")
   ownedContacts       Contact[]           @relation("ContactOwner")
@@ -466,6 +468,32 @@ model ModuleLayout {
   updatedBy      String?  @db.Uuid
 
   @@unique([tenantId, module])
+}
+
+/// The organisation's default list columns for a module, in order (standard field names, customFields.<apiName>).
+model ListColumnsDefault {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module    String
+  columns   String[]
+  updatedAt DateTime @updatedAt
+  updatedBy String?  @db.Uuid
+
+  @@unique([tenantId, module])
+}
+
+/// One user's own list columns for a module, in order; overrides the organisation's default.
+model UserListColumns {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module    String
+  columns   String[]
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, module])
 }
 
 /// Layout rule: when a field of a record matches, other fields become mandatory, shown or hidden.

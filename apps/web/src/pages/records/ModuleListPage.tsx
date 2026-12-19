@@ -1,12 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDown, ArrowUp, Columns3, Filter, KanbanSquare, List, Plus, RotateCcw } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Filter, KanbanSquare, List, Plus } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { BulkDeleteButton } from '@/components/records/BulkDelete';
+import { ColumnChooser, useListColumns } from '@/components/records/ColumnChooser';
 import { FilterPanel } from '@/components/records/FilterPanel';
 import { KanbanBoard } from '@/components/records/KanbanBoard';
-import { Badge, Button, Checkbox, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select, Spinner } from '@/components/ui';
+import { Badge, Button, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select, Spinner } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -14,8 +15,6 @@ import { formatCustom, recordTitle, renderValue, STATUS_FIELDS, statusTone } fro
 import { useModuleByPath, useModuleMeta } from '@/lib/meta';
 import type { FilterCondition, ListPage, ModuleMeta, RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
-
-interface Column { key: string; label: string; sortable: boolean }
 
 /** Built-in views, as Zoho's list tabs: each is a preset filter. */
 function views(meta: ModuleMeta, userId: string | undefined) {
@@ -29,67 +28,6 @@ function views(meta: ModuleMeta, userId: string | undefined) {
   if (meta.module === 'LEAD') list.splice(2, 0, { id: 'open', label: 'Open leads', filter: [{ field: 'leadStatus', op: 'in', value: ['New', 'Attempted to Contact', 'Contacted', 'Contact in Future', 'Pre-Qualified'] }] });
   if (meta.module === 'INVOICE') list.splice(2, 0, { id: 'drafts', label: 'Draft invoices', filter: [{ field: 'status', op: 'eq', value: 'Draft' }] });
   return list;
-}
-
-function allColumns(meta: ModuleMeta): Column[] {
-  return [
-    ...meta.fields.filter((f) => f.type !== 'textarea' && f.type !== 'address').map((f) => ({ key: f.name, label: f.label, sortable: f.sortable })),
-    ...meta.customFields.map((c) => ({ key: `customFields.${c.apiName}`, label: c.label, sortable: false })),
-  ];
-}
-
-const storageKey = (module: string) => `crm.columns.${module}`;
-
-function useColumns(meta: ModuleMeta | undefined) {
-  const [chosen, setChosen] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!meta) return;
-    const saved = localStorage.getItem(storageKey(meta.module));
-    const known = new Set(allColumns(meta).map((c) => c.key));
-    const parsed = saved ? (JSON.parse(saved) as string[]).filter((k) => known.has(k)) : null;
-    setChosen(parsed?.length ? parsed : meta.fields.filter((f) => f.list).map((f) => f.name));
-  }, [meta]);
-  const save = (keys: string[]) => {
-    setChosen(keys);
-    if (meta) localStorage.setItem(storageKey(meta.module), JSON.stringify(keys));
-  };
-  const reset = () => {
-    if (!meta) return;
-    localStorage.removeItem(storageKey(meta.module));
-    setChosen(meta.fields.filter((f) => f.list).map((f) => f.name));
-  };
-  return { chosen: chosen ?? [], save, reset };
-}
-
-function ColumnChooser({ meta, chosen, onChange, onReset }: { meta: ModuleMeta; chosen: string[]; onChange: (k: string[]) => void; onReset: () => void }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, []);
-  return (
-    <div ref={ref} className="relative">
-      <Button variant="outline" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}><Columns3 className="size-4" /> Columns</Button>
-      {open && (
-        <div className="absolute right-0 z-30 mt-1 w-64 rounded-md border border-slate-200 bg-white shadow-lg">
-          <div className="flex items-center justify-between border-b border-slate-100 px-3 py-2">
-            <p className="text-sm font-medium text-slate-900">Columns</p>
-            <button type="button" className="inline-flex cursor-pointer items-center gap-1 text-xs text-brand-700 hover:underline" onClick={onReset}>
-              <RotateCcw className="size-3" /> Default
-            </button>
-          </div>
-          <div className="max-h-80 space-y-1.5 overflow-y-auto p-3">
-            {allColumns(meta).map((c) => (
-              <Checkbox key={c.key} label={c.label} checked={chosen.includes(c.key)}
-                onChange={(e) => onChange(e.target.checked ? [...chosen, c.key] : chosen.filter((k) => k !== c.key))} />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function parseFilter(raw: string | null): FilterCondition[] {
@@ -125,7 +63,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
   const mode = meta.features.kanban && params.get('mode') === 'kanban' ? 'kanban' : 'list';
   const [showFilters, setShowFilters] = useState(() => !!params.get('filter'));
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const columns = useColumns(meta);
+  const columns = useListColumns(meta);
   const Icon = MODULE_ICONS[meta.module];
 
   const update = (patch: Record<string, string | null>) => {
@@ -154,8 +92,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
   const total = list.data?.total ?? 0;
   const fieldByName = new Map(meta.fields.map((f) => [f.name, f]));
   const customByKey = new Map(meta.customFields.map((c) => [`customFields.${c.apiName}`, c]));
-  const cols = allColumns(meta).filter((c) => columns.chosen.includes(c.key))
-    .sort((a, b) => columns.chosen.indexOf(a.key) - columns.chosen.indexOf(b.key));
+  const cols = columns.columns;
   const titleKey = cols.find((c) => meta.titleFields.includes(c.key))?.key ?? cols[0]?.key;
 
   useEffect(() => setSelected(new Set()), [meta.module, page, sort, params.get('filter'), viewId]);
@@ -213,7 +150,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
           </>
         )}
         <div className="ml-auto flex items-center gap-2">
-          {mode === 'list' && <ColumnChooser meta={meta} chosen={columns.chosen} onChange={columns.save} onReset={columns.reset} />}
+          {mode === 'list' && <ColumnChooser meta={meta} data={columns.data} />}
         </div>
       </div>
 
