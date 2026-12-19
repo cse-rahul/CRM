@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlignLeft, ArrowDown, ArrowUp, Calendar, CalendarClock, Check, EyeOff, FolderPlus, GripVertical, Hash, IndianRupee, LayoutTemplate,
+  AlignLeft, ArrowDown, ArrowUp, Calendar, CalendarClock, Check, EyeOff, FolderPlus, GripVertical, Hash, IndianRupee, ChevronLeft, LayoutTemplate,
   Link, Link2, List, ListChecks, Lock, Mail, MoreHorizontal, Pencil, Percent, Phone, RotateCcw, Sigma, SquareCheck, Trash2, Type, Undo2,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -10,7 +10,8 @@ import { api } from '@/lib/api';
 import { useModules } from '@/lib/meta';
 import type { CustomFieldDefinition, CustomFieldType } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { AddFieldDialog } from './CustomFieldsPage';
+import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { AddFieldDialog } from './AddFieldDialog';
 
 export interface LayoutField {
   key: string; label: string; defaultLabel: string; type: string; custom: boolean;
@@ -21,6 +22,11 @@ export interface LayoutField {
   canRequire?: boolean;
   /** Can be taken off the layout (into Unused items). */
   removable?: boolean;
+  /** A field the system relies on (GST, links, pricing, stock, status…): renamed and moved, never removed. */
+  system?: boolean;
+  /** Custom fields: the definition's id and API name. */
+  id?: string;
+  apiName?: string;
 }
 export interface LayoutSection { name: string; fields: LayoutField[] }
 interface Editor { module: string; label: string; plural: string; sections: LayoutSection[]; unused?: LayoutField[] }
@@ -78,6 +84,19 @@ export function layoutBody(sections: DraftSection[], unused: LayoutField[] = [])
   };
 }
 
+/** The saved request body without a field (deleted custom field). */
+export function dropKey(body: ReturnType<typeof layoutBody>, key: string): ReturnType<typeof layoutBody> {
+  const labels = { ...body.labels };
+  delete labels[key];
+  return {
+    sections: body.sections.map((s) => ({ ...s, fields: s.fields.filter((k) => k !== key) })),
+    labels,
+    unique: body.unique.filter((k) => k !== key),
+    required: body.required.filter((k) => k !== key),
+    unused: body.unused.filter((k) => k !== key),
+  };
+}
+
 /** Problems to fix before saving: empty or repeated section names, empty field names. */
 export function layoutProblems(sections: DraftSection[]): string[] {
   const out: string[] = [];
@@ -129,12 +148,14 @@ type DragItem =
   | { kind: 'palette'; type: CustomFieldType }
   | { kind: 'unused'; key: string };
 
-/** Settings → Layouts: a layout builder. Arrange sections and fields, add new fields, mark them required or unique, take them off the layout. */
+/** Settings → Modules and fields → a module: the layout builder. Add and delete fields, arrange sections and fields, mark them required or unique, take them off the layout. */
 export function LayoutsPage() {
   const modules = useModules();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [module, setModule] = useState('LEAD');
+  const navigate = useNavigate();
+  const module = useParams().module ?? 'LEAD';
+  const [deleting, setDeleting] = useState<LayoutField | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState('');
   const [resetting, setResetting] = useState(false);
@@ -163,6 +184,21 @@ export function LayoutsPage() {
   const save = useMutation({
     mutationFn: () => api<Editor>(`/admin/layouts/${module}`, { method: 'PUT', body: layoutBody(draft!.sections, draft!.unused) }),
     onSuccess: async (e) => { await afterChange(e); toast('Layout saved'); },
+  });
+  const remove = useMutation({
+    mutationFn: (f: LayoutField) => api(`/admin/custom-fields/${f.id}`, { method: 'DELETE' }),
+    onSuccess: async (_r, f) => {
+      setDraft((d) => (d ? {
+        sections: d.sections.map((s) => ({ ...s, fields: s.fields.filter((x) => x.key !== f.key) })),
+        unused: d.unused.filter((x) => x.key !== f.key),
+      } : d));
+      setSaved((prev) => JSON.stringify(dropKey(JSON.parse(prev), f.key)));
+      setDeleting(null);
+      toast(`${f.label} deleted`);
+      await queryClient.invalidateQueries({ queryKey: ['meta'] });
+      await queryClient.invalidateQueries({ queryKey: ['custom-fields'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-custom-fields'] });
+    },
   });
   const reset = useMutation({
     mutationFn: () => api<Editor>(`/admin/layouts/${module}`, { method: 'DELETE' }),
@@ -211,7 +247,7 @@ export function LayoutsPage() {
     const field: LayoutField = {
       key: `customFields.${def.apiName}`, label: def.label, defaultLabel: def.label, type: def.type, custom: true,
       required: def.required, unique: def.unique, canBeUnique: UNIQUE_CUSTOM.has(def.type),
-      requiredLocked: false, canRequire: def.type !== 'FORMULA', removable: true,
+      requiredLocked: false, canRequire: def.type !== 'FORMULA', removable: true, system: false, id: def.id, apiName: def.apiName,
     };
     setSections((d) => insertField(d, field, { section: clamp(to.section, d.length - 1), index: to.index }));
     toast(`${def.label} added: save the layout to keep it here`);
@@ -221,7 +257,7 @@ export function LayoutsPage() {
     if (dirty && !window.confirm('Discard the changes to this layout?')) return;
     setDraft(null);
     save.reset();
-    setModule(m);
+    navigate(`/settings/modules/${m}`);
   };
 
   // Drag and drop. Onto a field: before it. Onto a section: at its end. Onto Unused items: off the layout.
@@ -250,7 +286,7 @@ export function LayoutsPage() {
     if (d?.kind !== 'field') return;
     const f = sections[d.from.section]?.fields[d.from.index];
     if (!f) return;
-    if (!f.removable || f.required) toast(`${f.label} is required, so it stays on the layout`);
+    if (f.removable === false || f.required) toast(`${f.label} is ${f.system ? 'a system field' : 'required'}, so it stays on the layout`);
     else removeField(f.key);
   };
   const endDrag = () => { drag.current = null; setOver(null); };
@@ -261,9 +297,9 @@ export function LayoutsPage() {
   return (
     <div className="mx-auto max-w-7xl">
       <PageHeader
-        title="Layouts"
+        title={`${editor.data?.plural ?? modules.data?.find((m) => m.module === module)?.plural ?? ''} layout`}
         icon={<LayoutTemplate />}
-        description="Build each module's form and detail page: drag fields between sections, add new fields from the palette, mark fields required or unique, and take unused ones off the layout."
+        description="Drag new fields from the palette onto a section, move fields between sections, mark them required or unique, and take the ones you don't use off the layout. Fields with a lock are system fields: rename or move them, but they stay."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setResetting(true)} disabled={!draft}><RotateCcw className="size-4" aria-hidden /> Reset to default</Button>
@@ -273,6 +309,7 @@ export function LayoutsPage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
+        <RouterLink to="/settings/modules" className="inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900"><ChevronLeft className="size-4" aria-hidden /> All modules</RouterLink>
         <Select aria-label="Module" className="w-56" value={module} onChange={(e) => changeModule(e.target.value)}>
           {(modules.data ?? []).map((m) => <option key={m.module} value={m.module}>{m.plural}</option>)}
         </Select>
@@ -380,7 +417,7 @@ export function LayoutsPage() {
                           </div>
                           {f.custom && <Badge tone="sky">Custom</Badge>}
                           {f.unique && <Badge tone="slate">Unique</Badge>}
-                          {f.requiredLocked && <span title="The app needs this field"><Lock className="size-3.5 text-slate-400" aria-label="Always required" /></span>}
+                          {f.system && <span title="System field: it can be renamed and moved, not removed"><Lock className="size-3.5 text-slate-400" aria-label="System field" /></span>}
                           <Menu button={(toggle) => (
                             <button type="button" onClick={toggle} aria-label={`Options for ${f.label}`} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
                               <MoreHorizontal className="size-4" />
@@ -400,9 +437,12 @@ export function LayoutsPage() {
                                 {fi > 0 && <MenuItem icon={<ArrowUp />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi - 1 })); close(); }}>Move up</MenuItem>}
                                 {fi < s.fields.length - 1 && <MenuItem icon={<ArrowDown />} onClick={() => { setSections((d) => moveField(d, { section: si, index: fi }, { section: si, index: fi + 2 })); close(); }}>Move down</MenuItem>}
                                 {canRemove ? (
-                                  <MenuItem danger icon={<EyeOff />} onClick={() => { removeField(f.key); close(); }}>Remove field</MenuItem>
+                                  <MenuItem icon={<EyeOff />} onClick={() => { removeField(f.key); close(); }}>Remove from layout</MenuItem>
                                 ) : (
-                                  <p className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-400"><EyeOff className="size-4" /> Required fields stay on the layout</p>
+                                  <p className="flex items-center gap-2.5 px-2.5 py-2 text-xs text-slate-400"><EyeOff className="size-4" /> {f.system ? 'System field: stays on the layout' : 'Required fields stay on the layout'}</p>
+                                )}
+                                {f.custom && f.id && (
+                                  <MenuItem danger icon={<Trash2 />} onClick={() => { remove.reset(); setDeleting(f); close(); }}>Delete field</MenuItem>
                                 )}
                               </>
                             )}
@@ -437,6 +477,14 @@ export function LayoutsPage() {
           onClose={() => setAdding(null)} onCreated={(def) => created(def, adding.to)} />
       )}
 
+      <Dialog open={!!deleting} onClose={() => setDeleting(null)} title={`Delete ${deleting?.label ?? 'field'}?`}
+        footer={<><Button variant="outline" onClick={() => setDeleting(null)}>Cancel</Button><Button variant="destructive" loading={remove.isPending} onClick={() => deleting && remove.mutate(deleting)}>Delete field</Button></>}>
+        <div className="space-y-3 px-5 py-4 text-sm text-slate-600">
+          <p><strong>{deleting?.label}</strong> disappears from forms, lists, filters and the API straight away. Stored values are kept, but the API name <code className="font-mono">{deleting?.apiName}</code> cannot be reused.</p>
+          <ErrorAlert error={remove.error} />
+        </div>
+      </Dialog>
+
       <Dialog open={resetting} onClose={() => setResetting(false)} title="Reset this layout?"
         footer={<><Button variant="outline" onClick={() => setResetting(false)}>Cancel</Button><Button variant="destructive" loading={reset.isPending} onClick={() => reset.mutate()}>Reset</Button></>}>
         <div className="space-y-3 px-5 py-4 text-sm text-slate-600">
@@ -464,6 +512,7 @@ function FieldProperties({ field, section, sections, onClose, onApply }: {
         <Field label="Field name" hint={label.trim() !== field.defaultLabel ? `Default name: ${field.defaultLabel}` : undefined}>
           {(p) => <Input {...p} aria-label={`Name of ${field.defaultLabel}`} value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />}
         </Field>
+        <p className="text-xs text-slate-500">API name: <code className="font-mono text-slate-700">{field.apiName ?? field.key}</code>{field.system && ' · System field'}{field.custom && ' · Custom field'}</p>
         <Field label="Section">
           {(p) => <Select {...p} aria-label={`Section for ${field.label}`} value={to} onChange={(e) => setTo(Number(e.target.value))}>
             {sections.map((x, i) => <option key={x.id} value={i}>{x.name || `Section ${i + 1}`}</option>)}

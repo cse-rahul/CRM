@@ -43,8 +43,32 @@ const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === '
 
 /** Standard fields the layout arranges: outside the app's own sections. */
 const editableFields = (def: ModuleDef): FieldDef[] => def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
-/** A standard field can come off the layout unless the record needs it: mandatory, its title, or its owner. */
-export const removableStandard = (def: ModuleDef, f: FieldDef) => !f.required && !def.titleFields.includes(f.name) && f.name !== 'ownerId';
+const DOCUMENT_SYSTEM = ['status', 'contactId', 'dealId', 'customerGstin', 'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'subscriptionStart', 'subscriptionEnd'];
+/**
+ * Standard fields the app's own logic reads, beyond each module's mandatory, computed and lookup fields: lead
+ * conversion, GST (GSTIN, state, addresses), pipelines and forecasts, pricing, stock and serials, document status.
+ * Like the standard fields of mainstream CRMs, they can be renamed, moved and (when people fill them) made
+ * mandatory, but never taken off the layout.
+ */
+export const SYSTEM_FIELDS: Partial<Record<ModuleName, readonly string[]>> = {
+  LEAD: ['firstName', 'company', 'email', 'phone', 'leadStatus', 'leadSource'],
+  ACCOUNT: ['customerKind', 'gstin', 'billingStateCode', 'billingAddress', 'shippingAddress'],
+  CONTACT: ['firstName', 'email', 'phone'],
+  DEAL: ['amount', 'closingDate', 'probability', 'dealType'],
+  PRODUCT: ['code', 'isActive', 'unitPrice', 'billingFrequency', 'termMonths', 'unit', 'hsnSac', 'taxRate', 'purchasePrice', 'trackInventory', 'trackSerial'],
+  QUOTE: [...DOCUMENT_SYSTEM, 'validUntil'],
+  SALES_ORDER: [...DOCUMENT_SYSTEM],
+  INVOICE: [...DOCUMENT_SYSTEM, 'dueDate'],
+  VENDOR: ['gstin', 'billingStateCode', 'billingAddress', 'isActive'],
+  PURCHASE_ORDER: ['status', 'vendorGstin', 'vendorStateCode'],
+  ASSET: ['status', 'warrantyEnd'],
+};
+/** A field the system relies on: mandatory, computed, the record's title, its owner or territory, a link to another record, or listed above. */
+export const systemField = (def: ModuleDef, f: FieldDef) =>
+  !!f.required || !!f.readOnly || f.type === 'lookup' || def.titleFields.includes(f.name) || f.name === 'ownerId' || f.name === 'territoryId'
+  || !!SYSTEM_FIELDS[def.module]?.includes(f.name);
+/** A standard field can come off the layout unless the system relies on it. */
+export const removableStandard = (def: ModuleDef, f: FieldDef) => !systemField(def, f);
 /** A standard field the organisation can make mandatory: one people fill in. */
 const canRequireStandard = (f: FieldDef) => !f.required && !f.readOnly && f.type !== 'boolean';
 const canBeUniqueStandard = (f: FieldDef) => UNIQUE_STANDARD_TYPES.includes(f.type) && !f.readOnly;
@@ -95,14 +119,15 @@ export class LayoutsService {
       byKey.set(f.name, {
         key: f.name, label: layout.labels[f.name] ?? f.label, defaultLabel: f.label, type: f.type, custom: false,
         required: !!f.required || layout.required.has(f.name), requiredLocked: !!f.required, canRequire: canRequireStandard(f),
-        unique: layout.unique.has(f.name), canBeUnique: canBeUniqueStandard(f), removable: removableStandard(def, f),
+        unique: layout.unique.has(f.name), canBeUnique: canBeUniqueStandard(f), removable: removableStandard(def, f), system: systemField(def, f),
       });
     }
     for (const d of defs) {
       byKey.set(CF + d.apiName, {
         key: CF + d.apiName, label: d.label, defaultLabel: d.label, type: d.type, custom: true,
         required: d.required, requiredLocked: false, canRequire: d.type !== 'FORMULA',
-        unique: d.unique, canBeUnique: UNIQUE_CUSTOM_TYPES.includes(d.type), removable: true,
+        unique: d.unique, canBeUnique: UNIQUE_CUSTOM_TYPES.includes(d.type), removable: true, system: false,
+        id: d.id, apiName: d.apiName,
       });
     }
     const fields = (keys: string[]) => keys.map((k) => byKey.get(k)!).filter(Boolean);
@@ -139,7 +164,7 @@ export class LayoutsService {
     for (const k of unused) {
       if (!known(k)) fail(`unused.${k}`, `Unknown field ${k}`);
       const f = std.get(k);
-      if (f && !removableStandard(def, f)) fail(`unused.${k}`, `${labelOf(k)} is needed on the layout`);
+      if (f && !removableStandard(def, f)) fail(`unused.${k}`, `${labelOf(k)} is a system field and stays on the layout`);
       if (placed.has(k)) fail(`unused.${k}`, `${labelOf(k)} is both on the layout and unused`);
     }
 

@@ -1,9 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Plus, SlidersHorizontal } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { Badge, Button, Card, Checkbox, Dialog, EmptyState, ErrorAlert, Field, Input, PageHeader, Select, Spinner, Textarea } from '@/components/ui';
+import { Button, Checkbox, Dialog, ErrorAlert, Field, Input, Select, Textarea } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
-import { useModuleMeta, useModules } from '@/lib/meta';
+import { useModules } from '@/lib/meta';
 import type { CustomFieldDefinition, CustomFieldType } from '@/lib/types';
 import { toApiName } from '@/lib/utils';
 
@@ -143,125 +142,5 @@ export function AddFieldDialog({ module, open, onClose, initialType = 'TEXT', on
         </div>
       </form>
     </Dialog>
-  );
-}
-
-export function CustomFieldsPage() {
-  const modules = useModules();
-  const [module, setModule] = useState('LEAD');
-  const meta = useModuleMeta(module);
-  const [adding, setAdding] = useState(false);
-  const [archiving, setArchiving] = useState<CustomFieldDefinition | null>(null);
-  const queryClient = useQueryClient();
-
-  const list = useQuery({
-    queryKey: ['admin-custom-fields', module],
-    queryFn: ({ signal }) => api<CustomFieldDefinition[]>('/admin/custom-fields', { query: { module }, signal }),
-  });
-
-  const archive = useMutation({
-    mutationFn: (id: string) => api(`/admin/custom-fields/${id}`, { method: 'DELETE' }),
-    onSuccess: async () => {
-      setArchiving(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['admin-custom-fields'] }),
-        queryClient.invalidateQueries({ queryKey: ['custom-fields'] }),
-      ]);
-    },
-  });
-
-  return (
-    <div className="mx-auto max-w-5xl">
-      <PageHeader
-        title="Modules and fields"
-        description="Standard fields of each module, and the custom fields you add. Custom fields show on forms, detail pages, list columns and filters."
-        actions={<Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden /> Add field</Button>}
-      />
-      <div className="mb-4 w-48">
-        <Select aria-label="Module" value={module} onChange={(e) => setModule(e.target.value)}>
-          {(modules.data ?? []).map((m) => <option key={m.module} value={m.module}>{m.plural}</option>)}
-        </Select>
-      </div>
-
-      <ErrorAlert error={list.error} className="mb-4" />
-      <Card className="overflow-hidden">
-        {list.isPending ? <div className="p-8 text-center"><Spinner /></div> : !list.data?.length ? (
-          <EmptyState icon={<SlidersHorizontal className="size-8" />} title="No custom fields yet">
-            Add fields such as “Customer segment” or “Annual contract value”.
-          </EmptyState>
-        ) : (
-          <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-              <tr>
-                <th scope="col" className="px-4 py-2.5 text-left font-medium">Label</th>
-                <th scope="col" className="px-4 py-2.5 text-left font-medium">API name</th>
-                <th scope="col" className="px-4 py-2.5 text-left font-medium">Type</th>
-                <th scope="col" className="px-4 py-2.5 text-left font-medium">Rules</th>
-                <th scope="col" className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {list.data.map((f) => (
-                <tr key={f.id}>
-                  <td className="px-4 py-2.5 font-medium text-slate-900">{f.label}</td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-slate-600">{f.apiName}</td>
-                  <td className="px-4 py-2.5 text-slate-700">
-                    {TYPE_LABELS[f.type]}
-                    {f.type === 'FORMULA' && f.options?.expression && <p className="font-mono text-xs text-slate-500">= {f.options.expression}</p>}
-                    {(f.type === 'PICKLIST' || f.type === 'MULTI_PICKLIST') && <p className="text-xs text-slate-500">{f.options?.values?.length ?? 0} values</p>}
-                  </td>
-                  <td className="space-x-1 px-4 py-2.5">
-                    {f.required && <Badge tone="amber">Required</Badge>}
-                    {f.unique && <Badge tone="brand">Unique</Badge>}
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    <Button variant="ghost" size="sm" onClick={() => { archive.reset(); setArchiving(f); }} aria-label={`Archive ${f.label}`}>
-                      <Archive className="size-4" aria-hidden /> Archive
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
-
-      {meta.data && (
-        <Card className="mt-6 overflow-hidden">
-          <div className="border-b border-slate-200 px-4 py-3"><h2 className="text-sm font-semibold text-slate-900">Standard fields</h2></div>
-          <table className="w-full text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600">
-              <tr><th className="px-4 py-2 text-left font-medium">Label</th><th className="px-4 py-2 text-left font-medium">API name</th><th className="px-4 py-2 text-left font-medium">Type</th><th className="px-4 py-2 text-left font-medium">Section</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {meta.data.fields.map((f) => (
-                <tr key={f.name}>
-                  <td className="px-4 py-2 text-slate-900">{f.label} {f.required && <Badge tone="amber">Required</Badge>} {f.readOnly && <Badge>System</Badge>}</td>
-                  <td className="px-4 py-2 font-mono text-xs text-slate-600">{f.name}</td>
-                  <td className="px-4 py-2 text-slate-700">{f.type}{f.options ? ` (${f.options.length} values)` : ''}</td>
-                  <td className="px-4 py-2 text-slate-600">{f.section}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
-      )}
-
-      <AddFieldDialog module={module} open={adding} onClose={() => setAdding(false)} />
-
-      <Dialog open={!!archiving} onClose={() => setArchiving(null)} title="Archive field?">
-        <div className="space-y-4 px-5 py-4">
-          <p className="text-sm text-slate-600">
-            <strong>{archiving?.label}</strong> will disappear from forms, lists and the API. Stored values are kept, but the API
-            name <code className="font-mono">{archiving?.apiName}</code> cannot be reused.
-          </p>
-          <ErrorAlert error={archive.error} />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setArchiving(null)}>Cancel</Button>
-            <Button variant="destructive" loading={archive.isPending} onClick={() => archiving && archive.mutate(archiving.id)}>Archive</Button>
-          </div>
-        </div>
-      </Dialog>
-    </div>
   );
 }
