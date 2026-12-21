@@ -71,7 +71,7 @@ describe('reminders', () => {
       title: 'Board review', startsAt: minutesFromNow(10), endsAt: minutesFromNow(70), location: 'Room 2', reminder: '15 minutes before',
       participants: [{ kind: 'USER', id: exec2.id }],
     }).expect(201)).body;
-    const later = (await post(exec, '/tasks', { subject: 'Not yet', reminderAt: minutesFromNow(60) }).expect(201)).body;
+    const later = (await post(exec, '/tasks', { subject: 'Not yet', dueDate: '2030-01-10', reminderAt: minutesFromNow(60) }).expect(201)).body;
     TEST_OUTBOX.length = 0;
 
     await scheduler.tick();
@@ -97,7 +97,7 @@ describe('reminders', () => {
     // Moving the reminder arms it again; a completed task does not remind.
     const rearmed = (await patch(exec, `/tasks/${task.id}`, { reminderAt: minutesFromNow(-0.5) }).expect(200)).body;
     expect(rearmed.reminderSentAt).toBeNull();
-    const done = (await post(exec, '/tasks', { subject: 'Done already', status: 'Completed', reminderAt: minutesFromNow(-1) }).expect(201)).body;
+    const done = (await post(exec, '/tasks', { subject: 'Done already', dueDate: '2030-01-10', status: 'Completed', reminderAt: minutesFromNow(-1) }).expect(201)).body;
     await scheduler.tick();
     const n2 = await mine(exec);
     expect(n2.items.filter((n) => n.recordId === task.id)).toHaveLength(2);
@@ -164,8 +164,8 @@ describe('repeating activities', () => {
 
 describe('notifications', () => {
   it('tells people about work given to them and meetings they are invited to, and marks them read', async () => {
-    const task = (await post(admin, '/tasks', { subject: 'Prepare quote', ownerId: exec.id }).expect(201)).body;
-    await post(exec, '/tasks', { subject: 'My own' }).expect(201);
+    const task = (await post(admin, '/tasks', { subject: 'Prepare quote', dueDate: '2030-01-10', ownerId: exec.id }).expect(201)).body;
+    await post(exec, '/tasks', { subject: 'My own', dueDate: '2030-01-10' }).expect(201);
     const meeting = (await post(exec, '/meetings', {
       title: 'Kick-off', startsAt: '2030-07-01T10:00:00+05:30', endsAt: '2030-07-01T11:00:00+05:30', participants: [{ kind: 'USER', id: exec2.id }],
     }).expect(201)).body;

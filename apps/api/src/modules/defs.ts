@@ -570,7 +570,7 @@ const TASK: ModuleDef = {
   features: { kanban: 'status' },
   fields: [
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Task information', list: true },
-    { name: 'dueDate', label: 'Due date', type: 'date', section: 'Task information', list: true },
+    { name: 'dueDate', label: 'Due date', type: 'date', required: true, section: 'Task information', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: TASK_STATUSES, editableOptions: { keep: ['Not Started', 'Completed'] }, section: 'Task information', list: true, defaultValue: 'Not Started' },
     { name: 'priority', label: 'Priority', type: 'picklist', options: TASK_PRIORITIES, editableOptions: { keep: ['Normal'] }, section: 'Task information', list: true, defaultValue: 'Normal' },
     owner('Task information'),

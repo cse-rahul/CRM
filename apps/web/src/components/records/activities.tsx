@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, CircleCheckBig, Clock, MapPin, NotebookPen, Pencil, Phone, PhoneCall, Plus, Repeat, Trash2, UserRound, Users, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { CalendarDays, Check, ChevronRight, CircleCheckBig, Clock, MapPin, NotebookPen, Pencil, Phone, PhoneCall, Plus, Repeat, Trash2, UserRound, Users, X } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { LookupInput } from '@/components/records/LookupInput';
 import { useToast } from '@/components/Toast';
@@ -238,37 +238,63 @@ export function ActivitiesPanel({ meta, row, title }: { meta: ModuleMeta; row: R
   const closed = items.filter((i) => !i.open).sort((a, b) => b.at.localeCompare(a.at));
   // After saving, the form comes back here, to this record's Activities tab.
   const params = `${activityNewParams(field, row, title)}&${new URLSearchParams({ returnTo: `/${meta.path}/${row.id}?tab=activities` })}`;
-  const loading = (taskMeta.data && tasks.isPending) || (meetingMeta.data && meetings.isPending) || (callMeta.data && calls.isPending);
   const error = tasks.error ?? meetings.error ?? calls.error;
   if (taskMeta.isError && meetingMeta.isError && callMeta.isError) return <Card className="px-5 py-4 text-sm text-slate-500">Your profile does not include tasks, meetings or calls.</Card>;
   const logCall = new URLSearchParams(params);
   logCall.set('status', 'Completed');
   logCall.set('startsAt', new Date().toISOString());
 
-  const list = (rows: typeof items, empty: string) => !rows.length ? <p className="px-5 py-4 text-sm text-slate-500">{empty}</p> : (
+  const link = 'inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline';
+  const columns: { kind: ActivityKind; title: string; icon: ReactNode; closedLabel: string; empty: string; actions: ReactNode }[] = [
+    {
+      kind: 'TASK', title: 'Tasks', icon: <CircleCheckBig />, closedLabel: 'Completed', empty: 'No open tasks.',
+      actions: taskMeta.data?.can.create && <Link to={`/tasks/new?${params}`} className={link}><Plus className="size-4" />New</Link>,
+    },
+    {
+      kind: 'MEETING', title: 'Meetings', icon: <CalendarDays />, closedLabel: 'Past', empty: 'No meetings coming up.',
+      actions: meetingMeta.data?.can.create && <Link to={`/meetings/new?${params}`} className={link}><Plus className="size-4" />New</Link>,
+    },
+    {
+      kind: 'CALL', title: 'Calls', icon: <Phone />, closedLabel: 'Logged', empty: 'No calls scheduled.',
+      actions: callMeta.data?.can.create && <>
+        <Link to={`/calls/new?${logCall}`} title="Log a call that happened" className={link}><PhoneCall className="size-4" />Log</Link>
+        <Link to={`/calls/new?${params}`} title="Schedule a call" className={link}><Clock className="size-4" />Schedule</Link>
+      </>,
+    },
+  ];
+  const shown = columns.filter((c) => metaOf[c.kind]);
+  const list = (rows: typeof items) => (
     <ul className="divide-y divide-slate-100">
       {rows.map((i) => <ActivityRow key={i.kind + i.row.id} row={i.row} kind={i.kind} canEdit={!!metaOf[i.kind]?.can.edit} />)}
     </ul>
   );
+  if (error) return <ErrorAlert error={error} />;
+  // One column per kind (side by side on wide screens): what is open first, then the done or past ones, folded away.
   return (
-    <div className="space-y-5">
-      <Card>
-        <CardHeader title={`Open activities${loading ? '' : ` (${open.length})`}`} icon={<CircleCheckBig />} actions={(
-          <>
-            {taskMeta.data?.can.create && <Link to={`/tasks/new?${params}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Plus className="size-4" /><span className="max-sm:sr-only">New </span>task</Link>}
-            {meetingMeta.data?.can.create && <Link to={`/meetings/new?${params}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Plus className="size-4" /><span className="max-sm:sr-only">New </span>meeting</Link>}
-            {callMeta.data?.can.create && <Link to={`/calls/new?${logCall}`} title="Log a call that happened" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><PhoneCall className="size-4" />Log call</Link>}
-            {callMeta.data?.can.create && <Link to={`/calls/new?${params}`} title="Schedule a call" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Clock className="size-4" /><span className="max-sm:sr-only">Schedule </span>call</Link>}
-          </>
-        )} />
-        {error ? <ErrorAlert error={error} className="m-4" /> : loading ? <Spinner className="m-4" /> : list(open, 'Nothing to do. Add a task, schedule a meeting or a call.')}
-      </Card>
-      {!loading && !error && (
-        <Card>
-          <CardHeader title={`Closed activities (${closed.length})`} />
-          {list(closed, 'Completed tasks, past meetings and logged calls show here.')}
-        </Card>
-      )}
+    <div className={cn('grid grid-cols-1 items-start gap-5', shown.length === 3 ? 'xl:grid-cols-3' : shown.length === 2 && 'lg:grid-cols-2')}>
+      {shown.map((c) => {
+        const mine = c.kind === 'TASK' ? tasks : c.kind === 'MEETING' ? meetings : calls;
+        const openRows = open.filter((i) => i.kind === c.kind);
+        const closedRows = closed.filter((i) => i.kind === c.kind);
+        return (
+          <Card key={c.kind} className="min-w-0">
+            <CardHeader title={`${c.title}${mine.isPending ? '' : ` (${openRows.length})`}`} icon={c.icon} actions={c.actions || undefined} />
+            {mine.isPending ? <Spinner className="m-4" /> : (
+              <>
+                {openRows.length ? list(openRows) : <p className="px-5 py-4 text-sm text-slate-500">{c.empty}</p>}
+                {closedRows.length > 0 && (
+                  <details className="group border-t border-slate-100" open={!openRows.length}>
+                    <summary className="flex cursor-pointer list-none items-center gap-1.5 px-5 py-2.5 text-xs font-medium text-slate-500 hover:text-slate-800">
+                      <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />{c.closedLabel} ({closedRows.length})
+                    </summary>
+                    <div className="bg-slate-50/50">{list(closedRows)}</div>
+                  </details>
+                )}
+              </>
+            )}
+          </Card>
+        );
+      })}
     </div>
   );
 }

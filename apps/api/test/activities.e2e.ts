@@ -55,7 +55,7 @@ describe('tasks', () => {
     const b = (await post(exec, '/contacts', { lastName: 'Bose', accountId: beta.id }).expect(201)).body;
     const loner = (await post(exec, '/contacts', { lastName: 'Solo' }).expect(201)).body;
 
-    const t = (await post(exec, '/tasks', { subject: 'Follow up', contactId: a.id }).expect(201)).body;
+    const t = (await post(exec, '/tasks', { subject: 'Follow up', dueDate: '2030-01-10', contactId: a.id }).expect(201)).body;
     expect(t).toMatchObject({ contactId: a.id, accountId: acme.id, account: { id: acme.id, name: 'Acme Ltd' } });
     // A new contact brings its own account in place of the one the old contact brought…
     expect((await patch(exec, `/tasks/${t.id}`, { contactId: b.id }).expect(200)).body.accountId).toBe(beta.id);
@@ -63,7 +63,7 @@ describe('tasks', () => {
     expect((await patch(exec, `/tasks/${t.id}`, { contactId: loner.id }).expect(200)).body.accountId).toBeNull();
 
     // An account picked on purpose stays.
-    const chosen = (await post(exec, '/tasks', { subject: 'Intro', contactId: a.id, accountId: other.id }).expect(201)).body;
+    const chosen = (await post(exec, '/tasks', { subject: 'Intro', dueDate: '2030-01-10', contactId: a.id, accountId: other.id }).expect(201)).body;
     expect(chosen.accountId).toBe(other.id);
     expect((await patch(exec, `/tasks/${chosen.id}`, { contactId: b.id }).expect(200)).body.accountId).toBe(other.id);
     // Calls and meetings do the same.
@@ -71,10 +71,18 @@ describe('tasks', () => {
     expect(call.accountId).toBe(acme.id);
   });
 
+  it('needs a due date', async () => {
+    const res = await post(exec, '/tasks', { subject: 'No date' }).expect(400);
+    expect(res.body.details).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'dueDate' })]));
+    const t = (await post(exec, '/tasks', { subject: 'Dated', dueDate: '2030-02-01' }).expect(201)).body;
+    await patch(exec, `/tasks/${t.id}`, { dueDate: null }).expect(400);
+    expect((await get(exec, '/meta/modules/TASK').expect(200)).body.fields.find((f: { name: string }) => f.name === 'dueDate').required).toBe(true);
+  });
+
   it('keeps a lead’s task to the lead alone', async () => {
     const lead = (await post(exec, '/leads', { lastName: 'Rao', company: 'Rao Mills' }).expect(201)).body;
     const account = (await post(exec, '/accounts', { name: 'Other Co' }).expect(201)).body;
-    const res = await post(exec, '/tasks', { subject: 'Call', leadId: lead.id, accountId: account.id }).expect(400);
+    const res = await post(exec, '/tasks', { subject: 'Call', dueDate: '2030-01-10', leadId: lead.id, accountId: account.id }).expect(400);
     expect(res.body.message).toMatch(/lead’s task or meeting cannot also be linked/);
   });
 });
@@ -141,7 +149,7 @@ describe('notes', () => {
 describe('lead conversion', () => {
   it('moves the lead’s tasks and meetings to the contact, account and deal, and its notes to the contact', async () => {
     const lead = (await post(exec, '/leads', { firstName: 'Meena', lastName: 'Shah', company: 'Shah Exports' }).expect(201)).body;
-    const task = (await post(exec, '/tasks', { subject: 'Qualify', leadId: lead.id }).expect(201)).body;
+    const task = (await post(exec, '/tasks', { subject: 'Qualify', dueDate: '2030-01-10', leadId: lead.id }).expect(201)).body;
     const meeting = (await post(exec, '/meetings', {
       title: 'Intro', startsAt: '2027-02-01T10:00:00Z', endsAt: '2027-02-01T10:30:00Z', leadId: lead.id, participants: [{ kind: 'LEAD', id: lead.id }],
     }).expect(201)).body;
