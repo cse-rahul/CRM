@@ -11,6 +11,7 @@ import { RuleFieldsDialog } from '@/components/records/RuleFieldsDialog';
 import { evaluateRules } from '@/lib/rules';
 import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { useToast } from '@/components/Toast';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { isFieldVisible, recordTitle } from '@/lib/fields';
@@ -74,6 +75,11 @@ export function nextHour(now = new Date()): { startsAt: string; endsAt: string }
   start.setMinutes(0, 0, 0);
   start.setHours(start.getHours() + 1);
   return { startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString() };
+}
+
+/** A path inside this app (not another site: no scheme, no protocol-relative //). */
+export function safeReturnTo(path: string | null): string | null {
+  return path && path.startsWith('/') && !path.startsWith('//') && !path.startsWith('/\\') ? path : null;
 }
 
 function newValues(meta: ModuleMeta, params: URLSearchParams): Values {
@@ -157,6 +163,9 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
+  const toast = useToast();
+  // ?returnTo=/deals/…: where to go after saving (a page of this app only), e.g. the record an activity was started from.
+  const returnTo = safeReturnTo(params.get('returnTo'));
   const isEdit = !!record;
   // A record being created (new or clone) belongs to whoever clicks Create: the owner starts as the signed-in user.
   const { user } = useAuth();
@@ -293,7 +302,10 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
     onSuccess: async (saved) => {
       queryClient.setQueryData(['records', meta.module, saved.id], saved);
       await queryClient.invalidateQueries({ queryKey: ['records'] });
-      navigate(`/${meta.path}/${saved.id}`, { replace: true });
+      if (returnTo) {
+        toast(`${meta.label} ${record ? 'saved' : 'created'}`);
+        navigate(returnTo, { replace: true });
+      } else navigate(`/${meta.path}/${saved.id}`, { replace: true });
     },
     onError: (err) => { if (err instanceof ApiError) setErrors(err.fieldErrors()); },
   });

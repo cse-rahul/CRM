@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/Toast';
-import { nextHour } from '@/pages/records/RecordFormPage';
+import { nextHour, safeReturnTo } from '@/pages/records/RecordFormPage';
 import type { FieldMeta, RecordRow } from '@/lib/types';
 
 const r = (o: object) => o as unknown as RecordRow;
@@ -25,6 +25,11 @@ const lookup = (name: string, label: string, module: string, relation: string): 
 });
 
 describe('activity helpers', () => {
+  it('returns only to pages of this app after saving', () => {
+    expect(safeReturnTo('/deals/d1?tab=activities')).toBe('/deals/d1?tab=activities');
+    for (const bad of ['https://evil.example', '//evil.example', '/\\evil.example', 'deals/d1', '', null]) expect(safeReturnTo(bad)).toBeNull();
+  });
+
   it('starts a task linked to the record, carrying its contact or account', () => {
     const deal = { id: 'd1', contactId: 'c1', contact: { id: 'c1', name: 'Iyer' }, accountId: 'a1', account: { id: 'a1', name: 'Acme' } } as unknown as RecordRow;
     expect(Object.fromEntries(new URLSearchParams(activityNewParams('dealId', deal, 'Big deal'))))

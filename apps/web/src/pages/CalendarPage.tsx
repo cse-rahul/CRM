@@ -39,7 +39,8 @@ const HOUR_PX = 48;
 /** A new meeting at an hour of a day (10:00 when only the day is known). */
 function newMeetingAt(day: string, hour = 10): string {
   const start = new Date(dayStart(day).getTime() + hour * 3600_000);
-  return `/meetings/new?${new URLSearchParams({ startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString() })}`;
+  const back = `${window.location.pathname}${window.location.search}`;
+  return `/meetings/new?${new URLSearchParams({ startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString(), returnTo: back })}`;
 }
 
 function ItemLabel({ i, compact }: { i: CalItem; compact?: boolean }) {
@@ -128,14 +129,16 @@ export function CalendarPage() {
   const title = view === 'month' ? monthTitle(anchor)
     : `${dayTitle(from, { day: 'numeric', month: 'short' })} – ${dayTitle(to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
   const canCreateMeeting = can('MEETING', 'create');
+  // New ones made from here come back to this view.
+  const back = new URLSearchParams({ returnTo: `/calendar?${params}` }).toString();
 
   return (
     <div className="mx-auto max-w-[1400px] p-4 sm:p-6">
       <PageHeader title="Calendar" icon={<CalendarRange />} description="Your meetings, calls and tasks, with what repeats."
         actions={<>
-          {can('MEETING', 'create') && <Button size="sm" variant="outline" onClick={() => navigate('/meetings/new')}><Plus className="size-4" /> Meeting</Button>}
-          {can('CALL', 'create') && <Button size="sm" variant="outline" onClick={() => navigate('/calls/new')}><Plus className="size-4" /> Call</Button>}
-          {can('TASK', 'create') && <Button size="sm" variant="outline" onClick={() => navigate('/tasks/new')}><Plus className="size-4" /> Task</Button>}
+          {can('MEETING', 'create') && <Button size="sm" variant="outline" onClick={() => navigate(`/meetings/new?${back}`)}><Plus className="size-4" /> Meeting</Button>}
+          {can('CALL', 'create') && <Button size="sm" variant="outline" onClick={() => navigate(`/calls/new?${back}`)}><Plus className="size-4" /> Call</Button>}
+          {can('TASK', 'create') && <Button size="sm" variant="outline" onClick={() => navigate(`/tasks/new?${back}`)}><Plus className="size-4" /> Task</Button>}
         </>} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">

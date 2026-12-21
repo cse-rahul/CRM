@@ -236,7 +236,8 @@ export function ActivitiesPanel({ meta, row, title }: { meta: ModuleMeta; row: R
   const metaOf = { TASK: taskMeta.data, MEETING: meetingMeta.data, CALL: callMeta.data };
   const open = items.filter((i) => i.open).sort((a, b) => a.at.localeCompare(b.at));
   const closed = items.filter((i) => !i.open).sort((a, b) => b.at.localeCompare(a.at));
-  const params = activityNewParams(field, row, title);
+  // After saving, the form comes back here, to this record's Activities tab.
+  const params = `${activityNewParams(field, row, title)}&${new URLSearchParams({ returnTo: `/${meta.path}/${row.id}?tab=activities` })}`;
   const loading = (taskMeta.data && tasks.isPending) || (meetingMeta.data && meetings.isPending) || (callMeta.data && calls.isPending);
   const error = tasks.error ?? meetings.error ?? calls.error;
   if (taskMeta.isError && meetingMeta.isError && callMeta.isError) return <Card className="px-5 py-4 text-sm text-slate-500">Your profile does not include tasks, meetings or calls.</Card>;
