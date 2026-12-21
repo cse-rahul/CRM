@@ -3,8 +3,9 @@ import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileOutp
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
+import { useAuth } from '@/lib/auth';
 import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
-import { ActivitiesPanel, NotesPanel, ParticipantsCard } from '@/components/records/activities';
+import { ActivitiesPanel, NotesPanel, ParticipantsCard, useNotes } from '@/components/records/activities';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
@@ -273,13 +274,19 @@ const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {
   Paid: [{ to: 'Issued', label: 'Issued (mark unpaid)' }, { to: 'Cancelled', label: 'Cancelled' }],
 };
 
-type TabId = 'overview' | 'activities' | 'timeline' | 'lines' | 'related';
+type TabId = 'overview' | 'activities' | 'notes' | 'timeline' | 'lines' | 'related';
+const TAB_IDS: TabId[] = ['overview', 'activities', 'notes', 'timeline', 'lines', 'related'];
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [tab, setTab] = useState<TabId>('overview');
+  const { can } = useAuth();
+  // ?tab=notes (and the others) opens that tab, so a tab can be linked to.
+  const [search] = useSearchParams();
+  const [tab, setTab] = useState<TabId>(() => (TAB_IDS.includes(search.get('tab') as TabId) ? search.get('tab') as TabId : 'overview'));
+  const canNotes = can('NOTE', 'view');
+  const notes = useNotes(meta.module, row.id, canNotes);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [converting, setConverting] = useState(false);
   const [issuing, setIssuing] = useState(false);
@@ -399,6 +406,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
     ...(meta.features.activities ? [{ id: 'activities' as const, label: 'Activities' }] : []),
+    ...(canNotes && !notes.isError ? [{ id: 'notes' as const, label: 'Notes', count: notes.data?.items.length }] : []),
     { id: 'timeline', label: 'Timeline' },
     ...(meta.features.lines ? [{ id: 'lines' as const, label: 'Line items', count: ((row.lines as unknown[]) ?? []).length }] : []),
     ...(meta.related.length ? [{ id: 'related' as const, label: 'Related', count: meta.related.length }] : []),
@@ -577,10 +585,10 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               {features.panels}
               {meta.module === 'MEETING' && <ParticipantsCard row={row} />}
               {sectionCards}
-              <NotesPanel module={meta.module} recordId={row.id} />
             </>
           )}
           {tab === 'activities' && meta.features.activities && <ActivitiesPanel meta={meta} row={row} title={title} />}
+          {tab === 'notes' && canNotes && <NotesPanel module={meta.module} recordId={row.id} />}
           {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
           {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
           {tab === 'related' && meta.related.map((r) => (

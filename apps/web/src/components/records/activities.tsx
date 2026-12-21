@@ -279,16 +279,22 @@ interface Note {
   createdAt: string; updatedAt: string; edited: boolean; can: { edit: boolean; delete: boolean };
 }
 
+/** A record's notes (shared by the Notes tab's count and the panel). */
+export function useNotes(module: string, recordId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['notes', module, recordId],
+    queryFn: ({ signal }) => api<{ items: Note[]; canAdd: boolean }>('/notes', { query: { module, recordId }, signal }),
+    retry: false,
+    enabled,
+  });
+}
+
 /** Notes on a record, newest first: add one at the top, edit or delete your own (or anyone's, if your profile allows). */
 export function NotesPanel({ module, recordId }: { module: string; recordId: string }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const key = ['notes', module, recordId];
-  const notes = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => api<{ items: Note[]; canAdd: boolean }>('/notes', { query: { module, recordId }, signal }),
-    retry: false,
-  });
+  const notes = useNotes(module, recordId);
   const [body, setBody] = useState('');
   const [title, setTitle] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
