@@ -28,6 +28,9 @@ const BATCH = 50;
 const ISSUE_LIMIT = 200;
 
 export type ImportMode = 'CREATE' | 'UPDATE' | 'UPSERT';
+const ROW_STATUSES = ['CREATED', 'UPDATED', 'SKIPPED', 'FAILED'] as const;
+export type RowStatus = (typeof ROW_STATUSES)[number];
+const RESULT: Record<RowStatus, string> = { CREATED: 'Added', UPDATED: 'Updated', SKIPPED: 'Skipped', FAILED: 'Failed' };
 export interface ImportOptions {
   /** Empty cells leave the field as it is (ignore) or clear it (clear), when a row updates a record. */
   blank: 'ignore' | 'clear';
@@ -286,15 +289,18 @@ export class ImportsService {
         },
       }),
     ]);
+    // The record a row matched: shown with a failed row too (e.g. an update the record refused).
+    let matchedId: string | null = null;
     try {
       // Matched now, not at the check: an earlier row of this file may have made the record.
       const key = plan.match ? unsafeText(cells[plan.match.index] ?? '').trim().toLowerCase() : '';
       const found = key ? (await this.matchMany(plan, [key])).get(key) ?? [] : [];
       const decided = decide(plan, key, found);
+      if (!('error' in decided)) matchedId = (decided.existing?.id as string | undefined) ?? null;
       if ('error' in decided) { await this.db.tx((tx) => finish(tx, 'FAILED', null, decided.error)); return; }
       if (decided.action === 'SKIP') { await this.db.tx((tx) => finish(tx, 'SKIPPED', decided.existing?.id as string ?? null, decided.reason)); return; }
       const { input, errors } = await this.convert(plan, cells, decided.existing, decided.action === 'CREATE');
-      if (errors.length) { await this.db.tx((tx) => finish(tx, 'FAILED', null, errors.join('; '))); return; }
+      if (errors.length) { await this.db.tx((tx) => finish(tx, 'FAILED', matchedId, errors.join('; '))); return; }
       await this.db.tx(async (tx) => {
         const saved = decided.action === 'CREATE'
           ? await this.records.create(plan.module, input)
@@ -307,7 +313,7 @@ export class ImportsService {
         if (!/unique|constraint|check_violation|violates/i.test(e instanceof Error ? e.message : '')) throw e;
       }
       const message = e instanceof AppError ? e.message : 'The database refused this row';
-      await this.db.tx((tx) => finish(tx, 'FAILED', null, message));
+      await this.db.tx((tx) => finish(tx, 'FAILED', matchedId, message));
       void rowNumber;
     }
   }
@@ -364,25 +370,58 @@ export class ImportsService {
     return { job: this.view(saved), removed, kept };
   }
 
-  /** The rows that failed or were skipped, with the reason, as a CSV to fix and import again. */
-  async problems(id: string, res: Response): Promise<void> {
+  /**
+   * The file's rows with what happened to each, for some outcomes (default: failed and skipped), as a CSV: the line,
+   * the result, the reason, the Record ID made, updated or matched, then the row as it was in the file. Failed rows
+   * can be fixed in it and imported again.
+   */
+  async sheet(id: string, statuses: RowStatus[], res: Response): Promise<void> {
     const job = await this.owned(id);
     const headers = job.headers as string[];
+    const suffix = statuses.length === 1 ? RESULT[statuses[0]!].toLowerCase() : 'problems';
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${asciiName(job.fileName.replace(/\.csv$/i, ''))}-problems.csv"`);
-    res.write(BOM + csvLine(['Line', 'Result', 'Reason', ...headers]));
-    let cursor = 0;
+    res.setHeader('Content-Disposition', `attachment; filename="${asciiName(job.fileName.replace(/\.csv$/i, ''))}-${suffix}.csv"`);
+    res.write(BOM + csvLine(['Line', 'Result', 'Reason', 'Record ID', ...headers]));
+    let after = 0;
     for (;;) {
-      const rows = await this.db.tx((tx) => tx.importRow.findMany({
-        where: { jobId: id, status: { in: ['FAILED', 'SKIPPED'] }, rowNumber: { gt: cursor } }, orderBy: { rowNumber: 'asc' }, take: 1000,
-      }));
-      if (!rows.length) break;
-      cursor = rows[rows.length - 1]!.rowNumber;
-      for (const r of rows) {
-        res.write(csvLine([String(r.rowNumber), r.status === 'FAILED' ? 'Failed' : 'Skipped', safeText(r.message ?? ''), ...cellsOf(r.cells).map(safeText)]));
+      const page = await this.rowPage(job, statuses, after, 1000);
+      for (const r of page.items) {
+        res.write(csvLine([String(r.rowNumber), RESULT[r.status], safeText(r.message ?? ''), r.recordNo ?? '', ...r.cells.map(safeText)]));
       }
+      if (page.nextAfter === null) break;
+      after = page.nextAfter;
     }
     res.end();
+  }
+
+  /** One page of the file's rows with an outcome, for the result screen: line, reason, record, cells. */
+  async rows(id: string, statuses: RowStatus[], after: number, limit: number) {
+    const job = await this.owned(id);
+    return { headers: job.headers as string[], ...(await this.rowPage(job, statuses, after, limit)) };
+  }
+
+  private async rowPage(job: ImportJob, statuses: RowStatus[], after: number, limit: number) {
+    const rows = await this.db.tx((tx) => tx.importRow.findMany({
+      where: { jobId: job.id, status: { in: statuses }, rowNumber: { gt: after } }, orderBy: { rowNumber: 'asc' }, take: limit + 1,
+    }));
+    const page = rows.slice(0, limit);
+    // The Record ID of the record each row made, updated or matched, when the caller can still see it.
+    const ids = [...new Set(page.map((r) => r.recordId).filter((v): v is string => !!v))];
+    const numbers = new Map<string, string>();
+    if (ids.length) {
+      const def = this.columns.def(job.module as ModuleName);
+      const scope = await this.records.whereFor(def.module, {});
+      const found = await this.db.tx((tx) => delegateOf(tx, def).findMany({ where: { AND: [scope, { id: { in: ids } }] }, select: { id: true, recordNo: true } }));
+      for (const f of found) numbers.set(f.id as string, String(f.recordNo));
+    }
+    return {
+      items: page.map((r) => ({
+        rowNumber: r.rowNumber, status: r.status as RowStatus, message: r.message,
+        recordId: r.recordId && numbers.has(r.recordId) ? r.recordId : null, recordNo: r.recordId ? numbers.get(r.recordId) ?? null : null,
+        cells: cellsOf(r.cells),
+      })),
+      nextAfter: rows.length > limit ? page[page.length - 1]!.rowNumber : null,
+    };
   }
 
   async get(id: string) {
@@ -466,7 +505,7 @@ export class ImportsService {
     const out = new Map<string, Row[]>();
     if (!values.length) return out;
     const scope = await this.records.whereFor(plan.module, {});
-    const select: Record<string, true> = { id: true, version: true };
+    const select: Record<string, true> = { id: true, version: true, recordNo: true };
     for (const f of plan.def.fields) if (f.type === 'address' || f.name === 'pipelineId') select[f.name] = true;
     if (col.custom) select.customFields = true; else select[col.key] = true;
     const table = Prisma.raw(`"${plan.def.delegate[0]!.toUpperCase()}${plan.def.delegate.slice(1)}"`);
@@ -584,14 +623,17 @@ const rank = (c: TransferColumn) => (c.lookup === 'PIPELINE' ? 0 : c.lookup === 
 function decide(plan: Plan, key: string, found: Row[]):
   { action: Action; existing: Row | null; reason: string } | { error: string } {
   const label = plan.match?.col.label ?? '';
-  if (found.length > 1) return { error: `${found.length} records have this ${label}. Use the Record ID to update one` };
+  if (found.length > 1) {
+    const ids = found.slice(0, 3).map((r) => r.recordNo).filter(Boolean).join(', ');
+    return { error: `${found.length} records have this ${label} (${ids}${found.length > 3 ? ', …' : ''}). Use the Record ID to pick one` };
+  }
   const hit = found[0] ?? null;
   switch (plan.mode) {
     case 'CREATE':
-      return hit ? { action: 'SKIP', existing: hit, reason: `A record with this ${label} exists already` } : { action: 'CREATE', existing: null, reason: '' };
+      return hit ? { action: 'SKIP', existing: hit, reason: `Already exists as ${String(hit.recordNo ?? 'a record')} (same ${label})` } : { action: 'CREATE', existing: null, reason: '' };
     case 'UPDATE':
-      if (!key) return { action: 'SKIP', existing: null, reason: `No ${label} in this row` };
-      return hit ? { action: 'UPDATE', existing: hit, reason: '' } : { action: 'SKIP', existing: null, reason: `No record with this ${label}` };
+      if (!key) return { action: 'SKIP', existing: null, reason: `The ${label} cell is empty, so there is no record to update` };
+      return hit ? { action: 'UPDATE', existing: hit, reason: '' } : { action: 'SKIP', existing: null, reason: `No record you can see has this ${label}` };
     case 'UPSERT':
       return hit ? { action: 'UPDATE', existing: hit, reason: '' } : { action: 'CREATE', existing: null, reason: '' };
   }
@@ -626,6 +668,15 @@ export function suggestMapping(headers: string[], cols: Pick<TransferColumn, 'ke
 const asciiName = (s: string) => s.replace(/[^\w.-]+/g, '_').slice(0, 80) || 'import';
 
 const ModuleParam = z.string().transform((m) => m.toUpperCase()).pipe(z.enum(MODULES));
+const Statuses = (fallback: RowStatus[]) => z.string().optional()
+  .transform((v) => (v ? v.split(',').map((s) => s.trim().toUpperCase()) : fallback))
+  .pipe(z.array(z.enum(ROW_STATUSES)).min(1));
+const RowsQuery = z.object({
+  status: Statuses(['FAILED']),
+  after: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+const SheetQuery = z.object({ status: Statuses(['FAILED', 'SKIPPED']) });
 const UploadQuery = z.object({ module: ModuleParam, fileName: z.string().trim().min(1).max(200).default('import.csv') });
 
 @Controller('imports')
@@ -673,9 +724,16 @@ export class ImportsController {
     return this.imports.undo(id);
   }
 
+  /** Rows with an outcome (?status=CREATED,UPDATED,SKIPPED,FAILED), paged by line: ?after=<line>&limit=. */
+  @Get(':id/rows')
+  rows(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(RowsQuery)) q: z.infer<typeof RowsQuery>) {
+    return this.imports.rows(id, q.status, q.after, q.limit);
+  }
+
+  /** The same rows as a CSV sheet; failed and skipped ones when no status is given. */
   @Get(':id/problems')
   @Header('Cache-Control', 'no-store')
-  problems(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
-    return this.imports.problems(id, res);
+  problems(@Param('id', ParseUUIDPipe) id: string, @Query(new ZodPipe(SheetQuery)) q: z.infer<typeof SheetQuery>, @Res() res: Response) {
+    return this.imports.sheet(id, q.status, res);
   }
 }

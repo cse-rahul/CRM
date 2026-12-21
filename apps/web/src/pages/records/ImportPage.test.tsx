@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { exportPath } from '@/components/records/Transfer';
-import { decodeCsv, missingRequired, templateCsv, type ImportColumn } from './ImportPage';
+import { ToastProvider } from '@/components/Toast';
+import { decodeCsv, ImportPage, missingRequired, templateCsv, type ImportColumn, type ImportJob } from './ImportPage';
 
 const col = (key: string, label: string, extra: Partial<ImportColumn> = {}): ImportColumn => ({
   key, label, type: 'text', required: false, importable: true, matchable: false, ...extra,
@@ -35,5 +40,65 @@ describe('import helpers', () => {
     expect(JSON.parse(q.get('filter')!)).toEqual([{ field: 'leadStatus', op: 'eq', value: 'New' }]);
     expect(q.get('sort')).toBe('-createdAt');
     expect(q.get('columns')).toBe('name,email');
+  });
+});
+
+// ───────────── Result screen ─────────────
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const META = {
+  module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads', titleFields: ['name'], sections: [], defaultSort: '-createdAt',
+  fields: [], customFields: [], related: [], features: {}, can: { view: true, create: true, edit: true, delete: true, import: true, export: true },
+};
+const JOB: ImportJob = {
+  id: 'job-1', module: 'LEAD', fileName: 'leads.csv', status: 'DONE', mode: 'CREATE', matchField: 'email', headers: ['Last name', 'Email'],
+  mapping: { 0: 'lastName', 1: 'email' }, options: { blank: 'ignore', dateOrder: 'DMY' },
+  totalRows: 4, processedRows: 4, createdCount: 1, updatedCount: 0, skippedCount: 1, failedCount: 2,
+  error: null, createdAt: '2027-01-01T00:00:00Z', startedAt: null, finishedAt: '2027-01-01T00:01:00Z', undoneAt: null,
+};
+const ROWS: Record<string, unknown> = {
+  FAILED: { headers: JOB.headers, nextAfter: null, items: [
+    { rowNumber: 3, status: 'FAILED', message: 'Email: Invalid email', recordId: null, recordNo: null, cells: ['Iyer', 'not-an-email'] },
+    { rowNumber: 5, status: 'FAILED', message: 'Last name is required', recordId: null, recordNo: null, cells: ['', 'x@y.in'] },
+  ] },
+  SKIPPED: { headers: JOB.headers, nextAfter: null, items: [
+    { rowNumber: 4, status: 'SKIPPED', message: 'Already exists as LD-000012 (same Email)', recordId: 'lead-12', recordNo: 'LD-000012', cells: ['Shah', 'shah@x.in'] },
+  ] },
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('import result', () => {
+  it('shows the failed rows with their reason, and the skipped ones with the record they matched, on a click', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      if (path === '/meta/modules') return json([{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path === '/meta/modules/LEAD') return json(META);
+      if (path === '/imports/fields/LEAD') return json({ module: 'LEAD', importable: true, limits: { maxBytes: 1, maxRows: 1 }, columns: [] });
+      if (path === '/imports/job-1') return json(JOB);
+      if (path === '/imports/job-1/rows') { asked.push(url.searchParams.get('status')!); return json(ROWS[url.searchParams.get('status')!]); }
+      return json({});
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/leads/import?job=job-1']}>
+          <ToastProvider><Routes><Route path="/:modulePath/import" element={<ImportPage />} /></Routes></ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Email: Invalid email')).toBeInTheDocument();
+    expect(screen.getByText('Failed rows (2)')).toBeInTheDocument();
+    expect(screen.getByText('not-an-email')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Failed\s*2/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await userEvent.click(screen.getByRole('button', { name: /Skipped\s*1/ }));
+    expect(await screen.findByText('Already exists as LD-000012 (same Email)')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'LD-000012' });
+    expect(link).toHaveAttribute('href', '/leads/lead-12');
+    expect(within(link.closest('table')!).getByText('shah@x.in')).toBeInTheDocument();
+    expect(asked).toEqual(['FAILED', 'SKIPPED']);
+    expect(screen.getByRole('button', { name: /Download sheet/ })).toBeInTheDocument();
   });
 });

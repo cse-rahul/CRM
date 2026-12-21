@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Download, FileDown, FileUp, History, PauseCircle, PlayCircle, RotateCcw, ShieldCheck, Upload, XCircle,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useToast } from '@/components/Toast';
 import {
@@ -395,11 +395,111 @@ function ReviewStep({ meta, job, summary, onBack }: { meta: ModuleMeta; job: Imp
   );
 }
 
+export type RowStatus = 'CREATED' | 'UPDATED' | 'SKIPPED' | 'FAILED';
+export interface ResultRow { rowNumber: number; status: RowStatus; message: string | null; recordId: string | null; recordNo: string | null; cells: string[] }
+interface RowsPage { headers: string[]; items: ResultRow[]; nextAfter: number | null }
+interface Outcome { status: RowStatus; label: string; tone: 'green' | 'brand' | 'sky' | 'rose'; icon: ReactNode; title: string; text: string; empty: string }
+
+const OUTCOMES: Outcome[] = [
+  { status: 'CREATED', label: 'Added', tone: 'green', icon: <CheckCircle2 />, title: 'Added rows', text: 'Each row and the record it became.', empty: 'No row added a record.' },
+  { status: 'UPDATED', label: 'Updated', tone: 'brand', icon: <RotateCcw />, title: 'Updated rows', text: 'Each row and the record it updated. The record’s timeline shows the values before.', empty: 'No row updated a record.' },
+  { status: 'SKIPPED', label: 'Skipped', tone: 'sky', icon: <PauseCircle />, title: 'Skipped rows', text: 'Not imported on purpose: the record exists already, or there was none to update.', empty: 'No row was skipped.' },
+  { status: 'FAILED', label: 'Failed', tone: 'rose', icon: <XCircle />, title: 'Failed rows', text: 'Not imported because of a problem in the row. Download them, fix the cells and import that file again.', empty: 'No row failed.' },
+];
+export const countOf = (job: ImportJob, s: RowStatus) =>
+  s === 'CREATED' ? job.createdCount : s === 'UPDATED' ? job.updatedCount : s === 'SKIPPED' ? job.skippedCount : job.failedCount;
+
+const CARD_TONES = { green: 'bg-emerald-50 text-emerald-600', brand: 'bg-brand-50 text-brand-600', sky: 'bg-sky-50 text-sky-600', rose: 'bg-rose-50 text-rose-600' };
+const RING = { green: 'ring-emerald-300', brand: 'ring-brand-300', sky: 'ring-sky-300', rose: 'ring-rose-300' };
+
+function OutcomeCard({ outcome, count, selected, onClick }: { outcome: Outcome; count: number; selected: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={selected}
+      className={cn('cursor-pointer rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-card transition-shadow hover:shadow-pop focus-visible:outline-2 focus-visible:outline-brand-500',
+        selected && ['ring-2', RING[outcome.tone]])}>
+      <span className="flex items-start justify-between gap-3">
+        <span className="text-[13px] font-medium text-slate-500">{outcome.label}</span>
+        <span className={cn('grid size-8 place-items-center rounded-lg [&>svg]:size-4', count || outcome.status === 'CREATED' ? CARD_TONES[outcome.tone] : 'bg-slate-50 text-slate-400')}>{outcome.icon}</span>
+      </span>
+      <span className="mt-1 block text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{count.toLocaleString('en-IN')}</span>
+      <span className="mt-1 block text-xs text-brand-600">{selected ? 'Hide rows' : 'See rows'}</span>
+    </button>
+  );
+}
+
+/** The file's rows with one result: line, reason, the record, and the row as it was in the file. */
+function ResultRows({ meta, job, outcome }: { meta: ModuleMeta; job: ImportJob; outcome: Outcome }) {
+  const toast = useToast();
+  const running = job.status === 'RUNNING';
+  const rows = useInfiniteQuery({
+    queryKey: ['imports', 'rows', job.id, outcome.status, running ? job.processedRows : 'final'],
+    queryFn: ({ pageParam, signal }) => api<RowsPage>(`/imports/${job.id}/rows`, { query: { status: outcome.status, after: pageParam, limit: 100 }, signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.nextAfter ?? undefined,
+    placeholderData: keepPreviousData,
+  });
+  const headers = rows.data?.pages[0]?.headers ?? job.headers;
+  const items = rows.data?.pages.flatMap((p) => p.items) ?? [];
+  const count = countOf(job, outcome.status);
+  const withReason = outcome.status === 'SKIPPED' || outcome.status === 'FAILED';
+  const download = () => downloadFile(`/imports/${job.id}/problems?status=${outcome.status}`,
+    `${job.fileName.replace(/\.csv$/i, '')}-${outcome.label.toLowerCase()}.csv`).catch((e: unknown) => toast(e instanceof ApiError ? e.message : 'Could not download', 'error'));
+
+  return (
+    <Card>
+      <CardHeader title={`${outcome.title} (${count.toLocaleString('en-IN')})`} description={outcome.text} icon={outcome.icon}
+        actions={count > 0 ? <Button variant="outline" size="sm" onClick={download}><Download className="size-4" /> Download sheet</Button> : undefined} />
+      {rows.error ? <ErrorAlert error={rows.error} className="mx-5 mb-4" /> : !rows.data ? (
+        <p className="px-5 pb-5 text-sm text-slate-500">Loading rows…</p>
+      ) : !items.length ? (
+        <p className="px-5 pb-5 text-sm text-slate-500">{outcome.empty}</p>
+      ) : (
+        <>
+          <div className="max-h-[28rem] overflow-auto border-t border-slate-100">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs whitespace-nowrap text-slate-500">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Line</th>
+                  {withReason && <th className="px-3 py-2 font-medium">Reason</th>}
+                  <th className="px-3 py-2 font-medium">Record</th>
+                  {headers.map((h, i) => <th key={i} className="border-l border-slate-100 px-3 py-2 font-medium">{h || `Column ${i + 1}`}</th>)}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {items.map((r) => (
+                  <tr key={r.rowNumber} className="align-top">
+                    <td className="px-4 py-2 text-slate-500 tabular-nums">{r.rowNumber}</td>
+                    {withReason && (
+                      <td className={cn('min-w-72 max-w-md px-3 py-2', outcome.status === 'FAILED' ? 'text-rose-700' : 'text-slate-700')}>{r.message ?? '—'}</td>
+                    )}
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {r.recordId && r.recordNo
+                        ? <Link to={`/${meta.path}/${r.recordId}`} className="font-mono text-xs text-brand-700 hover:underline">{r.recordNo}</Link>
+                        : <span className="text-slate-400">—</span>}
+                    </td>
+                    {headers.map((_, i) => <td key={i} className="max-w-56 truncate border-l border-slate-50 px-3 py-2 text-slate-600" title={r.cells[i] ?? ''}>{r.cells[i] ?? ''}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-2.5 text-xs text-slate-500">
+            <span>Showing {items.length.toLocaleString('en-IN')} of {count.toLocaleString('en-IN')}</span>
+            {rows.hasNextPage && <Button variant="ghost" size="sm" onClick={() => void rows.fetchNextPage()} loading={rows.isFetchingNextPage}>Load more</Button>}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
 function RunStep({ meta, job, onNew }: { meta: ModuleMeta; job: ImportJob; onNew: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
   const [confirmUndo, setConfirmUndo] = useState(false);
+  // The rows behind one of the counts: failed first, then skipped, when there are any.
+  const [shown, setShown] = useState<RowStatus | null>(job.failedCount ? 'FAILED' : job.skippedCount ? 'SKIPPED' : null);
   const refresh = (j: ImportJob) => { qc.setQueryData(['imports', 'job', job.id], j); void qc.invalidateQueries({ queryKey: ['imports', 'list', meta.module] }); };
   const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', 'error');
   const resume = useMutation({ mutationFn: () => api<ImportJob>(`/imports/${job.id}/start`, { method: 'POST' }), onSuccess: refresh, onError: fail });
@@ -441,12 +541,13 @@ function RunStep({ meta, job, onNew }: { meta: ModuleMeta; job: ImportJob; onNew
         {job.status === 'UNDONE' && <Notice tone="slate" className="mt-4" title="This import was undone">The records it added went to the recycle bin. Records it updated keep their new values; their history shows the old ones.</Notice>}
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Added" value={job.createdCount.toLocaleString('en-IN')} tone="green" icon={<CheckCircle2 />} />
-        <StatCard label="Updated" value={job.updatedCount.toLocaleString('en-IN')} tone="brand" icon={<RotateCcw />} />
-        <StatCard label="Skipped" value={job.skippedCount.toLocaleString('en-IN')} tone="sky" icon={<PauseCircle />} />
-        <StatCard label="Failed" value={job.failedCount.toLocaleString('en-IN')} tone={job.failedCount ? 'rose' : 'sky'} icon={<XCircle />} />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Rows by result: choose one to see them">
+        {OUTCOMES.map((o) => (
+          <OutcomeCard key={o.status} outcome={o} count={countOf(job, o.status)} selected={shown === o.status}
+            onClick={() => setShown((s) => (s === o.status ? null : o.status))} />
+        ))}
       </div>
+      {shown && <ResultRows meta={meta} job={job} outcome={OUTCOMES.find((o) => o.status === shown)!} />}
 
       <div className="flex flex-wrap justify-end gap-2">
         {running && <Button variant="outline" onClick={() => cancel.mutate()} loading={cancel.isPending}>Stop import</Button>}

@@ -142,8 +142,22 @@ describe('import', () => {
     expect(timeline.find((t) => t.action === 'CREATE')?.actorType).toBe('IMPORT');
 
     const problems = csvOf(await get(admin, `/imports/${up.job.id}/problems`).expect(200));
-    expect(problems[0]).toBe('Line,Result,Reason,Account Name,Billing City,Billing Line,PIN,State,Owner,Region,ERP code,Phone');
+    expect(problems[0]).toBe('Line,Result,Reason,Record ID,Account Name,Billing City,Billing Line,PIN,State,Owner,Region,ERP code,Phone');
     expect(problems.slice(1).map((l) => l.split(',')[0])).toEqual(['4', '5', '6']);
+
+    // Each outcome as a page of rows (line, reason, Record ID, the file's cells) and as its own sheet.
+    const failed = (await get(admin, `/imports/${up.job.id}/rows?status=FAILED&limit=2`).expect(200)).body;
+    expect(failed.headers[0]).toBe('Account Name');
+    expect(failed.items.map((r: { rowNumber: number }) => r.rowNumber)).toEqual([4, 5]);
+    expect(failed.items[0]).toMatchObject({ status: 'FAILED', message: expect.stringMatching(/Atlantis/), recordNo: null, cells: expect.arrayContaining(['Bad State Co']) });
+    expect(failed.nextAfter).toBe(5);
+    expect((await get(admin, `/imports/${up.job.id}/rows?status=FAILED&after=5`).expect(200)).body).toMatchObject({ items: [{ rowNumber: 6 }], nextAfter: null });
+    const added = (await get(admin, `/imports/${up.job.id}/rows?status=CREATED`).expect(200)).body.items;
+    expect(added.map((r: { recordNo: string }) => r.recordNo)).toEqual([kolkata.recordNo, expect.stringMatching(/^AC-/)]);
+    const addedSheet = await get(admin, `/imports/${up.job.id}/problems?status=CREATED`).expect(200);
+    expect(addedSheet.headers['content-disposition']).toMatch(/accounts-added\.csv/);
+    expect(csvOf(addedSheet)[1]).toMatch(new RegExp(`^2,Added,,${kolkata.recordNo},Kolkata Kites`));
+    await get(admin, `/imports/${up.job.id}/rows?status=NOPE`).expect(400);
 
     const history = (await get(admin, '/imports?module=ACCOUNT').expect(200)).body;
     expect(history[0]).toMatchObject({ id: up.job.id, status: 'DONE', createdByName: 'Asha Admin' });
@@ -166,6 +180,21 @@ describe('import', () => {
     const again = (await upload(admin, 'ACCOUNT', 'Name,ERP code\r\nDuplicate of Kolkata,erp-1a\r\nFresh One,ERP-77\r\n').expect(201)).body;
     const c2 = (await put(admin, `/imports/${again.job.id}`, { mapping: { 0: 'name', 1: 'customFields.erp_code' }, mode: 'CREATE', matchField: 'customFields.erp_code' }).expect(200)).body;
     expect(c2.summary).toMatchObject({ create: 1, skip: 1 });
+    await post(admin, `/imports/${again.job.id}/start`).expect(201);
+    expect(await finished(admin, again.job.id)).toMatchObject({ createdCount: 1, skippedCount: 1 });
+    const skipped = (await get(admin, `/imports/${again.job.id}/rows?status=SKIPPED`).expect(200)).body.items;
+    expect(skipped).toEqual([expect.objectContaining({
+      rowNumber: 2, recordId: kolkata.id, recordNo: kolkata.recordNo, message: `Already exists as ${kolkata.recordNo} (same ERP code)`,
+    })]);
+
+    // An update that fails still points at the record it matched.
+    const bad = (await upload(admin, 'ACCOUNT', `Record ID,Region\r\n${kolkata.recordNo},South\r\n`).expect(201)).body;
+    await put(admin, `/imports/${bad.job.id}`, { mapping: { 0: 'recordNo', 1: 'customFields.region' }, mode: 'UPDATE', matchField: 'recordNo' }).expect(200);
+    await post(admin, `/imports/${bad.job.id}/start`).expect(201);
+    await finished(admin, bad.job.id);
+    expect((await get(admin, `/imports/${bad.job.id}/rows?status=FAILED`).expect(200)).body.items[0]).toMatchObject({
+      recordNo: kolkata.recordNo, message: expect.stringMatching(/Region: "South" is not one of the values/),
+    });
 
     // Two accounts named alike: a contact naming the account by name fails; by Record ID it works.
     await post(admin, '/accounts', { name: 'Twin Traders' }).expect(201);
