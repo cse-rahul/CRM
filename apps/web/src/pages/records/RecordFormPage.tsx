@@ -184,6 +184,37 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
     for (const f of meta.fields) if (f.lookup && params.get(`${f.name}__text`)) r[f.lookup.relation] = { id: params.get(f.name), name: params.get(`${f.name}__text`) };
     return r;
   }, [record, source, meta.fields, params, user]);
+  // Lookups the form filled by itself (a contact's account), shown in their pickers.
+  const [filledLookups, setFilledLookups] = useState<Values>({});
+  const shownLookups = useMemo(() => ({ ...lookupRecord, ...filledLookups }), [lookupRecord, filledLookups]);
+
+  // Tasks, meetings and calls: picking a contact brings its account (in place of one the previous contact brought,
+  // never over an account or record picked on purpose); a lead's activity is the lead's alone, so picking a lead
+  // clears "Related to" and hides it.
+  const whatNames = meta.fields.filter((x) => x.group === 'what').map((x) => x.name);
+  const accountOfContact = async (id: unknown) => (typeof id === 'string' && id
+    ? ((await api<RecordRow>(`/contacts/${id}`)).account as { id: string; name: string } | null | undefined) ?? null : null);
+  const followContact = async (oldId: unknown, newId: string | null) => {
+    try {
+      const [before, after] = await Promise.all([accountOfContact(oldId), accountOfContact(newId)]);
+      setValues((v) => {
+        if ((v.contactId ?? null) !== newId || whatNames.some((n) => n !== 'accountId' && v[n])) return v;
+        if (v.accountId && v.accountId !== before?.id) return v;
+        return { ...v, accountId: after?.id ?? null };
+      });
+      if (after) setFilledLookups((l) => ({ ...l, account: after }));
+    } catch {
+      // The account is a convenience: the server links it as well.
+    }
+  };
+  const changeLinks = (group: 'who' | 'what' | undefined, patch: Values) => {
+    const next = { ...values, ...patch };
+    if (group === 'who' && patch.leadId) for (const n of whatNames) next[n] = null;
+    change(next, custom);
+    if (group === 'who' && 'contactId' in patch && (patch.contactId ?? null) !== (values.contactId ?? null)) {
+      void followContact(values.contactId, (patch.contactId as string | null) ?? null);
+    }
+  };
 
   const entities = useMyEntities(!!meta.features.lines);
   const accountId = values.accountId as string | null;
@@ -327,12 +358,13 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                   <CardHeader title={section} />
                   <div className="grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
                     {sectionColumns<ReactNode>([
-                      ...items.filter((f) => !f.group || items.find((x) => x.group === f.group) === f).map((f) => ({ at: f, item: f.group ? (
+                      ...items.filter((f) => (!f.group || items.find((x) => x.group === f.group) === f) && !(f.group === 'what' && values.leadId)).map((f) => ({ at: f, item: f.group ? (
                       <Field key={`group-${f.group}`} label={f.group === 'who' ? 'Contact or lead' : 'Related to'}
+                        hint={f.group === 'who' && values.leadId ? 'A lead’s activity stays with the lead. Converting the lead moves it to the contact, account and deal.' : undefined}
                         error={items.filter((x) => x.group === f.group).map((x) => errors[x.name]).find(Boolean)}>
                         {(p) => (
-                          <LinkPicker control={p} fields={items.filter((x) => x.group === f.group)} values={values} record={lookupRecord}
-                            onChange={(patch) => change({ ...values, ...patch }, custom)} />
+                          <LinkPicker control={p} fields={items.filter((x) => x.group === f.group)} values={values} record={shownLookups}
+                            onChange={(patch) => changeLinks(f.group, patch)} />
                         )}
                       </Field>
                       ) : (

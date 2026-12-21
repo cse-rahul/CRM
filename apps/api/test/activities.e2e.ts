@@ -47,6 +47,30 @@ describe('tasks', () => {
     expect(taskMeta.fields.find((f: { name: string }) => f.name === 'contactId')).toMatchObject({ group: 'who' });
   });
 
+  it('links the contact’s account, unless the task is about something else, and follows a change of contact', async () => {
+    const acme = (await post(exec, '/accounts', { name: 'Acme Ltd' }).expect(201)).body;
+    const beta = (await post(exec, '/accounts', { name: 'Beta Ltd' }).expect(201)).body;
+    const other = (await post(exec, '/accounts', { name: 'Gamma Ltd' }).expect(201)).body;
+    const a = (await post(exec, '/contacts', { lastName: 'Shah', accountId: acme.id }).expect(201)).body;
+    const b = (await post(exec, '/contacts', { lastName: 'Bose', accountId: beta.id }).expect(201)).body;
+    const loner = (await post(exec, '/contacts', { lastName: 'Solo' }).expect(201)).body;
+
+    const t = (await post(exec, '/tasks', { subject: 'Follow up', contactId: a.id }).expect(201)).body;
+    expect(t).toMatchObject({ contactId: a.id, accountId: acme.id, account: { id: acme.id, name: 'Acme Ltd' } });
+    // A new contact brings its own account in place of the one the old contact brought…
+    expect((await patch(exec, `/tasks/${t.id}`, { contactId: b.id }).expect(200)).body.accountId).toBe(beta.id);
+    // …and none when it has none.
+    expect((await patch(exec, `/tasks/${t.id}`, { contactId: loner.id }).expect(200)).body.accountId).toBeNull();
+
+    // An account picked on purpose stays.
+    const chosen = (await post(exec, '/tasks', { subject: 'Intro', contactId: a.id, accountId: other.id }).expect(201)).body;
+    expect(chosen.accountId).toBe(other.id);
+    expect((await patch(exec, `/tasks/${chosen.id}`, { contactId: b.id }).expect(200)).body.accountId).toBe(other.id);
+    // Calls and meetings do the same.
+    const call = (await post(exec, '/calls', { subject: 'Ring', startsAt: '2030-01-01T10:00:00+05:30', contactId: a.id }).expect(201)).body;
+    expect(call.accountId).toBe(acme.id);
+  });
+
   it('keeps a lead’s task to the lead alone', async () => {
     const lead = (await post(exec, '/leads', { lastName: 'Rao', company: 'Rao Mills' }).expect(201)).body;
     const account = (await post(exec, '/accounts', { name: 'Other Co' }).expect(201)).body;

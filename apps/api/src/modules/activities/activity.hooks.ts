@@ -19,7 +19,8 @@ const ACCOUNT_FROM: { field: string; model: 'deal' | 'quote' | 'salesOrder' | 'i
   { field: 'salesOrderId', model: 'salesOrder' },
   { field: 'invoiceId', model: 'invoice' },
 ];
-const OTHER_LINKS = ['contactId', 'accountId', 'dealId', 'quoteId', 'salesOrderId', 'invoiceId', 'purchaseOrderId', 'vendorId'];
+const WHAT_LINKS = ['accountId', 'dealId', 'quoteId', 'salesOrderId', 'invoiceId', 'purchaseOrderId', 'vendorId'];
+const OTHER_LINKS = ['contactId', ...WHAT_LINKS];
 
 export interface ParticipantInput { kind: 'USER' | 'CONTACT' | 'LEAD'; id: string }
 export interface Participant { kind: 'USER' | 'CONTACT' | 'LEAD'; id: string; name: string; email: string | null }
@@ -29,9 +30,26 @@ export interface Participant { kind: 'USER' | 'CONTACT' | 'LEAD'; id: string; na
  * - A lead is not yet a customer, so a lead's activity links to nothing else (converting the lead moves it to the
  *   contact, account and deal).
  * - Linking a deal, quote, order or invoice also links its account, so the account's Activities tab shows it.
+ * - Linking a contact links the contact's account too, when the activity is not about another account or record
+ *   (an account that only came from the previous contact is replaced by the new contact's).
  */
 async function links(ctx: WriteContext): Promise<void> {
   const { tx } = ctx;
+  const contactId = ctx.data.contactId;
+  if (typeof contactId === 'string' && contactId !== ctx.existing?.contactId) {
+    const accountOf = async (id: unknown) => (typeof id === 'string'
+      ? (await tx.contact.findUnique({ where: { id }, select: { accountId: true } }))?.accountId ?? null : null);
+    let about = WHAT_LINKS.some((k) => merged(ctx, k));
+    const onlyOldAccount = !('accountId' in ctx.data) && !!ctx.existing?.accountId
+      && WHAT_LINKS.every((k) => k === 'accountId' || !merged(ctx, k))
+      && ctx.existing.accountId === (await accountOf(ctx.existing.contactId));
+    if (onlyOldAccount) about = false;
+    if (!about) {
+      const accountId = await accountOf(contactId);
+      if (accountId) ctx.data.accountId = accountId;
+      else if (onlyOldAccount) ctx.data.accountId = null;
+    }
+  }
   for (const { field, model } of ACCOUNT_FROM) {
     const id = ctx.data[field];
     if (typeof id !== 'string' || id === ctx.existing?.[field]) continue;
