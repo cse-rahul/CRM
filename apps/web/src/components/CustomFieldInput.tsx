@@ -5,7 +5,7 @@ import type { CustomField } from '@/lib/types';
 type ControlProps = { id: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string };
 
 /** Datetime values are ISO UTC; <input type="datetime-local"> wants local 'YYYY-MM-DDTHH:mm'. */
-function toLocalInput(iso: string): string {
+export function toLocalInput(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n: number) => String(n).padStart(2, '0');

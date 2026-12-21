@@ -20,7 +20,7 @@ export function lookupText(target: unknown): string {
   if (!target || typeof target !== 'object') return '';
   const t = target as Record<string, unknown>;
   if (typeof t.name === 'string') return t.name;
-  return ['number', 'subject', 'code', 'legalName'].map((k) => t[k]).filter((v) => typeof v === 'string' && v).join(' · ');
+  return ['number', 'subject', 'title', 'code', 'legalName'].map((k) => t[k]).filter((v) => typeof v === 'string' && v).join(' · ');
 }
 
 /** The record's display name from its module's title fields. */
@@ -67,11 +67,11 @@ export function formatCustom(field: CustomField, row: RecordRow): string {
 export function statusTone(value: unknown): 'slate' | 'brand' | 'green' | 'amber' | 'red' | 'sky' | 'violet' {
   const v = String(value ?? '').toLowerCase();
   if (/partially/.test(v)) return 'amber';
-  if (/(won|accepted|issued|confirmed|delivered|converted|customer|hot|^active$|^received$|^paid$)/.test(v)) return 'green';
+  if (/(won|accepted|issued|confirmed|delivered|converted|customer|hot|^active$|^received$|^paid$|^completed$|^held$)/.test(v)) return 'green';
   if (/(in stock|add-on|renewal)/.test(v)) return 'sky';
   if (/(lost|rejected|cancel|junk|expired|not qualified|cold|damaged|terminated)/.test(v)) return 'red';
-  if (/(sent|contacted|pre-qualified|warm|negotiation|proposal)/.test(v)) return 'amber';
-  if (/(new|draft|open|qualification)/.test(v)) return 'brand';
+  if (/(sent|contacted|pre-qualified|warm|negotiation|proposal|in progress|waiting)/.test(v)) return 'amber';
+  if (/(new|draft|open|qualification|planned|not started)/.test(v)) return 'brand';
   return 'slate';
 }
 

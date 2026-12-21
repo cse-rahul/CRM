@@ -56,7 +56,8 @@ export interface ModuleDef {
   hooks?: ModuleHooks;
   /** UI features the web app switches on: line items, Kanban board, conversion actions. */
   /** kanban: the field a board view groups by (deals by pipeline stage, others by their status picklist). */
-  features?: { lines?: boolean; kanban?: string; actions?: readonly string[] };
+  /** activities: the field on tasks and meetings that points at this module (its Activities tab). */
+  features?: { lines?: boolean; kanban?: string; actions?: readonly string[]; activities?: string };
 }
 
 const registry = new Map<ModuleName, ModuleDef>();

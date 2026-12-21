@@ -1,6 +1,6 @@
 import { useMutation } from '@tanstack/react-query';
 import {
-  Boxes, Building2, ChevronDown, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
+  Boxes, Building2, CalendarDays, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   Warehouse, X, type LucideIcon,
 } from 'lucide-react';
@@ -19,12 +19,14 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   LEAD: Target, CONTACT: UserRound, ACCOUNT: Building2, DEAL: Handshake, PRODUCT: Package,
   QUOTE: FileText, SALES_ORDER: ClipboardList, INVOICE: Receipt,
   VENDOR: Truck, PURCHASE_ORDER: ShoppingCart, ASSET: ScanBarcode, INVENTORY: Warehouse,
+  TASK: CircleCheckBig, MEETING: CalendarDays,
 };
 
 /** Sidebar sections. `page` entries are app pages that are not record modules. */
 type NavEntry = { module: string } | { page: string; label: string; icon: LucideIcon; to: string; requires?: string };
 const GROUPS: { label: string; items: NavEntry[] }[] = [
   { label: 'Sales', items: [{ module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' }] },
+  { label: 'Activities', items: [{ module: 'TASK' }, { module: 'MEETING' }] },
   { label: 'Billing', items: [{ module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' }] },
   {
     label: 'Inventory',

@@ -81,6 +81,17 @@ export class LeadConversionService {
           version: { increment: 1 },
         },
       });
+      // The lead's tasks and meetings move to the contact, account and deal; its notes and invitations to the contact.
+      const links = { leadId: null, contactId: contact.id as string, accountId, ...(deal ? { dealId: deal.id as string } : {}) };
+      await tx.task.updateMany({ where: { leadId: id }, data: { ...links, version: { increment: 1 } } });
+      await tx.meeting.updateMany({ where: { leadId: id }, data: { ...links, version: { increment: 1 } } });
+      await tx.note.updateMany({ where: { module: 'LEAD', recordId: id }, data: { module: 'CONTACT', recordId: contact.id as string } });
+      const invited = await tx.meetingParticipant.findMany({ where: { kind: 'LEAD', refId: id } });
+      for (const inv of invited) {
+        const taken = await tx.meetingParticipant.count({ where: { meetingId: inv.meetingId, kind: 'CONTACT', refId: contact.id as string } });
+        if (taken) await tx.meetingParticipant.delete({ where: { id: inv.id } });
+        else await tx.meetingParticipant.update({ where: { id: inv.id }, data: { kind: 'CONTACT', refId: contact.id as string } });
+      }
       return { accountId, contactId: contact.id, dealId: deal?.id ?? null };
     });
   }

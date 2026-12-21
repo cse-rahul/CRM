@@ -40,6 +40,11 @@ export interface FieldDef {
   hint?: string;
   /** Value used by the form for a new record. */
   defaultValue?: unknown;
+  /**
+   * Lookups in one group are one picker on forms: 'who' (the contact or lead a task or meeting is with) and 'what'
+   * (the account, deal or document it is about). Each stays its own field for lists, filters, import and export.
+   */
+  group?: 'who' | 'what';
   /** Shown only when another field has one of these values (forms and detail pages). */
   visibleWhen?: { field: string; in: readonly string[] };
 }

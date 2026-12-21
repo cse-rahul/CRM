@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 
 
 /** Modules the search index covers (the API's SEARCHABLE). */
-const SEARCHABLE = ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET'];
+const SEARCHABLE = ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET', 'TASK', 'MEETING'];
 /** Hits shown per module with all modules, and with one module chosen. */
 const GROUP_CAP = 5;
 const FILTERED_CAP = 25;

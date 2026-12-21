@@ -1,4 +1,5 @@
 import { Checkbox, Input, Select, Textarea } from '@/components/ui';
+import { toLocalInput } from '@/components/CustomFieldInput';
 import { LookupInput } from '@/components/records/LookupInput';
 import { STATE_OPTIONS } from '@/lib/format';
 import { lookupText } from '@/lib/fields';
@@ -82,7 +83,8 @@ export function FieldInput({
     case 'date':
       return <Input {...control} type="date" disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))} />;
     case 'datetime':
-      return <Input {...control} disabled value={text ? new Date(text).toLocaleString('en-IN') : ''} readOnly />;
+      // Shown in the browser's time zone, sent as an exact instant (ISO, UTC).
+      return <Input {...control} type="datetime-local" disabled={disabled} value={text ? toLocalInput(text) : ''} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} />;
     case 'boolean':
       return <div className="pt-1.5"><Checkbox id={control.id} label="Yes" disabled={disabled} checked={value === true} onChange={(e) => onChange(e.target.checked)} /></div>;
     case 'picklist':

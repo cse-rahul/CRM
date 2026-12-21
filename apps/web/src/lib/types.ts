@@ -138,6 +138,8 @@ export interface FieldMeta {
   sortable: boolean;
   /** No two records may share a value (Settings → Layouts). */
   unique?: boolean;
+  /** Lookups shown as one picker on forms: who a task or meeting is with, what it is about. */
+  group?: 'who' | 'what';
 }
 
 export interface ModuleSummary {
@@ -169,7 +171,8 @@ export interface ModuleMeta extends ModuleSummary {
   fields: FieldMeta[];
   customFields: CustomField[];
   related: { module: string; field: string; label: string; path: string; plural: string }[];
-  features: { lines?: boolean; kanban?: string; actions?: string[] };
+  /** activities: the field on tasks and meetings that points at this module (the record's Activities tab). */
+  features: { lines?: boolean; kanban?: string; actions?: string[]; activities?: string };
   can: Record<ModuleAction, boolean>;
   fieldRules?: FieldRule[];
 }

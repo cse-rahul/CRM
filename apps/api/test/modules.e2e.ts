@@ -29,7 +29,7 @@ const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(pa
 describe('metadata', () => {
   it('lists the modules a user can open, in sidebar order', async () => {
     const r = await get(admin, '/meta/modules').expect(200);
-    expect(r.body.map((m: { module: string }) => m.module)).toEqual(['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET']);
+    expect(r.body.map((m: { module: string }) => m.module)).toEqual(['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET', 'TASK', 'MEETING']);
   });
 
   it('describes fields, leaving out the ones the profile hides', async () => {

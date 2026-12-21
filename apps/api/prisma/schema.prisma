@@ -40,11 +40,11 @@ model Tenant {
   logoUpdatedAt        DateTime?
   createdAt            DateTime  @default(now())
 
-  settings      OrgSettings?
-  logo          TenantLogo?
-  fieldRules    FieldRule[]
-  picklistSets  PicklistSet[]
-  moduleLayouts ModuleLayout[]
+  settings           OrgSettings?
+  logo               TenantLogo?
+  fieldRules         FieldRule[]
+  picklistSets       PicklistSet[]
+  moduleLayouts      ModuleLayout[]
   listColumnDefaults ListColumnsDefault[]
   conversionMappings ConversionMapping[]
 }
@@ -89,6 +89,9 @@ enum UserStatus {
 
 model User {
   id                String     @id @default(uuid()) @db.Uuid
+  ownedTasks        Task[]     @relation("TaskOwner")
+  ownedMeetings     Meeting[]  @relation("MeetingOwner")
+  notes             Note[]     @relation("NoteAuthor")
   tenantId          String     @db.Uuid
   email             String
   name              String
@@ -137,16 +140,16 @@ model User {
 
 /// Role hierarchy. path is materialised: 'ceo', 'ceo/sales', 'ceo/sales/north'.
 model Role {
-  id       String  @id @default(uuid()) @db.Uuid
-  tenantId String  @db.Uuid
-  name     String
-  parentId String? @db.Uuid
-  parent   Role?   @relation("RoleTree", fields: [parentId], references: [id])
-  children Role[]  @relation("RoleTree")
-  path     String
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @db.Uuid
+  name           String
+  parentId       String? @db.Uuid
+  parent         Role?   @relation("RoleTree", fields: [parentId], references: [id])
+  children       Role[]  @relation("RoleTree")
+  path           String
   /// Users in this role also see the records of others in the same role (when their profile's scope is subordinates).
   shareWithPeers Boolean @default(false)
-  users    User[]
+  users          User[]
 
   @@unique([tenantId, path])
   @@index([tenantId, path(ops: raw("text_pattern_ops"))])
@@ -671,9 +674,11 @@ model DocumentNumber {
 
 model Account {
   id               String     @id @default(uuid()) @db.Uuid
+  tasks            Task[]
+  meetings         Meeting[]
   tenantId         String     @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo         String     @default(dbgenerated())
   name             String
   accountType      String?
   /// REGULAR, SEZ or OVERSEAS: decides tax on quotes and invoices.
@@ -712,10 +717,10 @@ model Account {
   assets        Asset[]
   subscriptions Subscription[]
 
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
   @@index([tenantId, deletedAt])
-  @@unique([tenantId, recordNo])
 }
 
 // ───────────────────────── Global search ─────────────────────────
@@ -742,9 +747,11 @@ model SearchDocument {
 
 model Lead {
   id                 String     @id @default(uuid()) @db.Uuid
+  tasks              Task[]
+  meetings           Meeting[]
   tenantId           String     @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo           String     @default(dbgenerated())
   salutation         String?
   firstName          String?
   lastName           String
@@ -781,17 +788,19 @@ model Lead {
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
-  @@unique([tenantId, recordNo])
 }
 
 model Contact {
   id             String     @id @default(uuid()) @db.Uuid
+  tasks          Task[]
+  meetings       Meeting[]
   tenantId       String     @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo       String     @default(dbgenerated())
   salutation     String?
   firstName      String?
   lastName       String
@@ -824,11 +833,11 @@ model Contact {
   salesOrders SalesOrder[]
   invoices    Invoice[]
 
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
-  @@unique([tenantId, recordNo])
 }
 
 model Pipeline {
@@ -864,9 +873,11 @@ model PipelineStage {
 
 model Deal {
   id           String        @id @default(uuid()) @db.Uuid
+  tasks        Task[]
+  meetings     Meeting[]
   tenantId     String        @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo     String        @default(dbgenerated())
   name         String
   accountId    String?       @db.Uuid
   account      Account?      @relation(fields: [accountId], references: [id])
@@ -912,20 +923,20 @@ model Deal {
   subscriptions Subscription[] @relation("SubscriptionOrigin")
 
   @@unique([tenantId, requestKey])
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
   @@index([stageId])
   @@index([parentDealId])
-  @@unique([tenantId, recordNo])
 }
 
 model Product {
   id                String     @id @default(uuid()) @db.Uuid
   tenantId          String     @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo          String     @default(dbgenerated())
   name              String
   code              String?
   /// GOODS or SERVICE: goods follow the shipping state for place of supply.
@@ -985,17 +996,19 @@ model Product {
 
   subscriptions Subscription[]
 
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
-  @@unique([tenantId, recordNo])
 }
 
 model Quote {
   id                String        @id @default(uuid()) @db.Uuid
+  tasks             Task[]
+  meetings          Meeting[]
   tenantId          String        @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo          String        @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1049,11 +1062,11 @@ model Quote {
   invoices    Invoice[]
 
   @@unique([entityId, number])
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
-  @@unique([tenantId, recordNo])
 }
 
 model QuoteLine {
@@ -1098,9 +1111,11 @@ model QuoteLine {
 
 model SalesOrder {
   id                String        @id @default(uuid()) @db.Uuid
+  tasks             Task[]
+  meetings          Meeting[]
   tenantId          String        @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo          String        @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1163,11 +1178,11 @@ model SalesOrder {
   assets         Asset[]
 
   @@unique([entityId, number])
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
-  @@unique([tenantId, recordNo])
 }
 
 model SalesOrderLine {
@@ -1222,9 +1237,11 @@ model SalesOrderLine {
 
 model Invoice {
   id                String        @id @default(uuid()) @db.Uuid
+  tasks             Task[]
+  meetings          Meeting[]
   tenantId          String        @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo          String        @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1286,12 +1303,12 @@ model Invoice {
   assets      Asset[]
 
   @@unique([entityId, number])
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([dealId])
   @@index([accountId])
-  @@unique([tenantId, recordNo])
 }
 
 model InvoiceLine {
@@ -1347,9 +1364,11 @@ model InvoiceLine {
 
 model Vendor {
   id               String    @id @default(uuid()) @db.Uuid
+  tasks            Task[]
+  meetings         Meeting[]
   tenantId         String    @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo         String    @default(dbgenerated())
   name             String
   code             String?
   contactPerson    String?
@@ -1378,10 +1397,10 @@ model Vendor {
   purchaseOrders PurchaseOrder[]
   assets         Asset[]
 
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
-  @@unique([tenantId, recordNo])
 }
 
 model Warehouse {
@@ -1450,9 +1469,11 @@ model StockMovement {
 
 model PurchaseOrder {
   id               String        @id @default(uuid()) @db.Uuid
+  tasks            Task[]
+  meetings         Meeting[]
   tenantId         String        @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo         String        @default(dbgenerated())
   number           String?
   subject          String
   /// Draft, Issued, Partially received, Received, Cancelled. Receiving sets the received ones.
@@ -1500,10 +1521,10 @@ model PurchaseOrder {
   assets   Asset[]
 
   @@unique([entityId, number])
+  @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
-  @@unique([tenantId, recordNo])
 }
 
 model PurchaseOrderLine {
@@ -1615,7 +1636,7 @@ model Asset {
   id              String         @id @default(uuid()) @db.Uuid
   tenantId        String         @db.Uuid
   /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
-  recordNo String @default(dbgenerated())
+  recordNo        String         @default(dbgenerated())
   serialNumber    String
   productId       String         @db.Uuid
   product         Product        @relation(fields: [productId], references: [id])
@@ -1653,11 +1674,11 @@ model Asset {
   updatedAt       DateTime       @updatedAt
 
   @@unique([tenantId, productId, serialNumber])
+  @@unique([tenantId, recordNo])
   @@index([invoiceId])
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
-  @@unique([tenantId, recordNo])
 }
 
 /// A Google, Microsoft or Zoho account linked to a user, for "Sign in with …".
@@ -1836,4 +1857,153 @@ model ImportRow {
 
   @@unique([jobId, rowNumber])
   @@index([jobId, status])
+}
+
+/// A to-do with a due date, linked to the lead or contact it is with and the account, deal or document it is about.
+/// Linking to a deal, quote, order or invoice also links its account (set by the API), so the account sees it too.
+model Task {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  /// Record ID such as TK-000123 (trigger record_no).
+  recordNo        String         @default(dbgenerated())
+  subject         String
+  dueDate         DateTime?      @db.Date
+  /// Not Started, In Progress, Waiting for input, Deferred, Completed (the organisation may add values).
+  status          String         @default("Not Started")
+  priority        String         @default("Normal")
+  /// Set when the status becomes Completed, cleared when it moves back.
+  completedAt     DateTime?
+  leadId          String?        @db.Uuid
+  lead            Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactId       String?        @db.Uuid
+  contact         Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  accountId       String?        @db.Uuid
+  account         Account?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  dealId          String?        @db.Uuid
+  deal            Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  quoteId         String?        @db.Uuid
+  quote           Quote?         @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  salesOrderId    String?        @db.Uuid
+  salesOrder      SalesOrder?    @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  invoiceId       String?        @db.Uuid
+  invoice         Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  purchaseOrderId String?        @db.Uuid
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  vendorId        String?        @db.Uuid
+  vendor          Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  description     String?
+  ownerId         String         @db.Uuid
+  owner           User           @relation("TaskOwner", fields: [ownerId], references: [id])
+  customFields    Json           @default("{}")
+  version         Int            @default(1)
+  deletedAt       DateTime?
+  deletedBy       String?        @db.Uuid
+  createdBy       String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([tenantId, recordNo])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([accountId])
+  @@index([dealId])
+  @@index([quoteId])
+  @@index([salesOrderId])
+  @@index([invoiceId])
+  @@index([purchaseOrderId])
+  @@index([vendorId])
+  @@index([tenantId, dueDate])
+}
+
+/// A meeting (Zoho: event): when, where, the host (owner), who attends, and what it is about.
+model Meeting {
+  id              String               @id @default(uuid()) @db.Uuid
+  tenantId        String               @db.Uuid
+  recordNo        String               @default(dbgenerated())
+  title           String
+  location        String?
+  allDay          Boolean              @default(false)
+  startsAt        DateTime
+  endsAt          DateTime
+  /// Planned, Held, Cancelled.
+  status          String               @default("Planned")
+  participants    MeetingParticipant[]
+  leadId          String?              @db.Uuid
+  lead            Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactId       String?              @db.Uuid
+  contact         Contact?             @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  accountId       String?              @db.Uuid
+  account         Account?             @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  dealId          String?              @db.Uuid
+  deal            Deal?                @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  quoteId         String?              @db.Uuid
+  quote           Quote?               @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  salesOrderId    String?              @db.Uuid
+  salesOrder      SalesOrder?          @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  invoiceId       String?              @db.Uuid
+  invoice         Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  purchaseOrderId String?              @db.Uuid
+  purchaseOrder   PurchaseOrder?       @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  vendorId        String?              @db.Uuid
+  vendor          Vendor?              @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  description     String?
+  ownerId         String               @db.Uuid
+  owner           User                 @relation("MeetingOwner", fields: [ownerId], references: [id])
+  customFields    Json                 @default("{}")
+  version         Int                  @default(1)
+  deletedAt       DateTime?
+  deletedBy       String?              @db.Uuid
+  createdBy       String?              @db.Uuid
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([tenantId, recordNo])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([accountId])
+  @@index([dealId])
+  @@index([quoteId])
+  @@index([salesOrderId])
+  @@index([invoiceId])
+  @@index([purchaseOrderId])
+  @@index([vendorId])
+  @@index([tenantId, startsAt])
+}
+
+/// Who attends a meeting: a user (who then sees the meeting), a contact or a lead.
+model MeetingParticipant {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  meetingId String   @db.Uuid
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  /// USER, CONTACT or LEAD.
+  kind      String
+  refId     String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([meetingId, kind, refId])
+  @@index([tenantId, kind, refId])
+}
+
+/// A note on any record. Who may read or write it follows the record it is on (and the profile's Notes rights).
+model Note {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  module    String
+  recordId  String   @db.Uuid
+  title     String?
+  body      String
+  createdBy String   @db.Uuid
+  author    User     @relation("NoteAuthor", fields: [createdBy], references: [id])
+  updatedBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId, module, recordId, createdAt(sort: Desc)])
 }

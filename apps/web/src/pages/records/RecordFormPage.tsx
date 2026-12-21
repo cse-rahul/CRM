@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CustomFieldInput } from '@/components/CustomFieldInput';
 import { addressToForm, FieldInput, formToAddress, type AddressForm } from '@/components/records/FieldInput';
+import { LinkPicker, ParticipantsEditor, type Participant } from '@/components/records/activities';
 import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
 import { RuleFieldsDialog } from '@/components/records/RuleFieldsDialog';
 import { evaluateRules } from '@/lib/rules';
@@ -67,8 +68,17 @@ const cloneLine = (l: DocLine): DocLine => {
   return { ...rest, serviceStart: null, serviceEnd: null, termEnd: null };
 };
 
+/** A new meeting starts at the next full hour and lasts an hour. */
+export function nextHour(now = new Date()): { startsAt: string; endsAt: string } {
+  const start = new Date(now);
+  start.setMinutes(0, 0, 0);
+  start.setHours(start.getHours() + 1);
+  return { startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString() };
+}
+
 function newValues(meta: ModuleMeta, params: URLSearchParams): Values {
   const v = initialValues(meta, null, params);
+  if (meta.module === 'MEETING' && !v.startsAt) Object.assign(v, nextHour());
   if (meta.features.lines) {
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     for (const d of DOC_DATES) if (d in v && !v[d]) v[d] = today;
@@ -89,8 +99,8 @@ const toLineInput = (l: DocLine) => ({
   ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}),
 });
 
-/** Request body from form state: writable standard fields, writable custom fields, lines. */
-function toBody(meta: ModuleMeta, values: Values, custom: Values, lines: DocLine[] | null) {
+/** Request body from form state: writable standard fields, writable custom fields, lines, a meeting's participants. */
+function toBody(meta: ModuleMeta, values: Values, custom: Values, lines: DocLine[] | null, participants: Participant[] | null = null) {
   const body: Values = {};
   for (const f of formFields(meta)) {
     if (f.readOnly || !isFieldVisible(f, values, meta.fields)) continue;
@@ -100,6 +110,7 @@ function toBody(meta: ModuleMeta, values: Values, custom: Values, lines: DocLine
   const writableCustom = new Set(meta.customFields.filter((c) => !c.readOnly).map((c) => c.apiName));
   body.customFields = Object.fromEntries(Object.entries(custom).filter(([k]) => writableCustom.has(k)));
   if (lines) body.lines = lines.map(toLineInput);
+  if (participants) body.participants = participants.map((p) => ({ kind: p.kind, id: p.id }));
   return body;
 }
 
@@ -161,6 +172,8 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
     const copied = (source?.lines as DocLine[] | undefined)?.map(cloneLine);
     return copied?.length ? copied : [emptyLine()];
   });
+  const [participants, setParticipants] = useState<Participant[] | null>(() => (meta.module === 'MEETING'
+    ? ((record ?? source)?.participants as Participant[] | undefined) ?? [] : null));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Display text for prefilled lookups (?accountId=…&accountId__text=…).
   const lookupRecord = useMemo(() => {
@@ -237,9 +250,10 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
 
   const save = useMutation({
     mutationFn: async () => {
-      const body = toBody(meta, values, custom, lines);
+      const body = toBody(meta, values, custom, lines, participants);
       if (!record) return api<RecordRow>(`/${meta.path}`, { method: 'POST', body });
-      const prev = toBody(meta, initialValues(meta, record, new URLSearchParams()), record.customFields ?? {}, (record.lines as DocLine[] | undefined) ?? null);
+      const prev = toBody(meta, initialValues(meta, record, new URLSearchParams()), record.customFields ?? {}, (record.lines as DocLine[] | undefined) ?? null,
+        participants ? ((record.participants as Participant[] | undefined) ?? []) : null);
       const changes = diff(body, prev);
       if (!Object.keys(changes).length) return record;
       return api<RecordRow>(`/${meta.path}/${record.id}`, { method: 'PATCH', body: changes, headers: { 'If-Match': `"${record.version}"` } });
@@ -312,7 +326,15 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                   <CardHeader title={section} />
                   <div className="grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-4 sm:grid-cols-2">
                     {sectionColumns<ReactNode>([
-                      ...items.map((f) => ({ at: f, item: (
+                      ...items.filter((f) => !f.group || items.find((x) => x.group === f.group) === f).map((f) => ({ at: f, item: f.group ? (
+                      <Field key={`group-${f.group}`} label={f.group === 'who' ? 'Contact or lead' : 'Related to'}
+                        error={items.filter((x) => x.group === f.group).map((x) => errors[x.name]).find(Boolean)}>
+                        {(p) => (
+                          <LinkPicker control={p} fields={items.filter((x) => x.group === f.group)} values={values} record={lookupRecord}
+                            onChange={(patch) => change({ ...values, ...patch }, custom)} />
+                        )}
+                      </Field>
+                      ) : (
                       <Field
                         key={f.name}
                         label={f.label}
@@ -350,6 +372,12 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
                       ) })),
                     ]).map((column, i) => <div key={i} className="space-y-4">{column}</div>)}
                   </div>
+                </Card>
+              )}
+              {isFirst && participants && (
+                <Card>
+                  <CardHeader title="Participants" />
+                  <div className="px-5 py-4"><ParticipantsEditor value={participants} onChange={setParticipants} /></div>
                 </Card>
               )}
               {isFirst && lines && (

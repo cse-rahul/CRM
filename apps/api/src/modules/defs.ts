@@ -43,6 +43,10 @@ export const BILLING_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-yearly', 'Year
 export const REDUCTION_POLICIES = ['ANYTIME_WITH_CREDIT', 'WINDOW_THEN_RENEWAL', 'RENEWAL_ONLY'] as const;
 export const PO_STATUSES = ['Draft', 'Issued', 'Partially received', 'Received', 'Cancelled'] as const;
 export const ASSET_STATUSES = ['In stock', 'Delivered', 'Returned', 'Damaged'] as const;
+export const TASK_STATUSES = ['Not Started', 'In Progress', 'Waiting for input', 'Deferred', 'Completed'] as const;
+export const TASK_PRIORITIES = ['Highest', 'High', 'Normal', 'Low', 'Lowest'] as const;
+export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
+export const PARTICIPANT_KINDS = ['USER', 'CONTACT', 'LEAD'] as const;
 
 const owner = (section: string): FieldDef => ({
   name: 'ownerId', label: 'Owner', type: 'lookup', lookup: { module: 'USER', relation: 'owner' }, section, list: true,
@@ -65,7 +69,7 @@ const LEAD: ModuleDef = {
   titleFields: ['name'], searchFields: ['name', 'company', 'email', 'phone', 'mobile'],
   territory: true, sections: ['Lead information', 'Address', 'Description', 'Conversion', 'System'],
   related: [],
-  features: { kanban: 'leadStatus', actions: ['convert'] },
+  features: { kanban: 'leadStatus', actions: ['convert'], activities: 'leadId' },
   fields: [
     { name: 'salutation', label: 'Salutation', type: 'picklist', options: SALUTATIONS, editableOptions: { set: 'salutation' }, section: 'Lead information' },
     { name: 'firstName', label: 'First name', type: 'text', maxLength: 100, section: 'Lead information' },
@@ -102,6 +106,7 @@ const ACCOUNT: ModuleDef = {
   module: 'ACCOUNT', path: 'accounts', label: 'Account', plural: 'Accounts', delegate: 'account',
   titleFields: ['name'], searchFields: ['name'],
   territory: true, sections: ['Account information', 'Tax', 'Address', 'Description', 'System'],
+  features: { activities: 'accountId' },
   related: [
     { module: 'CONTACT', field: 'accountId', label: 'Contacts' },
     { module: 'DEAL', field: 'accountId', label: 'Deals' },
@@ -141,6 +146,7 @@ const CONTACT: ModuleDef = {
   module: 'CONTACT', path: 'contacts', label: 'Contact', plural: 'Contacts', delegate: 'contact',
   titleFields: ['name'], searchFields: ['name', 'email', 'phone', 'mobile'],
   territory: true, sections: ['Contact information', 'Address', 'Description', 'System'],
+  features: { activities: 'contactId' },
   related: [
     { module: 'DEAL', field: 'contactId', label: 'Deals' },
     { module: 'QUOTE', field: 'contactId', label: 'Quotes' },
@@ -179,7 +185,7 @@ const DEAL: ModuleDef = {
     { module: 'INVOICE', field: 'dealId', label: 'Invoices' },
     { module: 'DEAL', field: 'parentDealId', label: 'Upsell, cross-sell and renewal deals' },
   ],
-  features: { kanban: 'stageId' },
+  features: { kanban: 'stageId', activities: 'dealId' },
   fields: [
     { name: 'name', label: 'Deal name', type: 'text', maxLength: 200, required: true, section: 'Deal information', list: true },
     { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section: 'Deal information', list: true },
@@ -361,7 +367,7 @@ const QUOTE: ModuleDef = {
     { module: 'SALES_ORDER', field: 'quoteId', label: 'Sales orders' },
     { module: 'INVOICE', field: 'quoteId', label: 'Invoices' },
   ],
-  features: { lines: true, kanban: 'status', actions: ['convertToSalesOrder', 'convertToInvoice'] },
+  features: { lines: true, kanban: 'status', actions: ['convertToSalesOrder', 'convertToInvoice'], activities: 'quoteId' },
   fields: [
     { name: 'number', label: 'Quote number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -387,7 +393,7 @@ const SALES_ORDER: ModuleDef = {
     { module: 'PURCHASE_ORDER', field: 'salesOrderId', label: 'Purchase orders' },
     { module: 'ASSET', field: 'salesOrderId', label: 'Serial numbers' },
   ],
-  features: { lines: true, kanban: 'status', actions: ['convertToInvoice', 'addLicences', 'createPurchaseOrder', 'deliver'] },
+  features: { lines: true, kanban: 'status', actions: ['convertToInvoice', 'addLicences', 'createPurchaseOrder', 'deliver'], activities: 'salesOrderId' },
   fields: [
     { name: 'number', label: 'Order number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -411,7 +417,7 @@ const INVOICE: ModuleDef = {
   module: 'INVOICE', path: 'invoices', label: 'Invoice', plural: 'Invoices', delegate: 'invoice',
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number'],
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
-  features: { lines: true, kanban: 'status', actions: ['issue'] },
+  features: { lines: true, kanban: 'status', actions: ['issue'], activities: 'invoiceId' },
   fields: [
     { name: 'number', label: 'Invoice number', type: 'text', readOnly: true, section: 'Details', list: true,
       hint: 'Allocated when the invoice is issued.' },
@@ -439,6 +445,7 @@ const VENDOR: ModuleDef = {
   module: 'VENDOR', path: 'vendors', label: 'Vendor', plural: 'Vendors', delegate: 'vendor',
   titleFields: ['name'], searchFields: ['name', 'code', 'gstin', 'email'],
   territory: false, sections: ['Vendor information', 'Tax and address', 'Description', 'System'],
+  features: { activities: 'vendorId' },
   related: [
     { module: 'PURCHASE_ORDER', field: 'vendorId', label: 'Purchase orders' },
     { module: 'PRODUCT', field: 'preferredVendorId', label: 'Products' },
@@ -468,7 +475,7 @@ const PURCHASE_ORDER: ModuleDef = {
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number', 'vendorReference'],
   territory: false, sections: ['Details', 'Tax', 'Totals', 'Terms', 'System'], extraInput: lines,
   related: [{ module: 'ASSET', field: 'purchaseOrderId', label: 'Serial numbers' }],
-  features: { lines: true, kanban: 'status', actions: ['receive'] },
+  features: { lines: true, kanban: 'status', actions: ['receive'], activities: 'purchaseOrderId' },
   fields: [
     { name: 'number', label: 'PO number', type: 'text', readOnly: true, section: 'Details', list: true },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
@@ -517,9 +524,66 @@ const ASSET: ModuleDef = {
   ],
 };
 
+// ─────────────── Activities: tasks and meetings ───────────────
+
+/**
+ * What a task or meeting is with (a contact or a lead: "who") and about (an account, deal or document: "what").
+ * Forms show each group as one picker. Linking a deal, quote, order or invoice also links its account (ActivityHooks).
+ */
+const activityLinks = (section: string): FieldDef[] => [
+  { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section, group: 'who', list: true },
+  { name: 'leadId', label: 'Lead', type: 'lookup', lookup: { module: 'LEAD', relation: 'lead' }, section, group: 'who' },
+  { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section, group: 'what', list: true },
+  { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section, group: 'what' },
+  { name: 'quoteId', label: 'Quote', type: 'lookup', lookup: { module: 'QUOTE', relation: 'quote' }, section, group: 'what' },
+  { name: 'salesOrderId', label: 'Sales order', type: 'lookup', lookup: { module: 'SALES_ORDER', relation: 'salesOrder' }, section, group: 'what' },
+  { name: 'invoiceId', label: 'Invoice', type: 'lookup', lookup: { module: 'INVOICE', relation: 'invoice' }, section, group: 'what' },
+  { name: 'purchaseOrderId', label: 'Purchase order', type: 'lookup', lookup: { module: 'PURCHASE_ORDER', relation: 'purchaseOrder' }, section, group: 'what' },
+  { name: 'vendorId', label: 'Vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'vendor' }, section, group: 'what' },
+];
+
+const TASK: ModuleDef = {
+  module: 'TASK', path: 'tasks', label: 'Task', plural: 'Tasks', delegate: 'task',
+  titleFields: ['subject'], searchFields: ['subject'], defaultSort: 'dueDate',
+  territory: false, sections: ['Task information', 'Related to', 'Description', 'System'],
+  features: { kanban: 'status' },
+  fields: [
+    { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Task information', list: true },
+    { name: 'dueDate', label: 'Due date', type: 'date', section: 'Task information', list: true },
+    { name: 'status', label: 'Status', type: 'picklist', options: TASK_STATUSES, editableOptions: { keep: ['Not Started', 'Completed'] }, section: 'Task information', list: true, defaultValue: 'Not Started' },
+    { name: 'priority', label: 'Priority', type: 'picklist', options: TASK_PRIORITIES, editableOptions: { keep: ['Normal'] }, section: 'Task information', list: true, defaultValue: 'Normal' },
+    owner('Task information'),
+    { name: 'completedAt', label: 'Completed', type: 'datetime', readOnly: true, section: 'Task information' },
+    ...activityLinks('Related to'),
+    { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
+    ...SYSTEM,
+  ],
+};
+
+const MEETING: ModuleDef = {
+  module: 'MEETING', path: 'meetings', label: 'Meeting', plural: 'Meetings', delegate: 'meeting',
+  titleFields: ['title'], searchFields: ['title', 'location'], defaultSort: '-startsAt',
+  territory: false, sections: ['Meeting information', 'Related to', 'Description', 'System'],
+  extraInput: {
+    participants: z.array(z.object({ kind: z.enum(PARTICIPANT_KINDS), id: zUuid }).strict()).max(100).optional(),
+  },
+  fields: [
+    { name: 'title', label: 'Title', type: 'text', maxLength: 200, required: true, section: 'Meeting information', list: true },
+    { name: 'startsAt', label: 'From', type: 'datetime', required: true, section: 'Meeting information', list: true },
+    { name: 'endsAt', label: 'To', type: 'datetime', required: true, section: 'Meeting information', list: true },
+    { name: 'allDay', label: 'All day', type: 'boolean', section: 'Meeting information', defaultValue: false },
+    { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: 'An address, a room, or a video call link.' },
+    { name: 'status', label: 'Status', type: 'picklist', options: MEETING_STATUSES, section: 'Meeting information', list: true, defaultValue: 'Planned' },
+    { ...owner('Meeting information'), label: 'Host' },
+    ...activityLinks('Related to'),
+    { name: 'description', label: 'Agenda', type: 'textarea', section: 'Description' },
+    ...SYSTEM,
+  ],
+};
+
 /** Sidebar order. */
 export const MODULE_DEFS: ModuleDef[] = [
-  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, VENDOR, PURCHASE_ORDER, ASSET,
+  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, VENDOR, PURCHASE_ORDER, ASSET, TASK, MEETING,
 ];
 
 const NUMERIC = ['integer', 'currency', 'percent', 'quantity'];

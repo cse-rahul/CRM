@@ -8,6 +8,7 @@ const GROUPS: { name: string; modules: string[] }[] = [
   { name: 'Catalogue', modules: ['PRODUCT'] },
   { name: 'Sales documents', modules: ['QUOTE', 'SALES_ORDER', 'INVOICE'] },
   { name: 'Purchasing and stock', modules: ['VENDOR', 'PURCHASE_ORDER', 'ASSET'] },
+  { name: 'Activities', modules: ['TASK', 'MEETING'] },
 ];
 
 /** Settings → Modules and fields: pick a module to open its layout builder. */

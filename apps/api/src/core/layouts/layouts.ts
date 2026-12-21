@@ -80,6 +80,8 @@ export const SYSTEM_FIELDS: Partial<Record<ModuleName, readonly string[]>> = {
   VENDOR: ['gstin', 'billingStateCode', 'billingAddress', 'isActive'],
   PURCHASE_ORDER: ['status', 'vendorGstin', 'vendorStateCode'],
   ASSET: ['status', 'warrantyEnd'],
+  TASK: ['dueDate', 'status', 'priority'],
+  MEETING: ['startsAt', 'endsAt', 'allDay', 'status'],
 };
 /** A field the system relies on: mandatory, computed, the record's title, its owner or territory, a link to another record, or listed above. */
 export const systemField = (def: ModuleDef, f: FieldDef) =>

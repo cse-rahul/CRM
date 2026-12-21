@@ -130,7 +130,7 @@ export class MetaController {
         name: f.name, label: layout.labels[f.name] ?? f.label, type: f.type, section: sectionOf(f.name, f.section), column: place.get(f.name)?.column, position: place.get(f.name)?.at,
         unique: layout.unique.has(f.name),
         required: !!f.required || layout.required.has(f.name), readOnly: !!f.readOnly || access(f.name) === 'READ',
-        options: layout.options[f.name] ?? f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen,
+        options: layout.options[f.name] ?? f.options, maxLength: f.maxLength, hint: f.hint, defaultValue: f.defaultValue, visibleWhen: f.visibleWhen, group: f.group,
         lookup: f.lookup ? { module: f.lookup.module, path: moduleDef(f.lookup.module as ModuleName)?.path ?? null, relation: f.lookup.relation } : undefined,
         list: !!f.list, filterable: !!filterKind(f), sortable: isSortable(f),
       }));

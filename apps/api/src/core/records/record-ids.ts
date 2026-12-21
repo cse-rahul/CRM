@@ -11,7 +11,7 @@ import { allModuleDefs, moduleDef } from './module-def';
 /** The prefixes the database trigger starts each organisation with (migration 20270107000000 uses the same). */
 export const DEFAULT_RECORD_PREFIX: Partial<Record<ModuleName, string>> = {
   LEAD: 'LD-', CONTACT: 'CT-', ACCOUNT: 'AC-', DEAL: 'DL-', PRODUCT: 'PD-', QUOTE: 'QT-', SALES_ORDER: 'SO-',
-  INVOICE: 'IN-', VENDOR: 'VN-', PURCHASE_ORDER: 'PO-', ASSET: 'SN-',
+  INVOICE: 'IN-', VENDOR: 'VN-', PURCHASE_ORDER: 'PO-', ASSET: 'SN-', TASK: 'TK-', MEETING: 'MT-',
 };
 export const DEFAULT_PADDING = 6;
 

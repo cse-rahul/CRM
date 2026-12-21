@@ -6,6 +6,7 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BarList, ChartTable, ColumnChart, type Datum } from '@/components/charts';
+import { MyActivities } from '@/components/records/activities';
 import { Badge, Button, Card, CardHeader, ErrorAlert, PageSkeleton, ProgressBar, Segmented, StatCard } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -125,6 +126,8 @@ export function DashboardPage() {
   const quick = [
     { module: 'LEAD', label: 'Lead', to: '/leads/new', icon: Target },
     { module: 'DEAL', label: 'Deal', to: '/deals/new', icon: Handshake },
+    { module: 'TASK', label: 'Task', to: '/tasks/new', icon: CheckCircle2 },
+    { module: 'MEETING', label: 'Meeting', to: '/meetings/new', icon: CalendarClock },
     { module: 'QUOTE', label: 'Quote', to: '/quotes/new', icon: FileText },
     { module: 'INVOICE', label: 'Invoice', to: '/invoices/new', icon: Receipt },
   ].filter((x) => can(x.module, 'create'));
@@ -160,6 +163,8 @@ export function DashboardPage() {
         {d.licences && <StatCard label="Licence renewals" value={d.licences.renewalsDue90} hint="Customer licences ending in 90 days" icon={<Repeat />} tone="brand" />}
         {d.inventory && <StatCard label="Stock value" value={inrCompact(d.inventory.stockValue)} hint={`${Number(d.inventory.unitsOnHand)} units · ${d.inventory.lowStock} low`} icon={<Boxes />} tone="green" to="/inventory" />}
       </div>
+
+      {user && <div className="mt-6"><MyActivities userId={user.id} /></div>}
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-3">
         {d.deals?.pipeline && (

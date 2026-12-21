@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
 import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
+import { ActivitiesPanel, NotesPanel, ParticipantsCard } from '@/components/records/activities';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
@@ -39,7 +40,7 @@ export function RecordDetailPage() {
   return <Detail key={record.data.id} meta={meta.data} row={record.data} />;
 }
 
-const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500', SEATS_APPLIED: 'bg-emerald-500', PAYMENT_CONFIRMED: 'bg-emerald-500', INVOICE_CANCELLED: 'bg-red-500' };
+const ACTION_DOT: Record<string, string> = { CREATE: 'bg-emerald-500', UPDATE: 'bg-brand-500', DELETE: 'bg-red-500', RESTORE: 'bg-amber-500', SEATS_APPLIED: 'bg-emerald-500', PAYMENT_CONFIRMED: 'bg-emerald-500', INVOICE_CANCELLED: 'bg-red-500', NOTE_ADDED: 'bg-violet-500', NOTE_UPDATED: 'bg-violet-500', NOTE_DELETED: 'bg-red-500' };
 /** Business events written next to field changes (quote versions, upsells, seats reaching a subscription). */
 function eventVerb(action: string, meta: Record<string, unknown>): { text: string; link?: { to: string; label: string } } | null {
   const n = (k: string) => (typeof meta[k] === 'number' ? (meta[k] as number) : Array.isArray(meta[k]) ? (meta[k] as unknown[]).length : 0);
@@ -54,6 +55,11 @@ function eventVerb(action: string, meta: Record<string, unknown>): { text: strin
     case 'INVOICE_CANCELLED': return { text: `Invoice cancelled${typeof meta.reason === 'string' && meta.reason ? `: ${meta.reason}` : ''}${n('reversed') ? '; licences taken back' : ''}` };
     case 'PAYMENT_REVERSED': return { text: 'Marked unpaid' };
     case 'PAYMENT_CONFIRMED': return { text: `Payment confirmed${n('appliedChanges') ? '; pending licences applied' : ''}` };
+    case 'NOTE_ADDED': case 'NOTE_UPDATED': case 'NOTE_DELETED': {
+      const verb = action === 'NOTE_ADDED' ? 'Note added' : action === 'NOTE_UPDATED' ? 'Note edited' : 'Note deleted';
+      const what = typeof meta.title === 'string' && meta.title ? meta.title : typeof meta.excerpt === 'string' ? meta.excerpt : '';
+      return { text: what ? `${verb}: “${what.length > 80 ? `${what.slice(0, 80)}…` : what}”` : verb };
+    }
     default: return null;
   }
 }
@@ -250,7 +256,7 @@ function LinesTable({ row }: { row: RecordRow }) {
 /** Up to four headline values shown under the title: money first, then dates and stage. */
 function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
   const skip = new Set([...meta.titleFields, statusName, 'ownerId', 'accountId']);
-  const score = (f: FieldMeta) => (f.name === 'grandTotal' || f.name === 'amount' ? 0 : f.type === 'currency' ? 1 : f.type === 'date' ? 2 : f.type === 'lookup' ? 3 : 4);
+  const score = (f: FieldMeta) => (f.name === 'grandTotal' || f.name === 'amount' ? 0 : f.type === 'currency' ? 1 : f.type === 'date' || f.type === 'datetime' ? 2 : f.type === 'lookup' ? 3 : 4);
   return meta.fields.filter((f) => f.list && !skip.has(f.name) && f.type !== 'textarea' && f.type !== 'address')
     .sort((a, b) => score(a) - score(b)).slice(0, 4);
 }
@@ -267,7 +273,7 @@ const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {
   Paid: [{ to: 'Issued', label: 'Issued (mark unpaid)' }, { to: 'Cancelled', label: 'Cancelled' }],
 };
 
-type TabId = 'overview' | 'timeline' | 'lines' | 'related';
+type TabId = 'overview' | 'activities' | 'timeline' | 'lines' | 'related';
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const navigate = useNavigate();
@@ -327,7 +333,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
 
   const custom = (row.customFields as Record<string, unknown> | null) ?? {};
   const rules = evaluateRules(meta, row, custom);
-  const shown = meta.fields.filter((f) => isFieldVisible(f, row) && rules.isVisible(f.name));
+  // A task's or meeting's links (contact, lead, account, deal…) show only the ones it has.
+  const shown = meta.fields.filter((f) => isFieldVisible(f, row) && rules.isVisible(f.name) && !(f.group && !row[f.name]));
   const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
   // Sections in the organisation's layout order, each with its standard and custom fields (Settings → Layouts).
   const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])]
@@ -391,6 +398,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
 
   const tabs: { id: TabId; label: string; count?: number }[] = [
     { id: 'overview', label: 'Overview' },
+    ...(meta.features.activities ? [{ id: 'activities' as const, label: 'Activities' }] : []),
     { id: 'timeline', label: 'Timeline' },
     ...(meta.features.lines ? [{ id: 'lines' as const, label: 'Line items', count: ((row.lines as unknown[]) ?? []).length }] : []),
     ...(meta.related.length ? [{ id: 'related' as const, label: 'Related', count: meta.related.length }] : []),
@@ -496,6 +504,9 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {features.actions}
+              {meta.module === 'TASK' && meta.can.edit && statusValue !== 'Completed' && (
+                <Button onClick={() => pickStatus('Completed')} loading={patcher.pending && !editingField}><CircleCheckBig className="size-4" /> Mark complete</Button>
+              )}
               {actions.has('convert') && !converted && meta.can.edit && (
                 <Button onClick={() => setConverting(true)}><Repeat className="size-4" /> Convert</Button>
               )}
@@ -564,9 +575,12 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           {tab === 'overview' && (
             <>
               {features.panels}
+              {meta.module === 'MEETING' && <ParticipantsCard row={row} />}
               {sectionCards}
+              <NotesPanel module={meta.module} recordId={row.id} />
             </>
           )}
+          {tab === 'activities' && meta.features.activities && <ActivitiesPanel meta={meta} row={row} title={title} />}
           {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
           {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
           {tab === 'related' && meta.related.map((r) => (
