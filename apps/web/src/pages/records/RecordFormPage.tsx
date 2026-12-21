@@ -79,6 +79,7 @@ export function nextHour(now = new Date()): { startsAt: string; endsAt: string }
 function newValues(meta: ModuleMeta, params: URLSearchParams): Values {
   const v = initialValues(meta, null, params);
   if (meta.module === 'MEETING' && !v.startsAt) Object.assign(v, nextHour());
+  if (meta.module === 'CALL' && !v.startsAt) v.startsAt = nextHour().startsAt;
   if (meta.features.lines) {
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     for (const d of DOC_DATES) if (d in v && !v[d]) v[d] = today;

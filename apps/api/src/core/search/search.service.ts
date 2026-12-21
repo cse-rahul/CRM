@@ -21,6 +21,7 @@ export const SEARCHABLE: Partial<Record<ModuleName, { subtitle: string[]; territ
   ASSET: { subtitle: ['status'], territory: false },
   TASK: { subtitle: ['status', 'dueDate'], territory: false },
   MEETING: { subtitle: ['location', 'status'], territory: false },
+  CALL: { subtitle: ['callType', 'status', 'result'], territory: false },
 };
 
 export interface SearchHit {

@@ -32,7 +32,7 @@ describe('modules', () => {
   it('adds vendors, purchase orders and serial numbers to the sidebar', async () => {
     const r = await get(admin, '/meta/modules').expect(200);
     expect(r.body.map((m: { module: string }) => m.module)).toEqual([
-      'LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET', 'TASK', 'MEETING',
+      'LEAD', 'CONTACT', 'ACCOUNT', 'DEAL', 'PRODUCT', 'QUOTE', 'SALES_ORDER', 'INVOICE', 'VENDOR', 'PURCHASE_ORDER', 'ASSET', 'TASK', 'MEETING', 'CALL',
     ]);
     const execMods = (await get(exec, '/meta/modules').expect(200)).body.map((m: { module: string }) => m.module);
     expect(execMods).toContain('ASSET');

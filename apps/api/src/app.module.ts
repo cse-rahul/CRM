@@ -32,6 +32,8 @@ import { ImportsController, ImportsService } from './core/transfer/imports';
 import { CrmHooks } from './modules/crm/crm.hooks';
 import { ActivityHooks } from './modules/activities/activity.hooks';
 import { NotesController, NotesService } from './modules/activities/notes';
+import { NotificationsController, NotificationsService } from './modules/activities/notifications';
+import { ActivityScheduler } from './modules/activities/activity.scheduler';
 import {
   DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
 } from './modules/crm/crm.controller';
@@ -64,11 +66,11 @@ export class CoreModule {}
     RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, NotesController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
+    LeadConversionController, NotesController, NotificationsController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, ActivityHooks, NotesService, DocumentsService, QuoteVersionsService, SubscriptionsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
+    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, QuoteVersionsService, SubscriptionsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.

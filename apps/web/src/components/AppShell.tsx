@@ -1,12 +1,13 @@
 import { useMutation } from '@tanstack/react-query';
 import {
-  Boxes, Building2, CalendarDays, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
+  Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   Warehouse, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { GlobalSearch } from '@/components/GlobalSearch';
+import { NotificationBell } from '@/components/NotificationBell';
 import { useToast } from '@/components/Toast';
 import { Avatar, Button, Kbd, Menu, MenuItem } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -19,14 +20,20 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
   LEAD: Target, CONTACT: UserRound, ACCOUNT: Building2, DEAL: Handshake, PRODUCT: Package,
   QUOTE: FileText, SALES_ORDER: ClipboardList, INVOICE: Receipt,
   VENDOR: Truck, PURCHASE_ORDER: ShoppingCart, ASSET: ScanBarcode, INVENTORY: Warehouse,
-  TASK: CircleCheckBig, MEETING: CalendarDays,
+  TASK: CircleCheckBig, MEETING: CalendarDays, CALL: Phone,
 };
 
 /** Sidebar sections. `page` entries are app pages that are not record modules. */
-type NavEntry = { module: string } | { page: string; label: string; icon: LucideIcon; to: string; requires?: string };
+type NavEntry = { module: string } | { page: string; label: string; icon: LucideIcon; to: string; requires?: string | string[] };
 const GROUPS: { label: string; items: NavEntry[] }[] = [
   { label: 'Sales', items: [{ module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' }] },
-  { label: 'Activities', items: [{ module: 'TASK' }, { module: 'MEETING' }] },
+  {
+    label: 'Activities',
+    items: [
+      { page: 'calendar', label: 'Calendar', icon: CalendarRange, to: '/calendar', requires: ['TASK', 'MEETING', 'CALL'] },
+      { module: 'TASK' }, { module: 'MEETING' }, { module: 'CALL' },
+    ],
+  },
   { label: 'Billing', items: [{ module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' }] },
   {
     label: 'Inventory',
@@ -76,6 +83,7 @@ export function OrgMark({ name, logoUrl, className }: { name: string; logoUrl?: 
 /** The global Create menu: everyday records, grouped. */
 const QUICK_CREATE = [
   { label: 'Sales', modules: ['LEAD', 'CONTACT', 'ACCOUNT', 'DEAL'] },
+  { label: 'Activities', modules: ['TASK', 'MEETING', 'CALL'] },
   { label: 'Billing', modules: ['QUOTE', 'SALES_ORDER', 'INVOICE'] },
   { label: 'Inventory', modules: ['PRODUCT', 'PURCHASE_ORDER', 'VENDOR'] },
 ];
@@ -160,7 +168,8 @@ function SidebarBody({ collapsed, onToggle }: { collapsed: boolean; onToggle?: (
               const m = byModule.get(it.module);
               return m ? [{ key: m.module, to: `/${m.path}`, label: m.plural, icon: MODULE_ICONS[m.module] ?? FileText }] : [];
             }
-            return !it.requires || can(it.requires, 'view') ? [{ key: it.page, to: it.to, label: it.label, icon: it.icon }] : [];
+            const ok = !it.requires || [it.requires].flat().some((m) => can(m, 'view'));
+            return ok ? [{ key: it.page, to: it.to, label: it.label, icon: it.icon }] : [];
           });
           if (!items.length) return null;
           return (
@@ -253,6 +262,7 @@ export function AppShell() {
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <TrialBadge />
+            <NotificationBell />
             {creatable.length > 0 && (
               <Menu
                 className="max-h-[70vh] w-60 overflow-y-auto"

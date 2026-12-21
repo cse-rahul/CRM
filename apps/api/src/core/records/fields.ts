@@ -20,6 +20,8 @@ export interface FieldDef {
   /** Required when creating. */
   required?: boolean;
   maxLength?: number;
+  /** Largest value of an integer field. */
+  max?: number;
   options?: readonly string[];
   /**
    * The organisation may add and remove this picklist's values (Settings → Modules and fields). `set` shares one
@@ -76,7 +78,7 @@ function base(f: FieldDef): ZodTypeAny {
     case 'email': return z.string().trim().toLowerCase().email().max(254);
     case 'phone': return z.string().trim().max(30).regex(/^[+0-9 ()./-]*$/, 'Use digits, spaces and + ( ) -');
     case 'url': return z.string().trim().url().max(300).refine((v) => /^https?:\/\//i.test(v), 'Must start with http:// or https://');
-    case 'integer': return z.preprocess((v) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v), z.number().int().min(0).max(2_000_000_000));
+    case 'integer': return z.preprocess((v) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v), z.number().int().min(0).max(f.max ?? 2_000_000_000));
     case 'currency': return z.preprocess((v) => (typeof v === 'number' ? v.toFixed(2) : v), zAmount);
     case 'percent': return numText(/^\d{1,3}(\.\d{1,2})?$/, 'Use a percentage like 18 or 12.5').refine((v) => Number(v) <= 100, 'At most 100');
     case 'quantity': return numText(/^\d{1,10}(\.\d{1,3})?$/, 'Use a quantity with up to 3 decimals');

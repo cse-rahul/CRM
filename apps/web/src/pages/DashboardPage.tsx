@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
-  ArrowUpRight, Boxes, CalendarClock, CheckCircle2, Circle, FileText, Handshake, PackageOpen, Plus, Receipt, Repeat, Rocket,
+  ArrowUpRight, Boxes, CalendarClock, CheckCircle2, Circle, FileText, Handshake, PackageOpen, Phone, Plus, Receipt, Repeat, Rocket,
   ShoppingCart, Sparkles, Table2, Target, Trophy, BarChart3,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -128,6 +128,7 @@ export function DashboardPage() {
     { module: 'DEAL', label: 'Deal', to: '/deals/new', icon: Handshake },
     { module: 'TASK', label: 'Task', to: '/tasks/new', icon: CheckCircle2 },
     { module: 'MEETING', label: 'Meeting', to: '/meetings/new', icon: CalendarClock },
+    { module: 'CALL', label: 'Call', to: '/calls/new', icon: Phone },
     { module: 'QUOTE', label: 'Quote', to: '/quotes/new', icon: FileText },
     { module: 'INVOICE', label: 'Invoice', to: '/invoices/new', icon: Receipt },
   ].filter((x) => can(x.module, 'create'));

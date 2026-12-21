@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, CircleCheckBig, MapPin, NotebookPen, Pencil, Plus, Trash2, UserRound, Users, X } from 'lucide-react';
+import { CalendarDays, Check, CircleCheckBig, Clock, MapPin, NotebookPen, Pencil, Phone, PhoneCall, Plus, Repeat, Trash2, UserRound, Users, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { LookupInput } from '@/components/records/LookupInput';
@@ -133,6 +133,12 @@ const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0,
 export const isOverdue = (t: RecordRow) => t.status !== 'Completed' && typeof t.dueDate === 'string' && t.dueDate < today();
 export const isOpenTask = (t: RecordRow) => t.status !== 'Completed';
 export const isOpenMeeting = (m: RecordRow, now = Date.now()) => m.status === 'Planned' && new Date(String(m.endsAt)).getTime() >= now;
+export const isOpenCall = (c: RecordRow) => c.status === 'Scheduled';
+const repeats = (r: RecordRow) => typeof r.repeat === 'string' && r.repeat !== 'Never';
+
+type ActivityKind = 'TASK' | 'MEETING' | 'CALL';
+const ACTIVITY_PATH: Record<ActivityKind, string> = { TASK: 'tasks', MEETING: 'meetings', CALL: 'calls' };
+const ACTIVITY_SORT: Record<ActivityKind, string> = { TASK: 'dueDate', MEETING: '-startsAt', CALL: '-startsAt' };
 
 /** Query string that starts a task or meeting already linked to this record (and its contact or account). */
 export function activityNewParams(field: string, row: RecordRow, title: string): string {
@@ -146,11 +152,11 @@ export function activityNewParams(field: string, row: RecordRow, title: string):
   return p.toString();
 }
 
-function useActivities(path: 'tasks' | 'meetings', field: string, id: string, enabled: boolean) {
+function useActivities(kind: ActivityKind, field: string, id: string, enabled: boolean) {
   const filter = JSON.stringify([{ field, op: 'eq', value: id }]);
   return useQuery({
-    queryKey: ['records', path === 'tasks' ? 'TASK' : 'MEETING', 'activities', field, id],
-    queryFn: ({ signal }) => api<ListPage>(`/${path}`, { query: { filter, limit: 100, sort: path === 'tasks' ? 'dueDate' : '-startsAt' }, signal }),
+    queryKey: ['records', kind, 'activities', field, id],
+    queryFn: ({ signal }) => api<ListPage>(`/${ACTIVITY_PATH[kind]}`, { query: { filter, limit: 100, sort: ACTIVITY_SORT[kind] }, signal }),
     enabled,
   });
 }
@@ -181,22 +187,26 @@ export function TaskCheck({ task, disabled }: { task: RecordRow; disabled?: bool
   );
 }
 
-function ActivityRow({ row, kind, canEdit }: { row: RecordRow; kind: 'TASK' | 'MEETING'; canEdit: boolean }) {
+function ActivityRow({ row, kind, canEdit }: { row: RecordRow; kind: ActivityKind; canEdit: boolean }) {
   const owner = lookupText(row.owner);
   const status = String(row.status ?? '');
   return (
     <li className="flex items-start gap-3 px-5 py-3 text-sm">
-      {kind === 'TASK' ? <TaskCheck task={row} disabled={!canEdit} /> : <CalendarDays className="mt-0.5 size-5 shrink-0 text-violet-500" aria-hidden />}
+      {kind === 'TASK' ? <TaskCheck task={row} disabled={!canEdit} />
+        : kind === 'CALL' ? <Phone className="mt-0.5 size-5 shrink-0 text-sky-500" aria-hidden />
+        : <CalendarDays className="mt-0.5 size-5 shrink-0 text-violet-500" aria-hidden />}
       <div className="min-w-0 flex-1">
-        <Link to={`/${kind === 'TASK' ? 'tasks' : 'meetings'}/${row.id}`}
+        <Link to={`/${ACTIVITY_PATH[kind]}/${row.id}`}
           className={cn('font-medium text-slate-900 hover:text-brand-700', kind === 'TASK' && status === 'Completed' && 'text-slate-500 line-through')}>
-          {String(kind === 'TASK' ? row.subject : row.title)}
+          {String(kind === 'MEETING' ? row.title : row.subject)}
         </Link>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
           {kind === 'TASK'
             ? row.dueDate ? <span className={cn(isOverdue(row) && 'font-medium text-red-600')}>Due {formatCalendarDate(String(row.dueDate))}{isOverdue(row) ? ' · overdue' : ''}</span> : <span>No due date</span>
             : <span>{formatWhen(row.startsAt, row.allDay)}</span>}
           {kind === 'MEETING' && typeof row.location === 'string' && row.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{row.location}</span>}
+          {kind === 'CALL' && <span>{[row.callType, row.durationMinutes != null ? `${String(row.durationMinutes)} min` : null, row.result].filter(Boolean).join(' · ')}</span>}
+          {repeats(row) && <span className="inline-flex items-center gap-1" title={`Repeats ${String(row.repeat).toLowerCase()}`}><Repeat className="size-3" />{String(row.repeat)}</span>}
           {owner && <span className="inline-flex items-center gap-1"><UserRound className="size-3" />{owner}</span>}
         </div>
       </div>
@@ -213,23 +223,30 @@ export function ActivitiesPanel({ meta, row, title }: { meta: ModuleMeta; row: R
   const field = meta.features.activities!;
   const taskMeta = useModuleMeta('TASK');
   const meetingMeta = useModuleMeta('MEETING');
-  const tasks = useActivities('tasks', field, row.id, !!taskMeta.data);
-  const meetings = useActivities('meetings', field, row.id, !!meetingMeta.data);
+  const callMeta = useModuleMeta('CALL');
+  const tasks = useActivities('TASK', field, row.id, !!taskMeta.data);
+  const meetings = useActivities('MEETING', field, row.id, !!meetingMeta.data);
+  const calls = useActivities('CALL', field, row.id, !!callMeta.data);
   const now = Date.now();
   const items = [
     ...(tasks.data?.items ?? []).map((r) => ({ kind: 'TASK' as const, row: r, open: isOpenTask(r), at: String(r.dueDate ?? '9999') })),
     ...(meetings.data?.items ?? []).map((r) => ({ kind: 'MEETING' as const, row: r, open: isOpenMeeting(r, now), at: String(r.startsAt ?? '') })),
+    ...(calls.data?.items ?? []).map((r) => ({ kind: 'CALL' as const, row: r, open: isOpenCall(r), at: String(r.startsAt ?? '') })),
   ];
+  const metaOf = { TASK: taskMeta.data, MEETING: meetingMeta.data, CALL: callMeta.data };
   const open = items.filter((i) => i.open).sort((a, b) => a.at.localeCompare(b.at));
   const closed = items.filter((i) => !i.open).sort((a, b) => b.at.localeCompare(a.at));
   const params = activityNewParams(field, row, title);
-  const loading = (taskMeta.data && tasks.isPending) || (meetingMeta.data && meetings.isPending);
-  const error = tasks.error ?? meetings.error;
-  if (taskMeta.isError && meetingMeta.isError) return <Card className="px-5 py-4 text-sm text-slate-500">Your profile does not include tasks or meetings.</Card>;
+  const loading = (taskMeta.data && tasks.isPending) || (meetingMeta.data && meetings.isPending) || (callMeta.data && calls.isPending);
+  const error = tasks.error ?? meetings.error ?? calls.error;
+  if (taskMeta.isError && meetingMeta.isError && callMeta.isError) return <Card className="px-5 py-4 text-sm text-slate-500">Your profile does not include tasks, meetings or calls.</Card>;
+  const logCall = new URLSearchParams(params);
+  logCall.set('status', 'Completed');
+  logCall.set('startsAt', new Date().toISOString());
 
   const list = (rows: typeof items, empty: string) => !rows.length ? <p className="px-5 py-4 text-sm text-slate-500">{empty}</p> : (
     <ul className="divide-y divide-slate-100">
-      {rows.map((i) => <ActivityRow key={i.kind + i.row.id} row={i.row} kind={i.kind} canEdit={!!(i.kind === 'TASK' ? taskMeta.data?.can.edit : meetingMeta.data?.can.edit)} />)}
+      {rows.map((i) => <ActivityRow key={i.kind + i.row.id} row={i.row} kind={i.kind} canEdit={!!metaOf[i.kind]?.can.edit} />)}
     </ul>
   );
   return (
@@ -239,14 +256,16 @@ export function ActivitiesPanel({ meta, row, title }: { meta: ModuleMeta; row: R
           <>
             {taskMeta.data?.can.create && <Link to={`/tasks/new?${params}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Plus className="size-4" /><span className="max-sm:sr-only">New </span>task</Link>}
             {meetingMeta.data?.can.create && <Link to={`/meetings/new?${params}`} className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Plus className="size-4" /><span className="max-sm:sr-only">New </span>meeting</Link>}
+            {callMeta.data?.can.create && <Link to={`/calls/new?${logCall}`} title="Log a call that happened" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><PhoneCall className="size-4" />Log call</Link>}
+            {callMeta.data?.can.create && <Link to={`/calls/new?${params}`} title="Schedule a call" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Clock className="size-4" /><span className="max-sm:sr-only">Schedule </span>call</Link>}
           </>
         )} />
-        {error ? <ErrorAlert error={error} className="m-4" /> : loading ? <Spinner className="m-4" /> : list(open, 'Nothing to do. Add a task or schedule a meeting.')}
+        {error ? <ErrorAlert error={error} className="m-4" /> : loading ? <Spinner className="m-4" /> : list(open, 'Nothing to do. Add a task, schedule a meeting or a call.')}
       </Card>
       {!loading && !error && (
         <Card>
           <CardHeader title={`Closed activities (${closed.length})`} />
-          {list(closed, 'Completed tasks and past meetings show here.')}
+          {list(closed, 'Completed tasks, past meetings and logged calls show here.')}
         </Card>
       )}
     </div>
@@ -365,10 +384,11 @@ export function NotesPanel({ module, recordId }: { module: string; recordId: str
 
 // ───────────── Dashboard: my activities ─────────────
 
-/** The signed-in user's open tasks (overdue first) and their next meetings, for the dashboard. */
+/** The signed-in user's open tasks (overdue first) and their next meetings and calls, for the dashboard. */
 export function MyActivities({ userId }: { userId: string }) {
   const taskMeta = useModuleMeta('TASK');
   const meetingMeta = useModuleMeta('MEETING');
+  const callMeta = useModuleMeta('CALL');
   const tasks = useQuery({
     queryKey: ['records', 'TASK', 'mine', userId],
     queryFn: ({ signal }) => api<ListPage>('/tasks', {
@@ -384,7 +404,20 @@ export function MyActivities({ userId }: { userId: string }) {
     }),
     enabled: !!meetingMeta.data,
   });
-  if (!taskMeta.data && !meetingMeta.data) return null;
+  const calls = useQuery({
+    queryKey: ['records', 'CALL', 'mine', userId],
+    queryFn: ({ signal }) => api<ListPage>('/calls', {
+      query: { filter: JSON.stringify([{ field: 'ownerId', op: 'eq', value: userId }, { field: 'status', op: 'eq', value: 'Scheduled' }, { field: 'startsAt', op: 'gte', value: from }]), sort: 'startsAt', limit: 6 }, signal,
+    }),
+    enabled: !!callMeta.data,
+  });
+  if (!taskMeta.data && !meetingMeta.data && !callMeta.data) return null;
+  const upcoming = [
+    ...(meetings.data?.items ?? []).map((row) => ({ kind: 'MEETING' as const, row })),
+    ...(calls.data?.items ?? []).map((row) => ({ kind: 'CALL' as const, row })),
+  ].sort((a, b) => String(a.row.startsAt).localeCompare(String(b.row.startsAt))).slice(0, 8);
+  const upcomingPending = (meetingMeta.data && meetings.isPending) || (callMeta.data && calls.isPending);
+  const upcomingError = meetings.error ?? calls.error;
   const overdue = (tasks.data?.items ?? []).filter(isOverdue).length;
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -419,23 +452,20 @@ export function MyActivities({ userId }: { userId: string }) {
           )}
         </Card>
       )}
-      {meetingMeta.data && (
+      {(meetingMeta.data || callMeta.data) && (
         <Card>
-          <CardHeader title="My upcoming meetings" icon={<CalendarDays />}
-            actions={<>
-              {meetingMeta.data.can.create && <Link to="/meetings/new" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><Plus className="size-4" /> New</Link>}
-              <Link to="/meetings" className="text-sm text-brand-700 hover:underline">All meetings</Link>
-            </>} />
-          {meetings.isPending ? <Spinner className="m-4" /> : meetings.error ? <ErrorAlert error={meetings.error} className="m-4" /> : !meetings.data.items.length ? (
-            <p className="px-5 py-4 text-sm text-slate-500">No meetings coming up.</p>
+          <CardHeader title={meetingMeta.data && callMeta.data ? 'My upcoming meetings and calls' : meetingMeta.data ? 'My upcoming meetings' : 'My upcoming calls'} icon={<CalendarDays />}
+            actions={<Link to="/calendar" className="text-sm text-brand-700 hover:underline">Calendar</Link>} />
+          {upcomingPending ? <Spinner className="m-4" /> : upcomingError ? <ErrorAlert error={upcomingError} className="m-4" /> : !upcoming.length ? (
+            <p className="px-5 py-4 text-sm text-slate-500">Nothing coming up.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
-              {meetings.data.items.map((m) => (
-                <li key={m.id} className="flex items-start gap-3 px-5 py-2.5 text-sm">
-                  <CalendarDays className="mt-0.5 size-4 shrink-0 text-violet-500" aria-hidden />
+              {upcoming.map(({ kind, row: m }) => (
+                <li key={kind + m.id} className="flex items-start gap-3 px-5 py-2.5 text-sm">
+                  {kind === 'CALL' ? <Phone className="mt-0.5 size-4 shrink-0 text-sky-500" aria-hidden /> : <CalendarDays className="mt-0.5 size-4 shrink-0 text-violet-500" aria-hidden />}
                   <div className="min-w-0 flex-1">
-                    <Link to={`/meetings/${m.id}`} className="font-medium text-slate-900 hover:text-brand-700">{String(m.title)}</Link>
-                    <div className="truncate text-xs text-slate-500">{[lookupText(m.account) || lookupText(m.contact) || lookupText(m.lead), m.location].filter(Boolean).join(' · ')}</div>
+                    <Link to={`/${ACTIVITY_PATH[kind]}/${m.id}`} className="font-medium text-slate-900 hover:text-brand-700">{String(kind === 'CALL' ? m.subject : m.title)}</Link>
+                    <div className="truncate text-xs text-slate-500">{[lookupText(m.account) || lookupText(m.contact) || lookupText(m.lead), kind === 'CALL' ? `${String(m.callType)} call` : m.location].filter(Boolean).join(' · ')}</div>
                   </div>
                   <span className="shrink-0 text-xs text-slate-500">{formatWhen(m.startsAt, m.allDay)}</span>
                 </li>

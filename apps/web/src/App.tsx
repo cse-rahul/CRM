@@ -12,6 +12,7 @@ import { SignupPage } from '@/pages/auth/SignupPage';
 import { ForgotPasswordPage, OAuthCallbackPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/PasswordPages';
 import { WarehousesPage } from '@/pages/settings/WarehousesPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { CalendarPage } from '@/pages/CalendarPage';
 import { ModuleListPage } from '@/pages/records/ModuleListPage';
 import { RecordDetailPage } from '@/pages/records/RecordDetailPage';
 import { RecordFormPage } from '@/pages/records/RecordFormPage';
@@ -68,6 +69,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<DashboardPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/settings" element={<SettingsLayout />}>
           <Route path="organisation" element={<RequireSystem permission="settings.manage"><OrganisationPage /></RequireSystem>} />
           <Route path="subscription" element={<RequireSystem permission="users.manage"><SubscriptionPage /></RequireSystem>} />

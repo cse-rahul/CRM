@@ -88,30 +88,32 @@ enum UserStatus {
 }
 
 model User {
-  id                String     @id @default(uuid()) @db.Uuid
-  ownedTasks        Task[]     @relation("TaskOwner")
-  ownedMeetings     Meeting[]  @relation("MeetingOwner")
-  notes             Note[]     @relation("NoteAuthor")
-  tenantId          String     @db.Uuid
+  ownedCalls        Call[]         @relation("CallOwner")
+  notifications     Notification[]
+  id                String         @id @default(uuid()) @db.Uuid
+  ownedTasks        Task[]         @relation("TaskOwner")
+  ownedMeetings     Meeting[]      @relation("MeetingOwner")
+  notes             Note[]         @relation("NoteAuthor")
+  tenantId          String         @db.Uuid
   email             String
   name              String
-  status            UserStatus @default(ACTIVE)
+  status            UserStatus     @default(ACTIVE)
   passwordHash      String?
   totpSecretEnc     String? // AES-256-GCM, see core/crypto
-  totpEnabled       Boolean    @default(false)
-  failedLoginCount  Int        @default(0)
+  totpEnabled       Boolean        @default(false)
+  failedLoginCount  Int            @default(0)
   lockedUntil       DateTime?
   passwordChangedAt DateTime?
   /// Set when the user proves the address (link in the welcome email, or a verified Google / Microsoft / Zoho login).
   emailVerifiedAt   DateTime?
-  roleId            String     @db.Uuid
-  role              Role       @relation(fields: [roleId], references: [id])
-  profileId         String     @db.Uuid
-  profile           Profile    @relation(fields: [profileId], references: [id])
-  defaultEntityId   String?    @db.Uuid
+  roleId            String         @db.Uuid
+  role              Role           @relation(fields: [roleId], references: [id])
+  profileId         String         @db.Uuid
+  profile           Profile        @relation(fields: [profileId], references: [id])
+  defaultEntityId   String?        @db.Uuid
   lastLoginAt       DateTime?
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
 
   sessions            UserSession[]
   identities          UserIdentity[]
@@ -673,6 +675,7 @@ model DocumentNumber {
 // ───────────────────────── Reference business module ─────────────────────────
 
 model Account {
+  calls            Call[]
   id               String     @id @default(uuid()) @db.Uuid
   tasks            Task[]
   meetings         Meeting[]
@@ -746,6 +749,7 @@ model SearchDocument {
 }
 
 model Lead {
+  calls              Call[]
   id                 String     @id @default(uuid()) @db.Uuid
   tasks              Task[]
   meetings           Meeting[]
@@ -795,6 +799,7 @@ model Lead {
 }
 
 model Contact {
+  calls          Call[]
   id             String     @id @default(uuid()) @db.Uuid
   tasks          Task[]
   meetings       Meeting[]
@@ -872,6 +877,7 @@ model PipelineStage {
 }
 
 model Deal {
+  calls        Call[]
   id           String        @id @default(uuid()) @db.Uuid
   tasks        Task[]
   meetings     Meeting[]
@@ -1003,6 +1009,7 @@ model Product {
 }
 
 model Quote {
+  calls             Call[]
   id                String        @id @default(uuid()) @db.Uuid
   tasks             Task[]
   meetings          Meeting[]
@@ -1110,6 +1117,7 @@ model QuoteLine {
 }
 
 model SalesOrder {
+  calls             Call[]
   id                String        @id @default(uuid()) @db.Uuid
   tasks             Task[]
   meetings          Meeting[]
@@ -1236,6 +1244,7 @@ model SalesOrderLine {
 }
 
 model Invoice {
+  calls             Call[]
   id                String        @id @default(uuid()) @db.Uuid
   tasks             Task[]
   meetings          Meeting[]
@@ -1363,6 +1372,7 @@ model InvoiceLine {
 // ─────────────────────────── Purchasing and inventory ───────────────────────────
 
 model Vendor {
+  calls            Call[]
   id               String    @id @default(uuid()) @db.Uuid
   tasks            Task[]
   meetings         Meeting[]
@@ -1468,6 +1478,7 @@ model StockMovement {
 }
 
 model PurchaseOrder {
+  calls            Call[]
   id               String        @id @default(uuid()) @db.Uuid
   tasks            Task[]
   meetings         Meeting[]
@@ -1873,6 +1884,15 @@ model Task {
   priority        String         @default("Normal")
   /// Set when the status becomes Completed, cleared when it moves back.
   completedAt     DateTime?
+  /// When to remind the owner (and a meeting's invited users): in-app and by email. Set again when moved.
+  reminderAt      DateTime?
+  /// Set when the reminder went out; cleared when reminderAt changes.
+  reminderSentAt  DateTime?
+  /// Never, Daily, Weekly, Monthly, Yearly: the next one is made when this one is done or its time has passed.
+  repeat          String         @default("Never")
+  repeatUntil     DateTime?      @db.Date
+  /// Set when the next occurrence was made (once).
+  repeatedAt      DateTime?
   leadId          String?        @db.Uuid
   lead            Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
   contactId       String?        @db.Uuid
@@ -1930,6 +1950,17 @@ model Meeting {
   endsAt          DateTime
   /// Planned, Held, Cancelled.
   status          String               @default("Planned")
+  /// When to remind the owner (and a meeting's invited users): in-app and by email. Set again when moved.
+  reminderAt      DateTime?
+  /// None, At start, 5/15/30 minutes, 1 hour or 1 day before: sets reminderAt from the start time.
+  reminder        String               @default("None")
+  /// Set when the reminder went out; cleared when reminderAt changes.
+  reminderSentAt  DateTime?
+  /// Never, Daily, Weekly, Monthly, Yearly: the next one is made when this one is done or its time has passed.
+  repeat          String               @default("Never")
+  repeatUntil     DateTime?            @db.Date
+  /// Set when the next occurrence was made (once).
+  repeatedAt      DateTime?
   participants    MeetingParticipant[]
   leadId          String?              @db.Uuid
   lead            Lead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
@@ -2006,4 +2037,95 @@ model Note {
   updatedAt DateTime @updatedAt
 
   @@index([tenantId, module, recordId, createdAt(sort: Desc)])
+}
+
+/// A phone call, logged (Completed) or scheduled, with whom and about what, like tasks and meetings.
+model Call {
+  id              String         @id @default(uuid()) @db.Uuid
+  tenantId        String         @db.Uuid
+  recordNo        String         @default(dbgenerated())
+  subject         String
+  /// Outbound, Inbound, Missed.
+  callType        String         @default("Outbound")
+  /// Scheduled, Completed, Cancelled.
+  status          String         @default("Scheduled")
+  startsAt        DateTime
+  durationMinutes Int?
+  purpose         String?
+  result          String?
+  /// When to remind the owner (and a meeting's invited users): in-app and by email. Set again when moved.
+  reminderAt      DateTime?
+  /// None, At start, 5/15/30 minutes, 1 hour or 1 day before: sets reminderAt from the start time.
+  reminder        String         @default("None")
+  /// Set when the reminder went out; cleared when reminderAt changes.
+  reminderSentAt  DateTime?
+  /// Never, Daily, Weekly, Monthly, Yearly: the next one is made when this one is done or its time has passed.
+  repeat          String         @default("Never")
+  repeatUntil     DateTime?      @db.Date
+  /// Set when the next occurrence was made (once).
+  repeatedAt      DateTime?
+  leadId          String?        @db.Uuid
+  lead            Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contactId       String?        @db.Uuid
+  contact         Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  accountId       String?        @db.Uuid
+  account         Account?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  dealId          String?        @db.Uuid
+  deal            Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  quoteId         String?        @db.Uuid
+  quote           Quote?         @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  salesOrderId    String?        @db.Uuid
+  salesOrder      SalesOrder?    @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+  invoiceId       String?        @db.Uuid
+  invoice         Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  purchaseOrderId String?        @db.Uuid
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  vendorId        String?        @db.Uuid
+  vendor          Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  description     String?
+  ownerId         String         @db.Uuid
+  owner           User           @relation("CallOwner", fields: [ownerId], references: [id])
+  customFields    Json           @default("{}")
+  version         Int            @default(1)
+  deletedAt       DateTime?
+  deletedBy       String?        @db.Uuid
+  createdBy       String?        @db.Uuid
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([tenantId, recordNo])
+  @@index([tenantId, ownerId])
+  @@index([tenantId, deletedAt])
+  @@index([tenantId, createdAt])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([accountId])
+  @@index([dealId])
+  @@index([quoteId])
+  @@index([salesOrderId])
+  @@index([invoiceId])
+  @@index([purchaseOrderId])
+  @@index([vendorId])
+  @@index([tenantId, startsAt])
+}
+
+/// Something for one user to see: a reminder, a task given to them, a meeting they were invited to.
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// REMINDER, ASSIGNED, INVITED.
+  kind      String
+  title     String
+  body      String?
+  module    String?
+  recordId  String?   @db.Uuid
+  readAt    DateTime?
+  /// Set once the notification's email went out (the scheduler mails after the write commits).
+  emailedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([tenantId, userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
 }

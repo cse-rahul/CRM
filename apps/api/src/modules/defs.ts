@@ -47,6 +47,27 @@ export const TASK_STATUSES = ['Not Started', 'In Progress', 'Waiting for input',
 export const TASK_PRIORITIES = ['Highest', 'High', 'Normal', 'Low', 'Lowest'] as const;
 export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
 export const PARTICIPANT_KINDS = ['USER', 'CONTACT', 'LEAD'] as const;
+export const CALL_TYPES = ['Outbound', 'Inbound', 'Missed'] as const;
+export const CALL_STATUSES = ['Scheduled', 'Completed', 'Cancelled'] as const;
+export const CALL_PURPOSES = ['Prospecting', 'Follow-up', 'Demo', 'Negotiation', 'Support', 'Payment', 'Other'] as const;
+export const CALL_RESULTS = ['Interested', 'Not interested', 'Call back later', 'No answer', 'Busy', 'Wrong number', 'Requested more information'] as const;
+/** How long before the start a meeting or call reminds (minutes); 'None' for no reminder. */
+export const REMINDER_OFFSETS: Record<string, number | null> = {
+  None: null, 'At start': 0, '5 minutes before': 5, '15 minutes before': 15, '30 minutes before': 30, '1 hour before': 60, '1 day before': 1440,
+};
+export const REPEATS = ['Never', 'Daily', 'Weekly', 'Monthly', 'Yearly'] as const;
+const REPEATING = REPEATS.filter((x) => x !== 'Never');
+
+/** Reminder and repeat fields of tasks, meetings and calls. A task reminds at a date and time; the others before they start. */
+const reminderRepeat = (kind: 'at' | 'before'): FieldDef[] => [
+  kind === 'at'
+    ? { name: 'reminderAt', label: 'Remind me at', type: 'datetime', section: 'Reminder and repeat', hint: 'You get a notification in the app and an email.' }
+    : { name: 'reminder', label: 'Reminder', type: 'picklist', options: Object.keys(REMINDER_OFFSETS), section: 'Reminder and repeat', defaultValue: 'None',
+        hint: 'The host and invited users get a notification in the app and an email.' },
+  { name: 'repeat', label: 'Repeat', type: 'picklist', options: REPEATS, section: 'Reminder and repeat', defaultValue: 'Never',
+    hint: kind === 'at' ? 'The next task is made when this one is completed or its due date passes.' : 'The next one is made when this one starts.' },
+  { name: 'repeatUntil', label: 'Repeat until', type: 'date', section: 'Reminder and repeat', visibleWhen: { field: 'repeat', in: REPEATING } },
+];
 
 const owner = (section: string): FieldDef => ({
   name: 'ownerId', label: 'Owner', type: 'lookup', lookup: { module: 'USER', relation: 'owner' }, section, list: true,
@@ -545,7 +566,7 @@ const activityLinks = (section: string): FieldDef[] => [
 const TASK: ModuleDef = {
   module: 'TASK', path: 'tasks', label: 'Task', plural: 'Tasks', delegate: 'task',
   titleFields: ['subject'], searchFields: ['subject'], defaultSort: 'dueDate',
-  territory: false, sections: ['Task information', 'Related to', 'Description', 'System'],
+  territory: false, sections: ['Task information', 'Related to', 'Reminder and repeat', 'Description', 'System'],
   features: { kanban: 'status' },
   fields: [
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Task information', list: true },
@@ -555,6 +576,7 @@ const TASK: ModuleDef = {
     owner('Task information'),
     { name: 'completedAt', label: 'Completed', type: 'datetime', readOnly: true, section: 'Task information' },
     ...activityLinks('Related to'),
+    ...reminderRepeat('at'),
     { name: 'description', label: 'Description', type: 'textarea', section: 'Description' },
     ...SYSTEM,
   ],
@@ -563,7 +585,7 @@ const TASK: ModuleDef = {
 const MEETING: ModuleDef = {
   module: 'MEETING', path: 'meetings', label: 'Meeting', plural: 'Meetings', delegate: 'meeting',
   titleFields: ['title'], searchFields: ['title', 'location'], defaultSort: '-startsAt',
-  territory: false, sections: ['Meeting information', 'Related to', 'Description', 'System'],
+  territory: false, sections: ['Meeting information', 'Related to', 'Reminder and repeat', 'Description', 'System'],
   extraInput: {
     participants: z.array(z.object({ kind: z.enum(PARTICIPANT_KINDS), id: zUuid }).strict()).max(100).optional(),
   },
@@ -576,14 +598,37 @@ const MEETING: ModuleDef = {
     { name: 'status', label: 'Status', type: 'picklist', options: MEETING_STATUSES, section: 'Meeting information', list: true, defaultValue: 'Planned' },
     { ...owner('Meeting information'), label: 'Host' },
     ...activityLinks('Related to'),
+    ...reminderRepeat('before'),
     { name: 'description', label: 'Agenda', type: 'textarea', section: 'Description' },
+    ...SYSTEM,
+  ],
+};
+
+const CALL: ModuleDef = {
+  module: 'CALL', path: 'calls', label: 'Call', plural: 'Calls', delegate: 'call',
+  titleFields: ['subject'], searchFields: ['subject'], defaultSort: '-startsAt',
+  territory: false, sections: ['Call information', 'Related to', 'Reminder and repeat', 'Description', 'System'],
+  features: { kanban: 'status' },
+  fields: [
+    { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Call information', list: true },
+    { name: 'callType', label: 'Call type', type: 'picklist', options: CALL_TYPES, section: 'Call information', list: true, defaultValue: 'Outbound' },
+    { name: 'status', label: 'Status', type: 'picklist', options: CALL_STATUSES, section: 'Call information', list: true, defaultValue: 'Scheduled',
+      hint: 'Scheduled for a call to make; Completed to log one that happened.' },
+    { name: 'startsAt', label: 'Call time', type: 'datetime', required: true, section: 'Call information', list: true },
+    { name: 'durationMinutes', label: 'Duration (minutes)', type: 'integer', max: 1440, section: 'Call information', list: true },
+    { name: 'purpose', label: 'Purpose', type: 'picklist', options: CALL_PURPOSES, editableOptions: {}, section: 'Call information' },
+    { name: 'result', label: 'Result', type: 'picklist', options: CALL_RESULTS, editableOptions: {}, section: 'Call information', list: true },
+    owner('Call information'),
+    ...activityLinks('Related to'),
+    ...reminderRepeat('before'),
+    { name: 'description', label: 'Notes', type: 'textarea', section: 'Description' },
     ...SYSTEM,
   ],
 };
 
 /** Sidebar order. */
 export const MODULE_DEFS: ModuleDef[] = [
-  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, VENDOR, PURCHASE_ORDER, ASSET, TASK, MEETING,
+  LEAD, CONTACT, ACCOUNT, DEAL, PRODUCT, QUOTE, SALES_ORDER, INVOICE, VENDOR, PURCHASE_ORDER, ASSET, TASK, MEETING, CALL,
 ];
 
 const NUMERIC = ['integer', 'currency', 'percent', 'quantity'];

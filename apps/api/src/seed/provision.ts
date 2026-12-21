@@ -57,7 +57,7 @@ export const STARTER_PROFILES: ProfileSpec[] = [
     name: 'Finance',
     description: 'Invoices, notes, payments and GST reports across the company; read-only deals',
     systemPermissions: ['invoice.cancel_irn', 'gst.export', 'audit.view'],
-    modules: { ...each(FINANCE, crud('ALL')), ...each(['TASK', 'MEETING', 'NOTE'], crud('OWN', false)), ACCOUNT: { ...crud('ALL'), create: false, delete: false }, DEAL: viewOnly('ALL', true), QUOTE: viewOnly('ALL', true), SALES_ORDER: viewOnly('ALL', true) },
+    modules: { ...each(FINANCE, crud('ALL')), ...each(['TASK', 'MEETING', 'CALL', 'NOTE'], crud('OWN', false)), ACCOUNT: { ...crud('ALL'), create: false, delete: false }, DEAL: viewOnly('ALL', true), QUOTE: viewOnly('ALL', true), SALES_ORDER: viewOnly('ALL', true) },
   },
   {
     name: 'Read Only',
