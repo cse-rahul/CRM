@@ -13,7 +13,8 @@ import type { ModuleDef } from '../records/module-def';
 import { ZodPipe } from '../validation/zod';
 import { ADDRESS_PARTS, isImportable, TransferColumnsService, type TransferColumn } from './columns';
 import { BOM, CsvError, csvLine, parseCsv, safeText, unsafeText } from './csv';
-import { isZip, readXlsx } from './xlsx';
+import { isZip, readXlsx, XLSX_TYPE } from './xlsx';
+import { templateWorkbook } from './template';
 import { LookupResolver } from './lookups';
 import {
   headerKey, isError, matchOption, matchOptions, parseBoolean, parseDate, parseDateTime, parseInteger, parseNumber, parseState,
@@ -101,6 +102,15 @@ export class ImportsService {
         options: c.options, lookup: c.lookup,
       })),
     };
+  }
+
+  /** The Excel template: the columns this person may fill, with dropdowns and an Instructions sheet. */
+  async template(module: ModuleName): Promise<{ file: Buffer; name: string }> {
+    const def = this.columns.def(module);
+    await this.access.assertCan(module, 'import');
+    if (!isImportable(def)) throw AppError.unprocessable('NOT_IMPORTABLE', `${def.plural} carry line items and GST, so they are created in the app, not imported`);
+    const file = templateWorkbook(def.plural, await this.columns.columns(module));
+    return { file, name: `${def.plural.toLowerCase().replace(/\s+/g, '-')}-template.xlsx` };
   }
 
   // ───────────── Upload ─────────────
@@ -695,6 +705,16 @@ export class ImportsController {
   @Get('fields/:module')
   fields(@Param('module', new ZodPipe(ModuleParam)) module: ModuleName) {
     return this.imports.fields(module);
+  }
+
+  /** An Excel (.xlsx) template to fill in and import. */
+  @Get('template/:module')
+  @Header('Cache-Control', 'no-store')
+  async template(@Param('module', new ZodPipe(ModuleParam)) module: ModuleName, @Res() res: Response) {
+    const t = await this.imports.template(module);
+    res.setHeader('Content-Type', XLSX_TYPE);
+    res.setHeader('Content-Disposition', `attachment; filename="${t.name}"`);
+    res.end(t.file);
   }
 
   /** The CSV file is the body (Content-Type: text/csv), up to 10 MB. */

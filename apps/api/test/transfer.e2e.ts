@@ -1,4 +1,6 @@
 import { bearer, createWorld, type TestUser, type TestWorld } from './helpers';
+import { unzipSync, strFromU8 } from 'fflate';
+import { readXlsx } from '../src/core/transfer/xlsx';
 import { buildXlsx } from './xlsx-fixture';
 
 /** Record IDs on every record, CSV export and CSV import (check, run, resume-safe, undo). */
@@ -13,6 +15,10 @@ const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(pa
 const get = (u: TestUser, path: string) => w.http().get(api(path)).set(bearer(u));
 const upload = (u: TestUser, module: string, csv: string, fileName = 'file.csv') =>
   w.http().post(api(`/imports?module=${module}&fileName=${fileName}`)).set(bearer(u)).set('Content-Type', 'text/csv').send(csv);
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** A binary download as a Buffer. */
+const binary = (u: TestUser, path: string) => get(u, path).buffer(true)
+  .parse((res, cb) => { const chunks: Buffer[] = []; res.on('data', (c: Buffer) => chunks.push(c)); res.on('end', () => cb(null, Buffer.concat(chunks))); });
 const csvOf = (res: { text: string }) => res.text.replace(/^\ufeff/, '').trim().split('\r\n');
 
 async function finished(u: TestUser, id: string) {
@@ -94,6 +100,33 @@ describe('export', () => {
 
     const audit = (await get(admin, '/audit?action=EXPORT').expect(200)).body.items as { module: string; metadata: { rows: number } }[];
     expect(audit.some((a) => a.module === 'ACCOUNT' && a.metadata.rows === 1)).toBe(true);
+  });
+
+  it('exports to Excel with typed cells, and the file imports straight back to update the same records', async () => {
+    const res = await binary(admin, `/exports/ACCOUNT?format=xlsx&filter=${encodeURIComponent(JSON.stringify([{ field: 'billingStateCode', op: 'eq', value: '27' }]))}`).expect(200);
+    expect(res.headers['content-type']).toBe(XLSX);
+    expect(res.headers['content-disposition']).toMatch(/accounts-\d{4}-\d{2}-\d{2}\.xlsx/);
+    const file = res.body as Buffer;
+    const t = readXlsx(file, { maxRows: 100, maxColumns: 200, maxCell: 40_000 });
+    expect(t.sheet).toBe('Accounts');
+    expect(t.headers[0]).toBe('Record ID');
+    expect(t.rows).toHaveLength(1);
+    const cell = (label: string) => t.rows[0]![t.headers.indexOf(label)];
+    // Text stays text in Excel: no apostrophe, and never a formula.
+    expect(cell('Account name')).toBe('=HYPERLINK("http://evil")');
+    expect(strFromU8(unzipSync(file)['xl/worksheets/sheet1.xml']!)).not.toContain('<f>');
+    expect(cell('Billing address: State')).toBe('Maharashtra');
+    expect(cell('Region')).toBe('West');
+    const created = t.headers.findIndex((h) => /^Created/.test(h));
+    if (created >= 0) expect(t.rows[0]![created]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+    const up = (await w.http().post(api('/imports?module=ACCOUNT&fileName=accounts.xlsx')).set(bearer(admin)).set('Content-Type', XLSX).send(file).expect(201)).body;
+    expect(up.suggested['0']).toBe('recordNo');
+    const conf = (await put(admin, `/imports/${up.job.id}`, { mapping: up.suggested, mode: 'UPDATE', matchField: 'recordNo' }).expect(200)).body;
+    expect(conf.summary).toMatchObject({ total: 1, update: 1, failed: 0 });
+
+    const audit = (await get(admin, '/audit?action=EXPORT').expect(200)).body.items as { module: string; metadata: { format?: string } }[];
+    expect(audit.some((a) => a.module === 'ACCOUNT' && a.metadata.format === 'xlsx')).toBe(true);
   });
 
   it('needs the export permission', async () => {
@@ -251,5 +284,21 @@ describe('import', () => {
     const fields = (await get(admin, '/imports/fields/LEAD').expect(200)).body;
     expect(fields.columns.find((c: { key: string }) => c.key === 'recordNo')).toMatchObject({ importable: false, matchable: true });
     expect(fields.columns.find((c: { key: string }) => c.key === 'createdAt')).toBeUndefined();
+  });
+
+  it('gives an Excel template of the columns to fill, mandatory ones first, with dropdowns', async () => {
+    const res = await binary(admin, '/imports/template/ACCOUNT').expect(200);
+    expect(res.headers['content-type']).toBe(XLSX);
+    expect(res.headers['content-disposition']).toContain('accounts-template.xlsx');
+    const xml = Object.fromEntries(Object.entries(unzipSync(res.body as Buffer)).map(([k, v]) => [k, strFromU8(v)]));
+    const headers = [...xml['xl/worksheets/sheet1.xml']!.matchAll(/<c r="[A-Z]+1"[^>]*><is><t xml:space="preserve">([^<]*)<\/t>/g)].map((m) => m[1]);
+    expect(headers[0]).toBe('Account name');
+    expect(headers).toContain('Region');
+    expect(headers).not.toContain('Record ID');
+    expect(xml['xl/worksheets/sheet1.xml']).toContain('<dataValidation type="list"');
+    expect(xml['xl/workbook.xml']).toContain('name="Instructions"');
+    expect(xml['xl/worksheets/sheet2.xml']).toContain('One of: North, West');
+    expect((await get(admin, '/imports/template/QUOTE').expect(422)).body.code).toBe('NOT_IMPORTABLE');
+    await get(exec, '/imports/template/VENDOR').expect(403);
   });
 });

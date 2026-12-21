@@ -17,6 +17,8 @@ import { ZodPipe } from '../validation/zod';
 import { TransferColumnsService, type TransferColumn } from './columns';
 import { BOM, csvLine, safeText } from './csv';
 import { stateName } from './values';
+import { STYLE, XlsxWriter, type XCell } from './xlsx-write';
+import { XLSX_TYPE } from './xlsx';
 
 type Row = Record<string, unknown>;
 
@@ -38,11 +40,41 @@ const ExportQuery = z.object({
   sort: z.string().regex(/^-?[A-Za-z]+$/).optional(),
   /** Column keys in order (list columns); every column the caller may see when left out. */
   columns: z.string().max(8000).regex(/^[A-Za-z0-9_.,]*$/).optional(),
+  /** csv (the default) or xlsx. */
+  format: z.enum(['csv', 'xlsx']).default('csv'),
 });
 type ExportQuery = z.infer<typeof ExportQuery>;
 
+/** Where export rows go: a CSV text stream (cells already as cellText) or an Excel sheet (cells as cellValue). */
+interface RowSink {
+  header(labels: string[]): void;
+  row(cells: XCell[]): void;
+  end(): void;
+}
+
+function csvSink(res: Response): RowSink {
+  return {
+    header: (labels) => res.write(BOM + csvLine(labels)),
+    row: (cells) => res.write(csvLine(cells.map((v) => String(v ?? '')))),
+    end: () => res.end(),
+  };
+}
+
+function xlsxSink(res: Response, name: string): RowSink {
+  const w = new XlsxWriter((chunk, final) => { res.write(Buffer.from(chunk)); if (final) res.end(); });
+  let sheet: ReturnType<XlsxWriter['sheet']> | undefined;
+  return {
+    header: (labels) => {
+      sheet = w.sheet({ name, freezeHeader: true, autoFilter: true, widths: labels.map((l) => Math.max(10, Math.min(40, l.length + 4))) });
+      sheet.row(labels, STYLE.header);
+    },
+    row: (cells) => sheet!.row(cells),
+    end: () => w.finish(),
+  };
+}
+
 /**
- * CSV export of a module: the list's own scope, filters, search and sort, so a file holds exactly the records its
+ * CSV or Excel export of a module: the list's own scope, filters, search and sort, so a file holds exactly the records its
  * owner sees, and only the fields their profile shows. Streamed in batches, written to the audit trail.
  */
 @Injectable()
@@ -70,10 +102,12 @@ export class ExportService {
     const include = this.records.includes(def);
 
     const today = istDateTime(new Date()).slice(0, 10);
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${def.plural.replace(/\s+/g, '-').toLowerCase()}-${today}.csv"`);
+    const xlsx = q.format === 'xlsx';
+    res.setHeader('Content-Type', xlsx ? XLSX_TYPE : 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${def.plural.replace(/\s+/g, '-').toLowerCase()}-${today}.${xlsx ? 'xlsx' : 'csv'}"`);
     res.setHeader('X-Total-Count', String(total));
-    res.write(BOM + csvLine(cols.map((c) => c.label)));
+    const sink = xlsx ? xlsxSink(res, def.plural) : csvSink(res);
+    sink.header(cols.map((c) => c.label));
     let cursor: string | undefined;
     let written = 0;
     try {
@@ -85,7 +119,7 @@ export class ExportService {
         cursor = rows[rows.length - 1]!.id as string;
         const shaped = await Promise.all(rows.map((r) => this.records.out(def, r)));
         const titles = await this.customLookupTitles(cols, shaped);
-        for (const r of shaped) res.write(csvLine(cols.map((c) => cellText(c, r, titles))));
+        for (const r of shaped) sink.row(cols.map((c) => (xlsx ? cellValue(c, r, titles) : cellText(c, r, titles))));
         written += rows.length;
         if (rows.length < BATCH) break;
       }
@@ -101,11 +135,11 @@ export class ExportService {
         data: {
           tenantId: p.tenantId, module, recordId: randomUUID(), action: 'EXPORT', actorType: p.actorType, actorId: p.userId,
           requestId: state?.requestId ?? null, ip: state?.ip ?? null,
-          metadata: { rows: written, columns: cols.map((c) => c.key), filter: q.filter ?? null, q: q.q ?? null } as Prisma.InputJsonValue,
+          metadata: { rows: written, format: q.format, columns: cols.map((c) => c.key), filter: q.filter ?? null, q: q.q ?? null } as Prisma.InputJsonValue,
         },
       });
     }).catch(() => undefined);
-    res.end();
+    sink.end();
   }
 
   /** Titles of the records custom lookup fields point at, for this batch. */
@@ -142,30 +176,50 @@ function pick(all: TransferColumn[], keys: string | undefined): TransferColumn[]
   return chosen.length ? chosen : all;
 }
 
+/** A cell as CSV text: formulas defused, dates as 2027-03-31 (14:05). */
 export function cellText(c: TransferColumn, r: Row, titles: Map<string, string> = new Map()): string {
+  if (NUMERIC.has(c.type) && !c.part && !c.field?.lookup) {
+    const raw = c.custom ? (r.customFields as Row | undefined)?.[c.custom.apiName] : r[c.key];
+    return raw === null || raw === undefined ? '' : String(raw);
+  }
+  const v = cellValue(c, r, titles);
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') return 'date' in v ? v.date : v.dateTime;
+  return typeof v === 'number' ? String(v) : safeText(v);
+}
+
+/** A cell's value, typed: numbers as numbers and dates as dates (Excel keeps them so); text as it is. */
+export function cellValue(c: TransferColumn, r: Row, titles: Map<string, string> = new Map()): XCell {
   if (c.part) {
     const a = r[c.field!.name] as Row | null | undefined;
     const v = a?.[c.part];
     if (v === null || v === undefined) return '';
-    return safeText(c.part === 'stateCode' ? stateName(String(v)) : String(v));
+    return c.part === 'stateCode' ? stateName(String(v)) : String(v);
   }
   const v = c.custom ? (r.customFields as Row | undefined)?.[c.custom.apiName] : r[c.key];
   if (c.field?.lookup) {
     const target = r[c.field.lookup.relation] as Row | null | undefined;
     if (!target) return '';
     const shown = lookupDisplay(c.field.lookup.module).map((k) => target[k]).find((x) => x !== null && x !== undefined && x !== '');
-    return safeText(String(shown ?? ''));
+    return String(shown ?? '');
   }
   if (v === null || v === undefined || v === '') return '';
   switch (c.type) {
     case 'boolean': case 'BOOLEAN': return v ? 'Yes' : 'No';
-    case 'datetime': case 'DATETIME': return istDateTime(v);
+    case 'datetime': case 'DATETIME': { const t = istDateTime(v); return t ? { dateTime: t } : ''; }
+    case 'date': case 'DATE': {
+      const d = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+      return /^\d{4}-\d{2}-\d{2}$/.test(d) ? { date: d } : d;
+    }
     case 'state': return stateName(String(v));
-    case 'MULTI_PICKLIST': return safeText(Array.isArray(v) ? v.join('; ') : String(v));
-    case 'LOOKUP': return safeText(titles.get(String(v)) ?? '');
+    case 'MULTI_PICKLIST': return Array.isArray(v) ? v.join('; ') : String(v);
+    case 'LOOKUP': return titles.get(String(v)) ?? '';
     default:
-      if (NUMERIC.has(c.type)) return String(v);
-      return safeText(typeof v === 'object' ? JSON.stringify(v) : String(v));
+      if (NUMERIC.has(c.type)) {
+        const n = typeof v === 'number' ? v : Number(v);
+        return Number.isFinite(n) && String(v).trim() !== '' ? n : String(v);
+      }
+      return typeof v === 'object' ? JSON.stringify(v) : String(v);
   }
 }
 

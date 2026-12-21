@@ -40,6 +40,8 @@ describe('import helpers', () => {
     expect(JSON.parse(q.get('filter')!)).toEqual([{ field: 'leadStatus', op: 'eq', value: 'New' }]);
     expect(q.get('sort')).toBe('-createdAt');
     expect(q.get('columns')).toBe('name,email');
+    expect(q.get('format')).toBeNull();
+    expect(exportPath({ module: 'LEAD' }, { conditions: [], format: 'xlsx' })).toBe('/exports/LEAD?format=xlsx');
   });
 });
 

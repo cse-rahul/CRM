@@ -1,5 +1,5 @@
-import { ArrowDownUp, Download, FileDown, FileUp, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowDownUp, Download, FileDown, FileSpreadsheet, FileText, FileUp, ShieldCheck } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/Toast';
 import { Button, Dialog, Menu, MenuItem, Notice } from '@/components/ui';
@@ -10,9 +10,12 @@ import { cn } from '@/lib/utils';
 /** Today's date in India, for file names. */
 const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** The export URL: the list's filters and sort, and the columns asked for (every visible field when left out). */
-export function exportPath(meta: Pick<ModuleMeta, 'module'>, opts: { conditions: FilterCondition[]; sort?: string; columns?: string[] }): string {
+export type ExportFormat = 'xlsx' | 'csv';
+
+/** The export URL: the list's filters and sort, the columns asked for (every visible field when left out), and the file type (CSV when left out). */
+export function exportPath(meta: Pick<ModuleMeta, 'module'>, opts: { conditions: FilterCondition[]; sort?: string; columns?: string[]; format?: ExportFormat }): string {
   const q = new URLSearchParams();
+  if (opts.format === 'xlsx') q.set('format', 'xlsx');
   if (opts.conditions.length) q.set('filter', JSON.stringify(opts.conditions));
   if (opts.sort) q.set('sort', opts.sort);
   if (opts.columns?.length) q.set('columns', opts.columns.join(','));
@@ -37,8 +40,8 @@ export function TransferMenu({ meta, conditions, sort, columns, total }: {
       )}>
         {(close) => (
           <>
-            {canImport && <MenuItem icon={<FileUp />} onClick={() => { close(); navigate(`/${meta.path}/import`); }} hint="CSV">Import {meta.plural.toLowerCase()}</MenuItem>}
-            {meta.can.export && <MenuItem icon={<FileDown />} onClick={() => { close(); setExporting(true); }} hint="CSV">Export {meta.plural.toLowerCase()}</MenuItem>}
+            {canImport && <MenuItem icon={<FileUp />} onClick={() => { close(); navigate(`/${meta.path}/import`); }} hint="Excel, CSV">Import {meta.plural.toLowerCase()}</MenuItem>}
+            {meta.can.export && <MenuItem icon={<FileDown />} onClick={() => { close(); setExporting(true); }} hint="Excel, CSV">Export {meta.plural.toLowerCase()}</MenuItem>}
           </>
         )}
       </Menu>
@@ -52,12 +55,13 @@ export function ExportDialog({ meta, conditions, sort, columns, total, onClose }
 }) {
   const toast = useToast();
   const [which, setWhich] = useState<'list' | 'all'>('list');
+  const [format, setFormat] = useState<ExportFormat>('xlsx');
   const [busy, setBusy] = useState(false);
   const download = async () => {
     setBusy(true);
     try {
-      await downloadFile(exportPath(meta, { conditions, sort, columns: which === 'list' ? columns : undefined }),
-        `${meta.plural.toLowerCase().replace(/\s+/g, '-')}-${today()}.csv`);
+      await downloadFile(exportPath(meta, { conditions, sort, columns: which === 'list' ? columns : undefined, format }),
+        `${meta.plural.toLowerCase().replace(/\s+/g, '-')}-${today()}.${format}`);
       toast(`${meta.plural} exported`, 'success');
       onClose();
     } catch (e) {
@@ -72,14 +76,29 @@ export function ExportDialog({ meta, conditions, sort, columns, total, onClose }
       <span><span className="block text-sm font-medium text-slate-800">{title}</span><span className="block text-xs text-slate-500">{text}</span></span>
     </label>
   );
+  const fileType = (id: ExportFormat, icon: ReactNode, title: string, text: string) => (
+    <label className={cn('flex flex-1 cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-400', format === id ? 'border-brand-300 bg-brand-50/50 ring-1 ring-brand-200' : 'border-slate-200 hover:bg-slate-50')}>
+      <input type="radio" name="export-format" className="sr-only" checked={format === id} onChange={() => setFormat(id)} />
+      <span className={cn('mt-0.5 [&>svg]:size-5', format === id ? 'text-brand-600' : 'text-slate-400')} aria-hidden>{icon}</span>
+      <span><span className="block text-sm font-medium text-slate-800">{title}</span><span className="block text-xs text-slate-500">{text}</span></span>
+    </label>
+  );
   return (
     <Dialog open onClose={onClose} title={`Export ${meta.plural.toLowerCase()}`}
       description={total !== undefined ? `${total.toLocaleString('en-IN')} record${total === 1 ? '' : 's'} in this view, with its filters and sort` : 'The records in this view, with its filters and sort'}
       footer={<>
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button onClick={download} loading={busy} disabled={total === 0}><Download className="size-4" /> Download CSV</Button>
+        <Button onClick={download} loading={busy} disabled={total === 0}><Download className="size-4" /> Download {format === 'xlsx' ? 'Excel' : 'CSV'}</Button>
       </>}>
       <div className="space-y-3 px-5 py-4">
+        <fieldset>
+          <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">File type</legend>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {fileType('xlsx', <FileSpreadsheet />, 'Excel (.xlsx)', 'Numbers and dates you can sort and total')}
+            {fileType('csv', <FileText />, 'CSV', 'Plain text, for other software')}
+          </div>
+        </fieldset>
+        <p className="pt-1 text-xs font-medium uppercase tracking-wide text-slate-500">Columns</p>
         {option('list', `Columns in this list (${columns.length})`, 'In the order the list shows them. The Record ID comes first, so the file can update these records by import.')}
         {option('all', 'All fields', 'Every field you can see, including custom fields and addresses split into parts.')}
         <Notice tone="slate" icon={<ShieldCheck />} title="Only what you may see">

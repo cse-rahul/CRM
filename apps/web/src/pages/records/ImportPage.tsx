@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Download, FileDown, FileUp, History, PauseCircle, PlayCircle, RotateCcw, ShieldCheck, Upload, XCircle,
+  AlertTriangle, ArrowLeft, CheckCircle2, Download, FileDown, FileSpreadsheet, FileUp, History, PauseCircle, PlayCircle, RotateCcw, ShieldCheck, Upload, XCircle,
 } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -131,12 +131,24 @@ function UploadStep({ meta, fields, onUploaded, onOpen }: {
     onError: (e) => toast(e instanceof Error ? e.message : 'Could not read the file', 'error'),
   });
   const pick = (files: FileList | null) => { const f = files?.[0]; if (f) send.mutate(f); };
-  const template = () => {
+  const [gettingTemplate, setGettingTemplate] = useState(false);
+  const slug = meta.plural.toLowerCase().replace(/\s+/g, '-');
+  const excelTemplate = async () => {
+    setGettingTemplate(true);
+    try {
+      await downloadFile(`/imports/template/${meta.module}`, `${slug}-template.xlsx`);
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : 'Could not download the template', 'error');
+    } finally {
+      setGettingTemplate(false);
+    }
+  };
+  const csvTemplate = () => {
     const blob = new Blob([templateCsv(fields.columns)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${meta.plural.toLowerCase().replace(/\s+/g, '-')}-template.csv`;
+    a.download = `${slug}-template.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
@@ -155,7 +167,8 @@ function UploadStep({ meta, fields, onUploaded, onOpen }: {
           <p className="mt-1 text-sm text-slate-500">Up to {fields.limits.maxRows.toLocaleString('en-IN')} rows and 10 MB. The first line names the columns; from Excel, the first sheet is read.</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button onClick={() => input.current?.click()} loading={send.isPending}><FileUp className="size-4" /> Choose file</Button>
-            <Button variant="outline" onClick={template}><FileDown className="size-4" /> Download template</Button>
+            <Button variant="outline" onClick={excelTemplate} loading={gettingTemplate}><FileSpreadsheet className="size-4" /> Excel template</Button>
+            <Button variant="ghost" onClick={csvTemplate}><FileDown className="size-4" /> CSV template</Button>
           </div>
           <input ref={input} type="file" accept={ACCEPT} className="hidden" aria-label="CSV or Excel file" onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
         </div>
