@@ -672,6 +672,8 @@ model DocumentNumber {
 model Account {
   id               String     @id @default(uuid()) @db.Uuid
   tenantId         String     @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   name             String
   accountType      String?
   /// REGULAR, SEZ or OVERSEAS: decides tax on quotes and invoices.
@@ -713,6 +715,7 @@ model Account {
   @@index([tenantId, ownerId])
   @@index([tenantId, territoryId])
   @@index([tenantId, deletedAt])
+  @@unique([tenantId, recordNo])
 }
 
 // ───────────────────────── Global search ─────────────────────────
@@ -740,6 +743,8 @@ model SearchDocument {
 model Lead {
   id                 String     @id @default(uuid()) @db.Uuid
   tenantId           String     @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   salutation         String?
   firstName          String?
   lastName           String
@@ -779,11 +784,14 @@ model Lead {
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@unique([tenantId, recordNo])
 }
 
 model Contact {
   id             String     @id @default(uuid()) @db.Uuid
   tenantId       String     @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   salutation     String?
   firstName      String?
   lastName       String
@@ -820,6 +828,7 @@ model Contact {
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
+  @@unique([tenantId, recordNo])
 }
 
 model Pipeline {
@@ -856,6 +865,8 @@ model PipelineStage {
 model Deal {
   id           String        @id @default(uuid()) @db.Uuid
   tenantId     String        @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   name         String
   accountId    String?       @db.Uuid
   account      Account?      @relation(fields: [accountId], references: [id])
@@ -907,11 +918,14 @@ model Deal {
   @@index([accountId])
   @@index([stageId])
   @@index([parentDealId])
+  @@unique([tenantId, recordNo])
 }
 
 model Product {
   id                String     @id @default(uuid()) @db.Uuid
   tenantId          String     @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   name              String
   code              String?
   /// GOODS or SERVICE: goods follow the shipping state for place of supply.
@@ -974,11 +988,14 @@ model Product {
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@unique([tenantId, recordNo])
 }
 
 model Quote {
   id                String        @id @default(uuid()) @db.Uuid
   tenantId          String        @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1036,6 +1053,7 @@ model Quote {
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
+  @@unique([tenantId, recordNo])
 }
 
 model QuoteLine {
@@ -1081,6 +1099,8 @@ model QuoteLine {
 model SalesOrder {
   id                String        @id @default(uuid()) @db.Uuid
   tenantId          String        @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1147,6 +1167,7 @@ model SalesOrder {
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
   @@index([accountId])
+  @@unique([tenantId, recordNo])
 }
 
 model SalesOrderLine {
@@ -1202,6 +1223,8 @@ model SalesOrderLine {
 model Invoice {
   id                String        @id @default(uuid()) @db.Uuid
   tenantId          String        @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   number            String?
   subject           String
   status            String        @default("Draft")
@@ -1268,6 +1291,7 @@ model Invoice {
   @@index([tenantId, createdAt])
   @@index([dealId])
   @@index([accountId])
+  @@unique([tenantId, recordNo])
 }
 
 model InvoiceLine {
@@ -1324,6 +1348,8 @@ model InvoiceLine {
 model Vendor {
   id               String    @id @default(uuid()) @db.Uuid
   tenantId         String    @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   name             String
   code             String?
   contactPerson    String?
@@ -1355,6 +1381,7 @@ model Vendor {
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@unique([tenantId, recordNo])
 }
 
 model Warehouse {
@@ -1424,6 +1451,8 @@ model StockMovement {
 model PurchaseOrder {
   id               String        @id @default(uuid()) @db.Uuid
   tenantId         String        @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   number           String?
   subject          String
   /// Draft, Issued, Partially received, Received, Cancelled. Receiving sets the received ones.
@@ -1474,6 +1503,7 @@ model PurchaseOrder {
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@unique([tenantId, recordNo])
 }
 
 model PurchaseOrderLine {
@@ -1584,6 +1614,8 @@ model DeliveryLine {
 model Asset {
   id              String         @id @default(uuid()) @db.Uuid
   tenantId        String         @db.Uuid
+  /// Record ID such as LD-000123: set by the database when the row is inserted, never changed (see migration 20270107000000).
+  recordNo String @default(dbgenerated())
   serialNumber    String
   productId       String         @db.Uuid
   product         Product        @relation(fields: [productId], references: [id])
@@ -1625,6 +1657,7 @@ model Asset {
   @@index([tenantId, ownerId])
   @@index([tenantId, deletedAt])
   @@index([tenantId, createdAt])
+  @@unique([tenantId, recordNo])
 }
 
 /// A Google, Microsoft or Zoho account linked to a user, for "Sign in with …".
@@ -1736,4 +1769,71 @@ model QuoteVersion {
   createdAt DateTime @default(now())
 
   @@unique([quoteId, revision])
+}
+
+/// Record IDs: one counter per organisation and module. The record_no trigger takes the next number when a row
+/// is inserted, in the same transaction, so IDs are unique, never reused and never edited.
+model RecordSequence {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  module    String
+  prefix    String
+  /// Minimum digits: 6 gives LD-000123; longer numbers simply grow.
+  padding   Int      @default(6)
+  nextSeq   Int      @default(1)
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, module])
+}
+
+/// A CSV import: the file's rows are kept so a run survives restarts and resumes where it stopped.
+model ImportJob {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @db.Uuid
+  module        String
+  createdBy     String      @db.Uuid
+  fileName      String
+  /// MAPPING → VALIDATED → RUNNING → DONE, or INTERRUPTED / CANCELLED / FAILED; UNDONE after an undo.
+  status        String      @default("MAPPING")
+  /// CREATE, UPDATE or UPSERT.
+  mode          String      @default("CREATE")
+  /// Field that finds the record to update: recordNo, a standard field or customFields.<apiName>.
+  matchField    String?
+  headers       Json
+  /// Column index → target field key.
+  mapping       Json        @default("{}")
+  options       Json        @default("{}")
+  totalRows     Int
+  processedRows Int         @default(0)
+  createdCount  Int         @default(0)
+  updatedCount  Int         @default(0)
+  skippedCount  Int         @default(0)
+  failedCount   Int         @default(0)
+  error         String?
+  heartbeatAt   DateTime?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  undoneAt      DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  rows          ImportRow[]
+
+  @@index([tenantId, module, createdAt])
+}
+
+model ImportRow {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  jobId     String    @db.Uuid
+  job       ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  /// Line in the file, counting the header as line 1.
+  rowNumber Int
+  cells     Json
+  /// PENDING, CREATED, UPDATED, SKIPPED or FAILED.
+  status    String    @default("PENDING")
+  recordId  String?   @db.Uuid
+  message   String?
+
+  @@unique([jobId, rowNumber])
+  @@index([jobId, status])
 }

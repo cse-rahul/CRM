@@ -51,6 +51,9 @@ const territory = (section: string): FieldDef => ({
   name: 'territoryId', label: 'Territory', type: 'lookup', lookup: { module: 'TERRITORY', relation: 'territory' }, section,
 });
 const SYSTEM: FieldDef[] = [
+  // Numbered by the database when the record is made (prefix per module in Settings → Record IDs); never changes.
+  { name: 'recordNo', label: 'Record ID', type: 'text', readOnly: true, section: 'System', list: true,
+    hint: 'Given automatically when the record is created and never changes. Use it to find, import and update the record.' },
   { name: 'createdAt', label: 'Created', type: 'datetime', readOnly: true, section: 'System' },
   { name: 'updatedAt', label: 'Modified', type: 'datetime', readOnly: true, section: 'System' },
 ];
@@ -525,6 +528,8 @@ const NUMERIC = ['integer', 'currency', 'percent', 'quantity'];
 export function registerModules(): void {
   if (allModuleDefs().length) return;
   for (const def of MODULE_DEFS) {
+    // The list's quick search also finds a record by its Record ID.
+    if (!def.searchFields.includes('recordNo')) def.searchFields = [...def.searchFields, 'recordNo'];
     registerModule(def);
     const model = def.delegate;
     RECORD_MODULES[def.module] = {

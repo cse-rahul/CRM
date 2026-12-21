@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MODULE_ICONS } from '@/components/AppShell';
 import { BulkDeleteButton } from '@/components/records/BulkDelete';
 import { ColumnChooser, useListColumns } from '@/components/records/ColumnChooser';
+import { TransferMenu } from '@/components/records/Transfer';
 import { FilterPanel } from '@/components/records/FilterPanel';
 import { KanbanBoard } from '@/components/records/KanbanBoard';
 import { Badge, Button, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select, Spinner } from '@/components/ui';
@@ -150,6 +151,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
           </>
         )}
         <div className="ml-auto flex items-center gap-2">
+          <TransferMenu meta={meta} conditions={conditions} sort={sort} columns={cols.map((c) => c.key)} total={mode === 'list' ? list.data?.total : undefined} />
           {mode === 'list' && <ColumnChooser meta={meta} data={columns.data} />}
         </div>
       </div>

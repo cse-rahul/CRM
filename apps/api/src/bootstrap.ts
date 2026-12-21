@@ -8,6 +8,8 @@ export function configureApp(app: INestApplication): void {
   express.set('trust proxy', config().TRUST_PROXY);
   express.disable('x-powered-by');
   express.useBodyParser('json', { limit: '1mb' });
+  // CSV imports send the file itself as the body (POST /imports). The service caps it at 10 MB.
+  express.useBodyParser('text', { limit: '11mb', type: ['text/csv', 'text/plain', 'application/csv'] });
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
 }

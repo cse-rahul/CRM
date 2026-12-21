@@ -74,17 +74,21 @@ export class SearchService {
     const vector = hidden.length
       ? Prisma.sql`(setweight(to_tsvector('simple', d.title), 'A') || setweight(to_tsvector('simple', search_text(d.fields - ${hidden}::text[])), 'B'))`
       : Prisma.sql`d.tsv`;
+    // Record IDs (LD-000123): the text parser splits them at the hyphen, so they match as a prefix of the ID itself.
+    const idMatch = hidden.includes('recordNo')
+      ? Prisma.sql`false`
+      : Prisma.sql`coalesce(d.fields->>'recordNo', '') ILIKE ${`${escapeLike(q.trim())}%`}`;
 
     const rows = await this.db.tx((tx) =>
       tx.$queryRaw<{ recordId: string; title: string; fields: Record<string, string>; score: number }[]>`
         SELECT d."recordId", d.title, d.fields,
-               (ts_rank(${vector}, query) + similarity(d.title, ${q}))::float8 AS score
+               (ts_rank(${vector}, query) + similarity(d.title, ${q}) + CASE WHEN ${idMatch} THEN 1 ELSE 0 END)::float8 AS score
         FROM "SearchDocument" d
         LEFT JOIN "User" u ON u.id = d."ownerId"
         LEFT JOIN "Role" r ON r.id = u."roleId",
              to_tsquery('simple', ${tsq}) AS query
         WHERE d.module = ${module}
-          AND (${vector} @@ query OR d.title % ${q} OR d.title ILIKE ${`%${escapeLike(q)}%`})
+          AND (${vector} @@ query OR d.title % ${q} OR d.title ILIKE ${`%${escapeLike(q)}%`} OR ${idMatch})
           AND ${scope}
         ORDER BY score DESC, d.title
         LIMIT ${limit}`,

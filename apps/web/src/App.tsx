@@ -15,6 +15,8 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { ModuleListPage } from '@/pages/records/ModuleListPage';
 import { RecordDetailPage } from '@/pages/records/RecordDetailPage';
 import { RecordFormPage } from '@/pages/records/RecordFormPage';
+import { ImportPage } from '@/pages/records/ImportPage';
+import { RecordIdsPage } from '@/pages/settings/RecordIdsPage';
 import { EntitiesPage } from '@/pages/settings/EntitiesPage';
 import { FieldRulesPage } from '@/pages/settings/FieldRulesPage';
 import { ConversionMappingPage } from '@/pages/settings/ConversionMappingPage';
@@ -73,6 +75,7 @@ export function AppRoutes() {
           <Route path="modules/:module" element={<RequireSystem permission="settings.manage"><LayoutsPage /></RequireSystem>} />
           <Route path="custom-fields" element={<Navigate to="/settings/modules" replace />} />
           <Route path="field-rules" element={<RequireSystem permission="settings.manage"><FieldRulesPage /></RequireSystem>} />
+          <Route path="record-ids" element={<RequireSystem permission="settings.manage"><RecordIdsPage /></RequireSystem>} />
           <Route path="conversion-mapping" element={<RequireSystem permission="settings.manage"><ConversionMappingPage /></RequireSystem>} />
           <Route path="layouts" element={<Navigate to="/settings/modules" replace />} />
           <Route path="pipelines" element={<RequireSystem permission="settings.manage"><PipelinesPage /></RequireSystem>} />
@@ -84,6 +87,7 @@ export function AppRoutes() {
         {/* Every business module: /leads, /leads/new, /leads/:id, /leads/:id/edit (unknown paths show 404). */}
         <Route path="/:modulePath" element={<ModuleListPage />} />
         <Route path="/:modulePath/new" element={<RecordFormPage />} />
+        <Route path="/:modulePath/import" element={<ImportPage />} />
         <Route path="/:modulePath/:id" element={<RecordDetailPage />} />
         <Route path="/:modulePath/:id/edit" element={<RecordFormPage />} />
         <Route path="*" element={<NotFoundPage />} />

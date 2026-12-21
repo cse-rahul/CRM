@@ -450,6 +450,9 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="truncate text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
+                  {typeof row.recordNo === 'string' && (
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-600 ring-1 ring-slate-200 ring-inset" title="Record ID">{row.recordNo}</span>
+                  )}
                   {canChangeStatus ? (
                     <Menu align="left" button={(t) => (
                       <button type="button" onClick={t} disabled={patcher.pending} aria-label={`Change ${statusField!.label.toLowerCase()}`}

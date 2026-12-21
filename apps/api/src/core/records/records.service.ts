@@ -61,7 +61,7 @@ export class RecordsService {
   }
 
   /** Every lookup comes back with its target's id and display fields: { account: { id, name } }. */
-  private includes(def: ModuleDef, only?: Set<string>): Record<string, unknown> {
+  includes(def: ModuleDef, only?: Set<string>): Record<string, unknown> {
     const inc: Record<string, unknown> = {};
     for (const f of def.fields) {
       if (f.type !== 'lookup' || !f.lookup) continue;
@@ -72,7 +72,7 @@ export class RecordsService {
   }
 
   /** Response shape: decimals as strings, custom fields presented, hidden fields (and their lookups) removed. */
-  private async out(def: ModuleDef, row: Row, tx?: Tx, detail = false): Promise<Row> {
+  async out(def: ModuleDef, row: Row, tx?: Tx, detail = false): Promise<Row> {
     let shaped = serialize(def.fields, row);
     if (detail && def.hooks?.detail && tx) shaped = { ...shaped, ...(await def.hooks.detail(tx, row)) };
     if ('customFields' in shaped) shaped = await this.customFields.present(def.module, shaped);
@@ -83,9 +83,13 @@ export class RecordsService {
     return masked;
   }
 
-  async list(module: ModuleName, q: ListQuery): Promise<Page<Row> & { total?: number }> {
+  /**
+   * The rows a list shows: the caller's view scope, live records, quick search and filters. Exports and imports use
+   * the same, so a file never holds a record its owner could not see in the list.
+   */
+  async whereFor(module: ModuleName, q: Pick<ListQuery, 'q' | 'filter'>, mode: 'view' | 'edit' = 'view'): Promise<Row> {
     const def = this.def(module);
-    const scope = await this.access.scopeWhere(module, 'view', this.scopeFields(def));
+    const scope = await this.access.scopeWhere(module, mode, this.scopeFields(def));
     const kinds: Record<string, FieldKind> = {};
     for (const f of def.fields) {
       const k = filterKind(f);
@@ -97,7 +101,12 @@ export class RecordsService {
     const quick = q.q
       ? { OR: def.searchFields.map((f) => ({ [f]: { contains: q.q, mode: 'insensitive' } })) }
       : {};
-    const where = { AND: [scope, { deletedAt: null }, quick, ...filters] };
+    return { AND: [scope, { deletedAt: null }, quick, ...filters] };
+  }
+
+  async list(module: ModuleName, q: ListQuery): Promise<Page<Row> & { total?: number }> {
+    const def = this.def(module);
+    const where = await this.whereFor(module, q);
 
     let shape: Record<string, unknown>;
     if (q.fields) {

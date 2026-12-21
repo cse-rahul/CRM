@@ -105,6 +105,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Read the body as a Blob (files such as PDFs) instead of JSON. */
   blob?: boolean;
+  /** Send this text as the body as it is (a CSV file), with its own content type, instead of JSON. */
+  raw?: { text: string; type: string };
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -117,13 +119,13 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     fetch(url.pathname + url.search, {
       method: opts.method ?? 'GET',
       headers: {
-        ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(opts.raw ? { 'Content-Type': opts.raw.type } : opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         'X-Token-Transport': 'cookie',
         ...opts.headers,
       },
       credentials: 'same-origin',
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.raw ? opts.raw.text : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
     });
 

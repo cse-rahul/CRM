@@ -25,6 +25,10 @@ import { LayoutsController, LayoutsService } from './core/layouts/layouts';
 import { ListColumnsController, ListColumnsService } from './core/layouts/list-columns';
 import { ConversionMappingController, ConversionMappingService } from './core/conversion/conversion-mapping';
 import { AccessAdminController, AccessAdminService } from './core/access/access-admin';
+import { RecordIdsController, RecordIdsService } from './core/records/record-ids';
+import { TransferColumnsService } from './core/transfer/columns';
+import { ExportController, ExportService } from './core/transfer/export';
+import { ImportsController, ImportsService } from './core/transfer/imports';
 import { CrmHooks } from './modules/crm/crm.hooks';
 import {
   DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
@@ -45,8 +49,8 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
 })
 export class CoreModule {}
 
@@ -55,6 +59,7 @@ export class CoreModule {}
   controllers: [
     HealthController, AuthController, AccountController, ApiKeysController, AuditController, SearchController,
     CustomFieldsAdminController, CustomFieldsController, FieldRulesController, LayoutsController, ListColumnsController, ConversionMappingController, AccessAdminController,
+    RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
     LeadConversionController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
