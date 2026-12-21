@@ -105,8 +105,8 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Read the body as a Blob (files such as PDFs) instead of JSON. */
   blob?: boolean;
-  /** Send this text as the body as it is (a CSV file), with its own content type, instead of JSON. */
-  raw?: { text: string; type: string };
+  /** Send this body as it is (a CSV text or a file's bytes), with its own Content-Type. */
+  raw?: { data: string | ArrayBuffer | Blob; type: string };
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -125,7 +125,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
         ...opts.headers,
       },
       credentials: 'same-origin',
-      body: opts.raw ? opts.raw.text : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      body: opts.raw ? opts.raw.data : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: opts.signal,
     });
 

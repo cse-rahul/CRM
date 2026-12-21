@@ -79,13 +79,22 @@ export function parseCsv(input: string, limits: { maxRows: number; maxColumns: n
   }
   if (inQuotes) throw new CsvError(`A quoted cell that starts on line ${records.length + 1} never ends: check for a missing "`);
   if (cell !== '' || row.length) pushRow();
+  return { ...tableFrom(records), delimiter };
+}
+
+/** The first record names the columns; every row is cut or padded to that width. Shared by CSV and Excel files. */
+export function tableFrom(records: string[][]): { headers: string[]; rows: string[][] } {
   if (!records.length) throw new CsvError('The file is empty');
   const headers = records[0]!.map((h) => h.trim());
   if (headers.every((h) => !h)) throw new CsvError('The first line must name the columns');
-  const width = headers.length;
-  const rows = records.slice(1).map((r) => (r.length >= width ? r.slice(0, width) : [...r, ...Array<string>(width - r.length).fill('')]));
+  // Columns past the last named one are dropped (Excel often has stray cells far to the right).
+  let width = headers.length;
+  while (width > 0 && !headers[width - 1]) width--;
+  const named = headers.slice(0, width);
+  const rows = records.slice(1).map((r) => (r.length >= width ? r.slice(0, width) : [...r, ...Array<string>(width - r.length).fill('')]))
+    .filter((r) => r.some((c) => c.trim() !== ''));
   if (!rows.length) throw new CsvError('The file has column names but no rows');
-  return { headers, rows, delimiter };
+  return { headers: named, rows };
 }
 
 /**

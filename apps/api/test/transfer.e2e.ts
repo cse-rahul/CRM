@@ -1,4 +1,5 @@
 import { bearer, createWorld, type TestUser, type TestWorld } from './helpers';
+import { buildXlsx } from './xlsx-fixture';
 
 /** Record IDs on every record, CSV export and CSV import (check, run, resume-safe, undo). */
 let w: TestWorld;
@@ -219,6 +220,27 @@ describe('import', () => {
     await get(admin, `/leads/${a.id}`).expect(404);
     await get(admin, `/leads/${b.id}`).expect(200);
     await post(admin, `/imports/${up.job.id}/undo`).expect(409);
+  });
+
+  it('imports an Excel workbook the same way, dates and numbers read from the cells', async () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const file = buildXlsx([
+      ['Account Name', 'Region', 'ERP code', 'Phone'],
+      ['Excel Elephants', 'West', 9876543210, '+91 44 2222 3333'],
+      ['Sheet Sparrows', 'north', { formula: '"ERP-"&ROW()', text: 'ERP-3' }, null],
+    ]);
+    const send = (u: TestUser, body: Buffer, name: string) =>
+      w.http().post(api(`/imports?module=ACCOUNT&fileName=${name}`)).set(bearer(u)).set('Content-Type', XLSX).send(body);
+    const up = (await send(admin, file, 'accounts.xlsx').expect(201)).body;
+    expect(up.job).toMatchObject({ fileName: 'accounts.xlsx', totalRows: 2, headers: ['Account Name', 'Region', 'ERP code', 'Phone'] });
+    expect(up.sample[0]).toEqual(['Excel Elephants', 'West', '9876543210', '+91 44 2222 3333']);
+    const conf = (await put(admin, `/imports/${up.job.id}`, { mapping: up.suggested, mode: 'CREATE' }).expect(200)).body;
+    expect(conf.summary).toMatchObject({ total: 2, create: 2, failed: 0 });
+    await post(admin, `/imports/${up.job.id}/start`).expect(201);
+    expect(await finished(admin, up.job.id)).toMatchObject({ status: 'DONE', createdCount: 2, failedCount: 0 });
+    const made = (await get(admin, '/accounts?q=Sparrows').expect(200)).body.items[0];
+    expect(made.customFields).toMatchObject({ region: 'North', erp_code: 'ERP-3' });
+    expect((await send(admin, Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1]), 'old.xls').expect(400)).body.message).toMatch(/old \.xls file/);
   });
 
   it('refuses modules with line items, files that are not CSV, and mandatory fields left unmapped', async () => {

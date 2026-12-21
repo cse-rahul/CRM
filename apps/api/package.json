@@ -21,6 +21,7 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-express": "^11.0.0",
     "@prisma/client": "~6.19.0",
+    "fflate": "^0.8.4",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^10.6.7",
     "pdfkit": "^0.15.0",

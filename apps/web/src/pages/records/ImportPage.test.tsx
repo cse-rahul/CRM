@@ -102,3 +102,37 @@ describe('import result', () => {
     expect(screen.getByRole('button', { name: /Download sheet/ })).toBeInTheDocument();
   });
 });
+
+describe('import upload', () => {
+  it('sends an Excel workbook as it is, with the .xlsx content type, for the server to read', async () => {
+    const sent: { type: string | null; size: number; fileName: string | null }[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://x');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      if (path === '/meta/modules') return json([{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path === '/meta/modules/LEAD') return json(META);
+      if (path === '/imports/fields/LEAD') return json({ module: 'LEAD', importable: true, limits: { maxBytes: 1_000_000, maxRows: 50_000 }, columns: COLUMNS });
+      if (path === '/imports' && init?.method === 'POST') {
+        const body = init.body as ArrayBuffer;
+        sent.push({ type: new Headers(init.headers).get('Content-Type'), size: body.byteLength, fileName: url.searchParams.get('fileName') });
+        return new Response(JSON.stringify({ code: 'INVALID_FILE', message: 'The sheet has no rows' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (path === '/imports') return json([]);
+      return json({});
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/leads/import']}>
+          <ToastProvider><Routes><Route path="/:modulePath/import" element={<ImportPage />} /></Routes></ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Drop a CSV or Excel file here')).toBeInTheDocument();
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]);
+    const file = new File([bytes], 'leads.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer }); // jsdom has no Blob.arrayBuffer
+    await userEvent.upload(screen.getByLabelText('CSV or Excel file'), file);
+    expect(await screen.findByText('The sheet has no rows')).toBeInTheDocument();
+    expect(sent).toEqual([{ type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 8, fileName: 'leads.xlsx' }]);
+  });
+});

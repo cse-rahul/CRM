@@ -85,7 +85,7 @@ function Importer({ meta }: { meta: ModuleMeta }) {
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
       <div className="mb-3">{back}</div>
       <PageHeader icon={<FileUp />} title={`Import ${meta.plural.toLowerCase()}`}
-        description="Add or update records from a CSV file. Every row is checked before anything is saved, and an import can be undone." />
+        description="Add or update records from a CSV or Excel file. Every row is checked before anything is saved, and an import can be undone." />
       {!meta.can.import ? (
         <Notice tone="amber" icon={<AlertTriangle />} title="Your profile does not allow imports">Ask an administrator to turn on Import for {meta.plural.toLowerCase()} in your profile.</Notice>
       ) : meta.features.lines ? (
@@ -104,6 +104,9 @@ function Importer({ meta }: { meta: ModuleMeta }) {
 
 // ───────────── 1. Upload ─────────────
 
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const ACCEPT = `.csv,text/csv,.txt,.xlsx,${XLSX_TYPE}`;
+
 function UploadStep({ meta, fields, onUploaded, onOpen }: {
   meta: ModuleMeta; fields: FieldsResponse;
   onUploaded: (u: { job: ImportJob; sample: string[][]; suggested: Record<string, string> }) => void; onOpen: (id: string) => void;
@@ -115,10 +118,13 @@ function UploadStep({ meta, fields, onUploaded, onOpen }: {
   const send = useMutation({
     mutationFn: async (file: File) => {
       if (file.size > fields.limits.maxBytes) throw new Error('The file is larger than 10 MB. Split it into smaller files');
-      if (!/\.(csv|txt)$/i.test(file.name)) throw new Error('Choose a CSV file. In Excel: File → Save as → CSV UTF-8');
-      const text = decodeCsv(await file.arrayBuffer());
+      if (/\.xls$/i.test(file.name)) throw new Error('This is an old .xls file. In Excel: File → Save as → Excel Workbook (.xlsx) or CSV UTF-8');
+      if (!/\.(csv|txt|xlsx)$/i.test(file.name)) throw new Error('Choose a CSV or Excel (.xlsx) file');
+      const bytes = await file.arrayBuffer();
+      // Excel files go up as they are and are read on the server; CSV is decoded here (UTF-8 or Windows-1252).
+      const raw = /\.xlsx$/i.test(file.name) ? { data: bytes, type: XLSX_TYPE } : { data: decodeCsv(bytes), type: 'text/csv' };
       return api<{ job: ImportJob; sample: string[][]; suggested: Record<string, string> }>('/imports', {
-        method: 'POST', query: { module: meta.module, fileName: file.name }, raw: { text, type: 'text/csv' },
+        method: 'POST', query: { module: meta.module, fileName: file.name }, raw,
       });
     },
     onSuccess: onUploaded,
@@ -145,13 +151,13 @@ function UploadStep({ meta, fields, onUploaded, onOpen }: {
           className={cn('grid place-items-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors',
             dragging ? 'border-brand-400 bg-brand-50/60' : 'border-slate-200 bg-slate-50/50')}>
           <Upload className="mb-3 size-8 text-slate-400" aria-hidden />
-          <p className="font-medium text-slate-800">Drop a CSV file here</p>
-          <p className="mt-1 text-sm text-slate-500">Up to {fields.limits.maxRows.toLocaleString('en-IN')} rows and 10 MB. The first line names the columns.</p>
+          <p className="font-medium text-slate-800">Drop a CSV or Excel file here</p>
+          <p className="mt-1 text-sm text-slate-500">Up to {fields.limits.maxRows.toLocaleString('en-IN')} rows and 10 MB. The first line names the columns; from Excel, the first sheet is read.</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button onClick={() => input.current?.click()} loading={send.isPending}><FileUp className="size-4" /> Choose file</Button>
             <Button variant="outline" onClick={template}><FileDown className="size-4" /> Download template</Button>
           </div>
-          <input ref={input} type="file" accept=".csv,text/csv,.txt" className="hidden" aria-label="CSV file" onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
+          <input ref={input} type="file" accept={ACCEPT} className="hidden" aria-label="CSV or Excel file" onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
         </div>
         <ul className="mt-4 grid gap-1.5 text-xs text-slate-500 sm:grid-cols-2">
           <li>• Dates like 31/03/2027, 2027-03-31 or 31-Mar-2027; amounts like ₹1,25,000.</li>
@@ -443,7 +449,7 @@ function ResultRows({ meta, job, outcome }: { meta: ModuleMeta; job: ImportJob; 
   const count = countOf(job, outcome.status);
   const withReason = outcome.status === 'SKIPPED' || outcome.status === 'FAILED';
   const download = () => downloadFile(`/imports/${job.id}/problems?status=${outcome.status}`,
-    `${job.fileName.replace(/\.csv$/i, '')}-${outcome.label.toLowerCase()}.csv`).catch((e: unknown) => toast(e instanceof ApiError ? e.message : 'Could not download', 'error'));
+    `${job.fileName.replace(/\.(csv|txt|xlsx)$/i, '')}-${outcome.label.toLowerCase()}.csv`).catch((e: unknown) => toast(e instanceof ApiError ? e.message : 'Could not download', 'error'));
 
   return (
     <Card>
@@ -552,7 +558,7 @@ function RunStep({ meta, job, onNew }: { meta: ModuleMeta; job: ImportJob; onNew
       <div className="flex flex-wrap justify-end gap-2">
         {running && <Button variant="outline" onClick={() => cancel.mutate()} loading={cancel.isPending}>Stop import</Button>}
         {problems > 0 && !running && (
-          <Button variant="outline" onClick={() => downloadFile(`/imports/${job.id}/problems`, `${job.fileName.replace(/\.csv$/i, '')}-problems.csv`).catch(fail)}>
+          <Button variant="outline" onClick={() => downloadFile(`/imports/${job.id}/problems`, `${job.fileName.replace(/\.(csv|txt|xlsx)$/i, '')}-problems.csv`).catch(fail)}>
             <Download className="size-4" /> Rows not imported ({problems.toLocaleString('en-IN')})
           </Button>
         )}

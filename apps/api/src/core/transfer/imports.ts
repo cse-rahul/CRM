@@ -13,6 +13,7 @@ import type { ModuleDef } from '../records/module-def';
 import { ZodPipe } from '../validation/zod';
 import { ADDRESS_PARTS, isImportable, TransferColumnsService, type TransferColumn } from './columns';
 import { BOM, CsvError, csvLine, parseCsv, safeText, unsafeText } from './csv';
+import { isZip, readXlsx } from './xlsx';
 import { LookupResolver } from './lookups';
 import {
   headerKey, isError, matchOption, matchOptions, parseBoolean, parseDate, parseDateTime, parseInteger, parseNumber, parseState,
@@ -104,19 +105,27 @@ export class ImportsService {
 
   // ───────────── Upload ─────────────
 
-  async upload(module: ModuleName, fileName: string, text: unknown) {
+  async upload(module: ModuleName, fileName: string, body: unknown) {
     const def = this.columns.def(module);
     await this.access.assertCan(module, 'import');
     if (!isImportable(def)) {
       throw AppError.unprocessable('NOT_IMPORTABLE', `${def.plural} carry line items and GST, so they are created in the app, not imported`);
     }
-    if (typeof text !== 'string' || !text.length) throw AppError.badRequest('EMPTY_FILE', 'Send the CSV file as the request body (Content-Type: text/csv)');
-    if (Buffer.byteLength(text) > IMPORT_LIMITS.maxBytes) throw AppError.badRequest('FILE_TOO_LARGE', 'The file is larger than 10 MB. Split it into smaller files');
-    let parsed;
+    const empty = typeof body === 'string' ? !body.length : Buffer.isBuffer(body) ? !body.length : true;
+    if (empty) throw AppError.badRequest('EMPTY_FILE', 'Send the CSV or Excel file as the request body (Content-Type: text/csv, or the .xlsx type)');
+    const size = typeof body === 'string' ? Buffer.byteLength(body) : (body as Buffer).length;
+    if (size > IMPORT_LIMITS.maxBytes) throw AppError.badRequest('FILE_TOO_LARGE', 'The file is larger than 10 MB. Split it into smaller files');
+    let parsed: { headers: string[]; rows: string[][] };
     try {
-      parsed = parseCsv(text, IMPORT_LIMITS);
+      if (Buffer.isBuffer(body)) {
+        const bytes = new Uint8Array(body.buffer, body.byteOffset, body.length);
+        // An .xlsx is a zip; anything else sent as bytes is read as CSV text.
+        parsed = isZip(bytes) || /\.xlsx?$/i.test(fileName) ? readXlsx(bytes, IMPORT_LIMITS) : parseCsv(new TextDecoder('utf-8').decode(bytes), IMPORT_LIMITS);
+      } else {
+        parsed = parseCsv(body as string, IMPORT_LIMITS);
+      }
     } catch (e) {
-      if (e instanceof CsvError) throw AppError.badRequest('INVALID_CSV', e.message);
+      if (e instanceof CsvError) throw AppError.badRequest('INVALID_FILE', e.message);
       throw e;
     }
     const p = RequestContext.principal();
@@ -380,7 +389,7 @@ export class ImportsService {
     const headers = job.headers as string[];
     const suffix = statuses.length === 1 ? RESULT[statuses[0]!].toLowerCase() : 'problems';
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${asciiName(job.fileName.replace(/\.csv$/i, ''))}-${suffix}.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${asciiName(job.fileName.replace(/\.(csv|txt|xlsx)$/i, ''))}-${suffix}.csv"`);
     res.write(BOM + csvLine(['Line', 'Result', 'Reason', 'Record ID', ...headers]));
     let after = 0;
     for (;;) {

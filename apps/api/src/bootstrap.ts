@@ -10,6 +10,8 @@ export function configureApp(app: INestApplication): void {
   express.useBodyParser('json', { limit: '1mb' });
   // CSV imports send the file itself as the body (POST /imports). The service caps it at 10 MB.
   express.useBodyParser('text', { limit: '11mb', type: ['text/csv', 'text/plain', 'application/csv'] });
+  // Excel imports send the .xlsx bytes the same way.
+  express.useBodyParser('raw', { limit: '11mb', type: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'] });
   app.setGlobalPrefix('api/v1');
   app.enableShutdownHooks();
 }
