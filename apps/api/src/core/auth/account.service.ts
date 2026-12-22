@@ -55,6 +55,7 @@ export class AccountService {
       if (!body.password) throw AppError.badRequest('VALIDATION_FAILED', 'Choose a password', [{ path: 'password', message: 'Required' }]);
       await assertPasswordStrength(body.password, MIN_PASSWORD);
     }
+    await this.assertNewContact(email, body.phone);
 
     let slug = slugify(body.company);
     while (await this.db.client.tenant.findUnique({ where: { slug } })) slug = `${slugify(body.company).slice(0, 24)}-${randomBytes(2).toString('hex')}`;
@@ -82,6 +83,25 @@ export class AccountService {
     if (!fromProvider) await this.sendVerification(tenant.tenantId, user.id, email, name, body.company);
     const tokens = await this.auth.sessionFor(tenant.tenantId, user.id, fromProvider ? `SIGNUP_${fromProvider.provider.toUpperCase()}` : 'SIGNUP');
     return { tokens, workspace: { slug, name: body.company.trim() } };
+  }
+
+  /**
+   * One organisation per person: the email may not belong to a user of any organisation, nor the mobile number to any
+   * organisation (compared on its last 10 digits). Joining another organisation is by invitation instead.
+   */
+  private async assertNewContact(email: string, phone: string | undefined): Promise<void> {
+    if (!phone || phone.replace(/\D/g, '').length < 10) {
+      throw AppError.badRequest('VALIDATION_FAILED', 'Enter your mobile number', [{ path: 'phone', message: 'Enter a mobile number with at least 10 digits' }]);
+    }
+    const [row] = await this.db.client.$queryRaw<{ taken: string | null }[]>`SELECT signup_contact_taken(${email}, ${phone}) AS taken`;
+    if (row?.taken === 'EMAIL') {
+      const message = 'An organisation is already registered with this email. Sign in instead, or ask its administrator to invite you';
+      throw AppError.conflict('EMAIL_TAKEN', message, [{ path: 'email', message }]);
+    }
+    if (row?.taken === 'PHONE') {
+      const message = 'An organisation is already registered with this mobile number. Sign in instead, or use another number';
+      throw AppError.conflict('MOBILE_TAKEN', message, [{ path: 'phone', message }]);
+    }
   }
 
   private async sendVerification(tenantId: string, userId: string, email: string, name: string, company: string) {

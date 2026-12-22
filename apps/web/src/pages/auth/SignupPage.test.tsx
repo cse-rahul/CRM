@@ -55,10 +55,12 @@ describe('SignupPage', () => {
     await userEvent.type(screen.getByLabelText(/Work email/), 'new@acme.in');
     await userEvent.type(screen.getByLabelText(/^Password/), 'Str0ng-pass!');
     await userEvent.selectOptions(screen.getByLabelText('Team size'), '11-50');
+    expect(screen.getByRole('button', { name: 'Create workspace' })).toBeDisabled(); // the mobile number is required
+    await userEvent.type(screen.getByLabelText(/Mobile number/), '+91 98765 43210');
     expect(screen.getByRole('link', { name: /Sign up with Microsoft/ })).toHaveAttribute('href', '/api/v1/auth/oauth/microsoft/start?intent=signup');
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     expect(await screen.findByText('Welcome home')).toBeInTheDocument();
-    expect(posted[0]).toEqual({ company: 'Acme Tech', email: 'new@acme.in', password: 'Str0ng-pass!', teamSize: '11-50' });
+    expect(posted[0]).toEqual({ company: 'Acme Tech', email: 'new@acme.in', password: 'Str0ng-pass!', phone: '+91 98765 43210', teamSize: '11-50' });
   });
 
   it('continues a social sign-up from its ticket without asking for a password', async () => {
@@ -68,9 +70,10 @@ describe('SignupPage', () => {
     expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Your name')).toHaveValue('Nia Rao');
     await userEvent.type(screen.getByLabelText(/Company name/), 'Acme Tech');
+    await userEvent.type(screen.getByLabelText(/Mobile number/), '9876543210');
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     expect(await screen.findByText('Welcome home')).toBeInTheDocument();
-    expect(posted[0]).toMatchObject({ company: 'Acme Tech', name: 'Nia Rao', ticket: `h.${payload}.s` });
+    expect(posted[0]).toMatchObject({ company: 'Acme Tech', name: 'Nia Rao', phone: '9876543210', ticket: `h.${payload}.s` });
     expect(posted[0]).not.toHaveProperty('password');
   });
 });

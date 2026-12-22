@@ -78,7 +78,7 @@ export function SignupPage() {
       const body = {
         company: form.company, name: form.name || undefined,
         ...(ticket ? { ticket } : { email: form.email, password: form.password }),
-        ...(form.phone ? { phone: form.phone } : {}),
+        phone: form.phone,
         ...(form.teamSize ? { teamSize: form.teamSize } : {}),
         ...(form.industry ? { industry: form.industry } : {}),
       };
@@ -93,7 +93,8 @@ export function SignupPage() {
   };
 
   const pwOk = passwordChecks(form.password).every((c) => c.ok);
-  const canSubmit = form.company.trim().length >= 2 && (ticket ? true : !!form.email && pwOk);
+  const phoneOk = form.phone.replace(/\D/g, '').length >= 10;
+  const canSubmit = form.company.trim().length >= 2 && phoneOk && (ticket ? true : !!form.email && pwOk);
 
   return (
     <AuthLayout
@@ -116,8 +117,8 @@ export function SignupPage() {
         <Field label="Your name" error={errors.name}>
           {(p) => <Input {...p} autoComplete="name" className="h-10" value={form.name} onChange={set('name')} />}
         </Field>
-        <Field label="Phone" error={errors.phone}>
-          {(p) => <Input {...p} type="tel" autoComplete="tel" className="h-10" placeholder="+91" value={form.phone} onChange={set('phone')} />}
+        <Field label="Mobile number" required error={errors.phone}>
+          {(p) => <Input {...p} type="tel" inputMode="tel" autoComplete="tel" className="h-10" placeholder="+91 98765 43210" value={form.phone} onChange={set('phone')} />}
         </Field>
         {!ticket && (
           <>

@@ -53,6 +53,10 @@ Register this redirect URI with each provider, using your real web address in pr
 
 Check with `GET /api/v1/auth/providers`: it lists the providers that are configured.
 
+One organisation per person: sign-up needs a mobile number, and is refused (`409 EMAIL_TAKEN` / `MOBILE_TAKEN`) when the
+email belongs to a user of any organisation or the mobile number (last 10 digits) to any organisation. People join a
+second organisation by invitation.
+
 ## The Nimit360 superadmin portal
 
 Organisations, trials and subscriptions are managed from a separate app (the `Nimit360Superadmin` project), not from the CRM.

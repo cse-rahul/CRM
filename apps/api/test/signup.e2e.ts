@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { createUser, provisionTenant } from '../src/seed/provision';
 import { TEST_OUTBOX } from '../src/core/mail/mail.service';
 import { bearer, createWorld, type TestWorld } from './helpers';
 
@@ -55,9 +57,26 @@ describe('sign-up', () => {
     expect((await w.http().post(api('/auth/verify-email')).send({ token: 'nope' }).expect(400)).body.code).toBe('INVALID_TICKET');
   });
 
+  it('allows one organisation per email and per mobile number', async () => {
+    const signup = (body: object) => w.http().post(api('/auth/signup')).send({ company: 'Second Co', name: 'Olivia', password: PASSWORD, ...body });
+    expect((await signup({ email: 'fresh@acme.example' }).expect(400)).body.details).toEqual([{ path: 'phone', message: expect.stringMatching(/mobile/) }]);
+    const byEmail = await signup({ email: email.toUpperCase(), phone: '+91 99999 11111' }).expect(409);
+    expect(byEmail.body).toMatchObject({ code: 'EMAIL_TAKEN', details: [{ path: 'email' }] });
+    // The same number written differently.
+    expect((await signup({ email: 'fresh@acme.example', phone: '098200-00000' }).expect(409)).body.code).toBe('MOBILE_TAKEN');
+    // A member of another organisation (here invited) cannot start their own with that email either.
+    const member = await w.user({ role: 'ceo', profile: 'Administrator', name: 'Member' });
+    expect((await signup({ email: member.email, phone: '+91 99999 22222' }).expect(409)).body.code).toBe('EMAIL_TAKEN');
+    await signup({ email: 'fresh@acme.example', phone: '+91 99999 33333' }).expect(201);
+  });
+
   it('signs in with email alone, and asks which workspace when the email is in two', async () => {
     await w.http().post(api('/auth/login')).send({ email, password: PASSWORD }).expect(200);
-    await w.http().post(api('/auth/signup')).send({ company: 'Acme Infotech', name: 'Olivia', email, password: PASSWORD }).expect(201);
+    // A second workspace for the same person comes from an invitation (sign-up refuses a used email).
+    const tenant = await w.db.client.tenant.findUniqueOrThrow({ where: { slug: 'acme-infotech' } });
+    const other = await provisionTenant(w.db, `acme-infotech-${randomBytes(2).toString('hex')}`, 'Acme Infotech');
+    await createUser(w.db, other.tenantId, { email, name: 'Olivia', password: PASSWORD, roleId: other.roles.ceo!, profileId: other.profiles.Administrator! });
+    expect(tenant.id).not.toBe(other.tenantId);
     const choose = await w.http().post(api('/auth/login')).send({ email, password: PASSWORD }).expect(409);
     expect(choose.body.code).toBe('CHOOSE_WORKSPACE');
     const slugs = choose.body.details.workspaces.map((x: { slug: string }) => x.slug);
@@ -117,7 +136,7 @@ describe('Sign in with Google', () => {
     const to = new URL(back.headers.location!);
     expect(to.pathname).toBe('/signup');
     const ticket = to.searchParams.get('ticket')!;
-    const r = await w.http().post(api('/auth/signup')).send({ company: 'Startup Labs', ticket }).expect(201);
+    const r = await w.http().post(api('/auth/signup')).send({ company: 'Startup Labs', ticket, phone: '+91 97000 12345' }).expect(201);
     expect((await me(r.body.accessToken).expect(200)).body).toMatchObject({ email: google.email, name: 'Priya Patel', emailVerified: true });
     // No password was set: password sign-in is refused.
     await w.http().post(api('/auth/login')).send({ email: google.email, password: 'anything-at-all' }).expect(401);
