@@ -35,7 +35,7 @@ import { NotesController, NotesService } from './modules/activities/notes';
 import { NotificationsController, NotificationsService } from './modules/activities/notifications';
 import { ActivityScheduler } from './modules/activities/activity.scheduler';
 import {
-  DirectoryController, LeadConversionController, LeadConversionService, PipelinesController,
+  DirectoryController, LeadConversionController, LeadConversionService, PipelinesController, DealQuoteController, DealQuoteService,
 } from './modules/crm/crm.controller';
 import { DocumentsController, DocumentsService } from './modules/documents/documents.service';
 import { QuoteVersionsController, QuoteVersionsService } from './modules/documents/quote-versions';
@@ -66,11 +66,11 @@ export class CoreModule {}
     RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, NotesController, NotificationsController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
+    LeadConversionController, DealQuoteController, NotesController, NotificationsController, DocumentsController, QuoteVersionsController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, QuoteVersionsService, SubscriptionsService, LeadConversionService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
+    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, QuoteVersionsService, SubscriptionsService, LeadConversionService, DealQuoteService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.

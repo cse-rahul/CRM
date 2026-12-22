@@ -50,7 +50,7 @@ export function ConversionMappingPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader icon={<GitMerge />} title="Conversion mapping"
-        description="When a lead becomes an account, contact and deal, or a quote becomes a sales order or invoice, choose which values fill the new record’s custom fields." />
+        description="When a lead becomes an account, contact and deal, a deal starts a quote, or a quote becomes a sales order or invoice, choose which values fill the new record’s custom fields." />
       <Notice tone="slate" icon={<ShieldCheck />} title="Only custom fields can be mapped" className="mb-5">
         Standard fields, GST details, prices, billing terms, service dates, prorata and line items are always carried across by the app,
         exactly as before, so billing never changes because of a mapping. A value a field cannot take (for example a picklist value it does not have)

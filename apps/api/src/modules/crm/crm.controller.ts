@@ -110,6 +110,42 @@ export class LeadConversionController {
   }
 }
 
+// ─────────────── Deal → quote ───────────────
+
+/** Relations a quote draft carries for display: the lookup pickers show their names. */
+const DRAFT_RELATIONS = ['deal', 'account', 'contact'] as const;
+
+@Injectable()
+export class DealQuoteService {
+  constructor(private readonly access: AccessService, private readonly records: RecordsService, private readonly mappings: ConversionMappingService) {}
+
+  /**
+   * What a quote started from a deal begins with: the deal's name as the subject, its account and contact, a
+   * link back to it, and the custom fields the organisation's Deal → Quote mapping fills. Nothing is
+   * saved: the quote form shows these values, and the person can change them before creating the quote.
+   */
+  async draft(dealId: string) {
+    await this.access.assertCan('QUOTE', 'create');
+    const deal = await this.records.get('DEAL', dealId);
+    const values: Record<string, unknown> = { ...copyFields(deal, 'DEAL>QUOTE'), dealId: deal.id };
+    const customFields = await this.mappings.apply('DEAL', 'QUOTE', deal);
+    const relations: Record<string, unknown> = { deal: { id: deal.id, name: deal.name } };
+    for (const k of DRAFT_RELATIONS) if (k !== 'deal' && deal[k] && values[`${k}Id`]) relations[k] = deal[k];
+    return { ...values, ...relations, customFields };
+  }
+}
+
+@Controller('deals')
+export class DealQuoteController {
+  constructor(private readonly quotes: DealQuoteService) {}
+
+  @Get(':id/quote-draft')
+  @RequirePermission('DEAL', 'view')
+  draft(@Param('id', ParseUUIDPipe) id: string) {
+    return this.quotes.draft(id);
+  }
+}
+
 // ─────────────── Pipelines ───────────────
 
 const StageInput = z.object({

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/Toast';
 import { setAccessToken } from '@/lib/api';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { RecordFormPage } from './RecordFormPage';
+import { applyDraft, RecordFormPage } from './RecordFormPage';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const ME = {
@@ -58,5 +58,23 @@ describe('RecordFormPage owner', () => {
     await userEvent.type(screen.getByLabelText(/Last name/), 'Shah');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toMatchObject({ lastName: 'Shah', ownerId: 'u-admin' }));
+  });
+});
+
+describe('applyDraft (a quote started from a deal)', () => {
+  const meta = {
+    ...LEAD_META, module: 'QUOTE',
+    fields: [
+      { name: 'subject', label: 'Subject', type: 'text', section: 'Details' },
+      { name: 'status', label: 'Status', type: 'picklist', section: 'Details', defaultValue: 'Draft' },
+      { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
+      { name: 'number', label: 'Quote number', type: 'text', readOnly: true, section: 'Details' },
+    ],
+  } as unknown as Parameters<typeof applyDraft>[0];
+
+  it('fills this module’s writable fields from the draft and keeps the rest', () => {
+    const out = applyDraft(meta, { subject: null, status: 'Draft', dealId: 'd1', number: null },
+      { id: 'd1', version: 1, subject: 'Pune Traders M365', dealId: 'd1', number: 'Q-9', name: 'not a quote field', status: '', customFields: { x: 1 } });
+    expect(out).toEqual({ subject: 'Pune Traders M365', status: 'Draft', dealId: 'd1', number: null });
   });
 });

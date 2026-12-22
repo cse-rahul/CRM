@@ -35,6 +35,10 @@ beforeAll(async () => {
   await field('DEAL', 'budget_at_lead', 'DECIMAL', { options: { scale: 0 } });
   await field('DEAL', 'calc', 'FORMULA', { options: { expression: 'amount * 2' } });
   await field('QUOTE', 'po_number', 'TEXT');
+  await field('DEAL', 'competitor', 'TEXT');
+  await field('QUOTE', 'competitor_q', 'TEXT');
+  await field('QUOTE', 'expected_close', 'DATE');
+  await field('QUOTE', 'deal_size', 'CURRENCY');
   await field('SALES_ORDER', 'customer_po', 'TEXT');
   await field('INVOICE', 'customer_po', 'TEXT');
 });
@@ -44,9 +48,9 @@ describe('conversion mapping', () => {
   it('lists every conversion with what the app copies itself, for those who manage settings', async () => {
     await get(exec, '/admin/conversion-mappings').expect(403);
     const all = (await get(admin, '/admin/conversion-mappings').expect(200)).body as { source: string; target: string; system: { from: string; to: string }[]; targetFields: { key: string }[] }[];
-    expect(all.map((p) => `${p.source}>${p.target}`)).toEqual(['LEAD>ACCOUNT', 'LEAD>CONTACT', 'LEAD>DEAL', 'QUOTE>SALES_ORDER', 'QUOTE>INVOICE', 'SALES_ORDER>INVOICE']);
+    expect(all.map((p) => `${p.source}>${p.target}`)).toEqual(['LEAD>ACCOUNT', 'LEAD>CONTACT', 'LEAD>DEAL', 'DEAL>QUOTE', 'QUOTE>SALES_ORDER', 'QUOTE>INVOICE', 'SALES_ORDER>INVOICE']);
     const deal = all.find((p) => p.target === 'DEAL')!;
-    expect(deal.targetFields.map((f) => f.key)).toEqual(['budget_at_lead']); // formulas are never targets
+    expect(deal.targetFields.map((f) => f.key)).toEqual(['budget_at_lead', 'competitor']); // formulas are never targets
     expect(all.find((p) => p.source === 'QUOTE' && p.target === 'INVOICE')!.system.map((s) => s.to)).toContain('Line items');
   });
 
@@ -83,6 +87,30 @@ describe('conversion mapping', () => {
     const acc = (await get(admin, `/accounts/${conv2.accountId}`).expect(200)).body;
     expect(acc.customFields.acc_region).toBeUndefined();
     expect(acc.customFields.lead_rating).toBe('Hot');
+  });
+
+  it('starts a quote from a deal with its name, account, contact and mapped fields, saving nothing', async () => {
+    const contactId = (await post(admin, '/contacts', { lastName: 'Kulkarni', accountId }).expect(201)).body.id;
+    const deal = (await post(admin, '/deals', {
+      name: 'Pune Traders M365', accountId, contactId, amount: '480000.50', closingDate: '2027-01-15', customFields: { competitor: 'Zoho' },
+    }).expect(201)).body;
+    const empty = (await get(admin, `/deals/${deal.id}/quote-draft`).expect(200)).body;
+    expect(empty).toMatchObject({ subject: 'Pune Traders M365', dealId: deal.id, accountId, contactId, customFields: {} });
+    expect(empty.account).toMatchObject({ id: accountId, name: 'Pune Traders' });
+    expect(empty.deal).toEqual({ id: deal.id, name: 'Pune Traders M365' });
+
+    await put(admin, '/admin/conversion-mappings/DEAL/QUOTE', { fields: [
+      { from: 'customFields.competitor', to: 'competitor_q' }, { from: 'closingDate', to: 'expected_close' }, { from: 'amount', to: 'deal_size' },
+    ] }).expect(200);
+    expect((await put(admin, '/admin/conversion-mappings/DEAL/QUOTE', { fields: [{ from: 'closingDate', to: 'deal_size' }] }).expect(400)).body.message).toMatch(/types do not match/);
+    const draft = (await get(admin, `/deals/${deal.id}/quote-draft`).expect(200)).body;
+    expect(draft.customFields).toEqual({ competitor_q: 'Zoho', expected_close: '2027-01-15', deal_size: '480000.50' });
+    const all = (await get(admin, '/admin/conversion-mappings').expect(200)).body as { source: string; target: string; system: { from: string; to: string }[] }[];
+    expect(all.find((m) => m.source === 'DEAL' && m.target === 'QUOTE')!.system.map((c) => `${c.from}>${c.to}`)).toContain('Deal name>Subject');
+
+    // Nothing was saved: no quote on the deal yet.
+    expect((await get(admin, `/quotes?filter=${encodeURIComponent(JSON.stringify([{ field: 'dealId', op: 'eq', value: deal.id }]))}`).expect(200)).body.items).toHaveLength(0);
+    await get(admin, '/deals/00000000-0000-4000-8000-000000000000/quote-draft').expect(404);
   });
 
   it('carries a quote’s custom fields to the order and invoice, leaving lines, prices and service dates as the app sets them', async () => {

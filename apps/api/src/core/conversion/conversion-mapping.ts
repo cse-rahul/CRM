@@ -21,6 +21,7 @@ export const CONVERSION_PATHS = [
   { source: 'LEAD', target: 'ACCOUNT' },
   { source: 'LEAD', target: 'CONTACT' },
   { source: 'LEAD', target: 'DEAL' },
+  { source: 'DEAL', target: 'QUOTE' },
   { source: 'QUOTE', target: 'SALES_ORDER' },
   { source: 'QUOTE', target: 'INVOICE' },
   { source: 'SALES_ORDER', target: 'INVOICE' },
@@ -59,6 +60,11 @@ export const SYSTEM_COPIES: Record<string, SystemCopy[]> = {
     { from: 'territoryId', to: 'territoryId' },
   ],
   'LEAD>DEAL': [{ from: 'leadSource', to: 'leadSource' }, { from: 'territoryId', to: 'territoryId' }],
+  // A quote started from a deal (its Quotes list): filled in on the form, where it can still be changed.
+  'DEAL>QUOTE': [
+    { from: 'name', to: 'subject' }, { from: 'id', to: 'dealId', derived: 'Link to the deal' },
+    { from: 'accountId', to: 'accountId' }, { from: 'contactId', to: 'contactId' },
+  ],
   'QUOTE>SALES_ORDER': docCopies([{ from: 'id', to: 'quoteId', derived: 'Link to the quote' }]),
   'QUOTE>INVOICE': docCopies([{ from: 'id', to: 'quoteId', derived: 'Link to the quote' }]),
   'SALES_ORDER>INVOICE': docCopies([{ from: 'id', to: 'salesOrderId', derived: 'Link to the sales order' }, { from: 'quoteId', to: 'quoteId' }]),

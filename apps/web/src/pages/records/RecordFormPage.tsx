@@ -149,17 +149,38 @@ export function RecordFormPage() {
     queryFn: ({ signal }) => api<RecordRow>(`/${modulePath}/${cloneId}`, { signal }),
     enabled: !!cloneId && !!summary.data,
   });
+  // /quotes/new?dealId=<id> (a deal's Quotes list): start from the deal, as Settings → Conversion mapping says.
+  const draftDealId = !id && !cloneId && summary.data?.module === 'QUOTE' ? search.get('dealId') : null;
+  const draft = useQuery({
+    queryKey: ['quote-draft', draftDealId],
+    queryFn: ({ signal }) => api<RecordRow>(`/deals/${draftDealId}/quote-draft`, { signal }),
+    enabled: !!draftDealId, retry: false, staleTime: 0, gcTime: 0,
+  });
   if (summary.known && !summary.data) return <NotFoundPage />;
   if (record.error instanceof ApiError && record.error.status === 404) return <NotFoundPage />;
   if (source.error instanceof ApiError && source.error.status === 404) return <NotFoundPage />;
-  if (!meta.data || (id && !record.data) || (cloneId && !source.data)) {
+  // A draft that cannot be had (no access to the deal) only means the form starts empty.
+  if (!meta.data || (id && !record.data) || (cloneId && !source.data) || (draftDealId && draft.isPending)) {
     const err = meta.error ?? record.error ?? source.error;
     return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <PageSkeleton />;
   }
-  return <RecordForm key={`${meta.data.module}:${id ?? cloneId ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} source={source.data ?? null} />;
+  return <RecordForm key={`${meta.data.module}:${id ?? cloneId ?? 'new'}:${record.data?.version ?? 0}`} meta={meta.data} record={record.data ?? null} source={source.data ?? null} draft={draft.data ?? null} />;
 }
 
-function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: RecordRow | null; source: RecordRow | null }) {
+/**
+ * A new record's start from another one without copying it whole: standard values for fields of this module, the
+ * relations their pickers show, and custom fields. Used for a quote started from a deal.
+ */
+export function applyDraft(meta: ModuleMeta, values: Values, draft: RecordRow): Values {
+  const out = { ...values };
+  for (const f of meta.fields) {
+    const v = draft[f.name];
+    if (v !== undefined && v !== null && v !== '' && !f.readOnly) out[f.name] = v;
+  }
+  return out;
+}
+
+function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; record: RecordRow | null; source: RecordRow | null; draft?: RecordRow | null }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
@@ -171,11 +192,12 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
   const { user } = useAuth();
   const me = !record && user && meta.fields.some((f) => f.name === 'ownerId') ? { id: user.id, name: user.name } : null;
   const [values, setValues] = useState<Values>(() => {
-    const v = record ? initialValues(meta, record, params) : source ? cloneValues(meta, source) : newValues(meta, params);
+    const fresh = draft ? applyDraft(meta, newValues(meta, params), draft) : newValues(meta, params);
+    const v = record ? initialValues(meta, record, params) : source ? cloneValues(meta, source) : fresh;
     if (me && (source || !v.ownerId)) v.ownerId = me.id;
     return v;
   });
-  const [custom, setCustom] = useState<Values>(() => ({ ...((record ?? source)?.customFields ?? {}) }));
+  const [custom, setCustom] = useState<Values>(() => ({ ...((record ?? source ?? draft)?.customFields ?? {}) }));
   const [lines, setLines] = useState<DocLine[] | null>(() => {
     if (!meta.features.lines) return null;
     if (record) return (record.lines as DocLine[] | undefined) ?? [emptyLine()];
@@ -191,8 +213,9 @@ function RecordForm({ meta, record, source }: { meta: ModuleMeta; record: Record
     if (source) return me ? { ...source, owner: me } : source;
     const r: Values = me ? { owner: me } : {};
     for (const f of meta.fields) if (f.lookup && params.get(`${f.name}__text`)) r[f.lookup.relation] = { id: params.get(f.name), name: params.get(`${f.name}__text`) };
+    for (const f of meta.fields) if (f.lookup && draft?.[f.lookup.relation]) r[f.lookup.relation] = draft[f.lookup.relation];
     return r;
-  }, [record, source, meta.fields, params, user]);
+  }, [record, source, draft, meta.fields, params, user]);
   // Lookups the form filled by itself (a contact's account), shown in their pickers.
   const [filledLookups, setFilledLookups] = useState<Values>({});
   const shownLookups = useMemo(() => ({ ...lookupRecord, ...filledLookups }), [lookupRecord, filledLookups]);
