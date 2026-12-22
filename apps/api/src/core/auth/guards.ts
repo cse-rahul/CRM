@@ -8,6 +8,8 @@ import { RequestContext } from '../context/request-context';
 import { AppError } from '../errors/app-error';
 import { AuthService } from './auth.service';
 
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /** Layer 1: who is calling? JWT bearer token or X-API-Key, plus the IP allow-list. Global. */
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -28,6 +30,11 @@ export class AuthGuard implements CanActivate {
         : null;
     if (!principal) throw AppError.unauthorized();
     RequestContext.require().principal = principal;
+    // Trial or subscription over: reading and exporting go on; changes wait for an extension or a plan.
+    // Signing out, passwords and 2FA (/auth) stay open.
+    if (principal.subscriptionExpired && !READS.has(req.method) && !/\/auth\//.test(req.path)) {
+      throw AppError.forbidden('SUBSCRIPTION_EXPIRED', 'Your organisation’s trial or subscription has ended. You can view and export your data; contact Nimit360 to continue adding and changing records');
+    }
     return true;
   }
 }

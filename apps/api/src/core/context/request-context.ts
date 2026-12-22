@@ -14,6 +14,8 @@ export interface Principal {
   /** The role shares data with peers: users in the same role see each other's records (subordinates scope). */
   shareWithPeers?: boolean;
   systemPermissions: string[];
+  /** The organisation's trial or subscription has ended: it can read and export, not write (AuthGuard). */
+  subscriptionExpired?: boolean;
 }
 
 export interface RequestState {

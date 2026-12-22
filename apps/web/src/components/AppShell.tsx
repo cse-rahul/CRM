@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
-  Warehouse, X, type LucideIcon,
+  Lock, Warehouse, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -98,7 +98,7 @@ function TrialBadge() {
   if (!end) return null;
   const days = Math.max(0, Math.ceil((new Date(end).getTime() - Date.now()) / 86_400_000));
   if (!trial && days > 15) return null;
-  const text = trial
+  const text = t.subscriptionExpired ? (trial ? 'Trial ended' : 'Subscription ended') : trial
     ? (days === 0 ? 'Trial ends today' : `${days} day${days === 1 ? '' : 's'} left in trial`)
     : (days === 0 ? 'Subscription ends today' : `Renews in ${days} day${days === 1 ? '' : 's'}`);
   const cls = cn('hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset sm:inline-flex',
@@ -107,6 +107,21 @@ function TrialBadge() {
   return hasSystem('users.manage')
     ? <Link to="/settings/subscription" className={cn(cls, 'hover:brightness-95')}>{body}</Link>
     : <span className={cls}>{body}</span>;
+}
+
+/** After a trial or subscription ends the organisation is read-only until Nimit360 extends it: the API refuses changes. */
+function ExpiredBanner() {
+  const { user, hasSystem } = useAuth();
+  const t = user?.tenant;
+  if (!t?.subscriptionExpired) return null;
+  const what = t.plan === 'TRIAL' ? 'free trial' : 'subscription';
+  return (
+    <div role="status" className="flex items-center gap-3 border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-900">
+      <Lock className="size-4 shrink-0" aria-hidden />
+      <p className="flex-1">Your {what} has ended, so this organisation is read-only: you can view and export your data, but not add or change records. Contact Nimit360 to continue.</p>
+      {hasSystem('users.manage') && <Link to="/settings/subscription" className="shrink-0 font-medium underline underline-offset-2 hover:text-rose-950">View subscription</Link>}
+    </div>
+  );
 }
 
 function VerifyBanner() {
@@ -314,6 +329,7 @@ export function AppShell() {
             </Menu>
           </div>
         </header>
+        <ExpiredBanner />
         <VerifyBanner />
         {/* isolate: whatever the page stacks stays below the header and its menus. */}
         <main key={location.pathname.split('/')[1]} className="isolate min-h-0 flex-1 animate-fade-in overflow-y-auto">

@@ -145,6 +145,7 @@ export class AuthService {
   }
 
   private async openSession(tx: Tx, user: User, settings: OrgSettings): Promise<TokenPair> {
+    await assertTenantActive(tx, user.tenantId);
     const ctx = RequestContext.get();
     const { token, hash } = newOpaqueToken(user.tenantId);
     const session = await tx.userSession.create({
@@ -194,6 +195,7 @@ export class AuthService {
       if (session.revokedAt || session.expiresAt < new Date() || session.user.status !== 'ACTIVE') {
         return { error: AppError.unauthorized('INVALID_REFRESH_TOKEN', 'Session expired, please log in again') };
       }
+      await assertTenantActive(tx, tenantId);
       const settings = await this.settings(tx, tenantId);
       await this.assertIpAllowed(tx, settings, RequestContext.get()?.ip);
       const next = newOpaqueToken(tenantId);
@@ -242,8 +244,12 @@ export class AuthService {
   private async loadPrincipal(tx: Tx, tenantId: string, userId: string, actorType: Principal['actorType'], sessionId?: string): Promise<Principal> {
     const user = await tx.user.findUnique({ where: { id: userId }, include: { role: true, profile: true } });
     if (!user || user.status !== 'ACTIVE') throw AppError.unauthorized('USER_DISABLED', 'This user cannot sign in');
+    // A suspended organisation is out at once, sessions already open included.
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { status: true, plan: true, trialEndsAt: true, subscriptionEndsAt: true } });
+    if (tenant.status !== 'ACTIVE') throw tenantSuspended();
     await this.assertIpAllowed(tx, await this.settings(tx, tenantId), RequestContext.get()?.ip);
     return {
+      subscriptionExpired: subscriptionExpired(tenant),
       tenantId,
       userId,
       actorType,
@@ -291,7 +297,7 @@ export class AuthService {
       return {
         id: u.id, email: u.email, name: u.name, totpEnabled: u.totpEnabled, emailVerified: !!u.emailVerifiedAt,
         tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true, seats: true, subscriptionEndsAt: true, logoUpdatedAt: true } })
-          .then(({ logoUpdatedAt, ...t }) => ({ ...t, logoUrl: logoUrl({ id: t.id, logoUpdatedAt }) })),
+          .then(({ logoUpdatedAt, ...t }) => ({ ...t, logoUrl: logoUrl({ id: t.id, logoUpdatedAt }), subscriptionExpired: subscriptionExpired(t) })),
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
         modules, fieldAccess,
       };
@@ -396,4 +402,18 @@ export async function assertPasswordStrength(password: string, minLength: number
       `Use at least ${minLength} characters with three of: lowercase, uppercase, digit, symbol`,
     );
   }
+}
+
+/** Whether an organisation's trial (TRIAL plan) or paid subscription has ended. No end date means it has not. */
+export function subscriptionExpired(t: { plan: string; trialEndsAt: Date | null; subscriptionEndsAt: Date | null }, now = new Date()): boolean {
+  const end = t.plan === 'TRIAL' ? t.trialEndsAt : t.subscriptionEndsAt;
+  return !!end && end.getTime() < now.getTime();
+}
+
+const tenantSuspended = () => AppError.unauthorized('TENANT_SUSPENDED', 'This organisation has been suspended. Contact Nimit360 support');
+
+/** Nimit360 can suspend an organisation from its portal: no one in it signs in, refreshes or uses a session until it is reactivated. */
+async function assertTenantActive(tx: Tx, tenantId: string): Promise<void> {
+  const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { status: true } });
+  if (t?.status !== 'ACTIVE') throw tenantSuspended();
 }
