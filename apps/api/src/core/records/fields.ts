@@ -2,6 +2,7 @@ import { GST_STATES } from '@crm/gst';
 import { Prisma } from '@prisma/client';
 import { z, type ZodTypeAny } from 'zod';
 import { zAmount, zGstin, zUuid } from '../validation/zod';
+import { isWebAddress, WEB_ADDRESS_MESSAGE, withScheme } from './web-address';
 
 /**
  * Standard field metadata. One definition drives request validation, Prisma conversion, JSON output,
@@ -77,7 +78,7 @@ function base(f: FieldDef): ZodTypeAny {
     case 'textarea': return z.string().max(f.maxLength ?? 32_000);
     case 'email': return z.string().trim().toLowerCase().email().max(254);
     case 'phone': return z.string().trim().max(30).regex(/^[+0-9 ()./-]*$/, 'Use digits, spaces and + ( ) -');
-    case 'url': return z.string().trim().url().max(300).refine((v) => /^https?:\/\//i.test(v), 'Must start with http:// or https://');
+    case 'url': return z.preprocess((v) => (typeof v === 'string' ? withScheme(v) : v), z.string().max(300, 'At most 300 characters').refine(isWebAddress, WEB_ADDRESS_MESSAGE));
     case 'integer': return z.preprocess((v) => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v), z.number().int().min(0).max(f.max ?? 2_000_000_000));
     case 'currency': return z.preprocess((v) => (typeof v === 'number' ? v.toFixed(2) : v), zAmount);
     case 'percent': return numText(/^\d{1,3}(\.\d{1,2})?$/, 'Use a percentage like 18 or 12.5').refine((v) => Number(v) <= 100, 'At most 100');
@@ -168,3 +169,4 @@ export function isSortable(f: FieldDef): boolean {
   if (f.sortable !== undefined) return f.sortable;
   return !['textarea', 'address', 'lookup', 'boolean'].includes(f.type);
 }
+

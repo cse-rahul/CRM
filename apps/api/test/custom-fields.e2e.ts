@@ -105,6 +105,14 @@ describe('values', () => {
     expect(dup.body.details.errors[0]).toMatchObject({ field: 'tally_code' });
   });
 
+  it('take web addresses with or without https://', async () => {
+    await defineField({ apiName: 'portal', label: 'Customer portal', type: 'URL' }).expect(201);
+    const ok = await createAccount(manager, { name: 'Portal Co', customFields: { portal: 'portal.example.in/login' } }).expect(201);
+    expect(ok.body.customFields.portal).toBe('https://portal.example.in/login');
+    const bad = await createAccount(manager, { name: 'Portal Two', customFields: { portal: 'just words' } }).expect(400);
+    expect(bad.body.details.errors).toEqual([{ field: 'portal', message: 'Enter a web address like www.example.com' }]);
+  });
+
   it('merge on update; null removes a value', async () => {
     const a = await createAccount(manager, { name: 'Merge Ltd', customFields: { region: 'South', seats: 3 } }).expect(201);
     const u = await w.http().patch(`/api/v1/accounts/${a.body.id}`).set(bearer(manager)).send({ customFields: { seats: 4, region: null } }).expect(200);

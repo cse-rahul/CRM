@@ -32,7 +32,7 @@ export function columnHint(c: TransferColumn): string {
     case 'percent': return 'A percentage: 18 or 18%';
     case 'email': case 'EMAIL': return 'An email address';
     case 'phone': case 'PHONE': return 'A phone number: +91 98200 11111';
-    case 'url': case 'URL': return 'A web address: https://example.com';
+    case 'url': case 'URL': return 'A web address: www.example.com or https://example.com';
     case 'gstin': return '15-character GSTIN: 27AAPFU0939F1ZV';
     case 'pan': return '10-character PAN: AAPFU0939F';
     case 'state': return 'An Indian state or union territory: Maharashtra';

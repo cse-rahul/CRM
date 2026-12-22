@@ -34,3 +34,18 @@ describe('record field formatting', () => {
     expect(statusTone('Draft')).toBe('brand');
   });
 });
+
+describe('web addresses', () => {
+  it('opens www. and bare domains as https:// links, never other schemes', async () => {
+    const { render, screen } = await import('@testing-library/react');
+    const { renderValue } = await import('./fields');
+    const { webHref } = await import('./web');
+    const site = { name: 'website', label: 'Website', type: 'url', section: 'S' } as Parameters<typeof renderValue>[0];
+    render(<>{renderValue(site, { website: 'www.acme.in' })}</>);
+    expect(screen.getByRole('link', { name: 'www.acme.in' })).toHaveAttribute('href', 'https://www.acme.in');
+    expect(webHref('acme.co.in/pricing')).toBe('https://acme.co.in/pricing');
+    expect(webHref('https://acme.in')).toBe('https://acme.in');
+    expect(webHref('javascript:alert(1)')).toBeNull();
+    expect(webHref('not a site')).toBeNull();
+  });
+});

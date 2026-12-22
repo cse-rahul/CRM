@@ -17,7 +17,7 @@ import {
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError, downloadFile } from '@/lib/api';
 import { formatCalendarDate, formatDateTime, inr, timeAgo, unitName } from '@/lib/format';
-import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { isFieldVisible, renderCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import { evaluateRules } from '@/lib/rules';
 import type { CustomField, DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
@@ -439,8 +439,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                 <InlineField key={f.name} label={f.label} field={f} row={row}
                   editable={inlineStandard(f)} editing={editingField === f.name} onEditingChange={(on) => setEditingField(on ? f.name : null)}
                   onSave={saveField(f.label)} pending={patcher.pending}>
-                  {f.type === 'url' && row[f.name] ? <a href={String(row[f.name])} target="_blank" rel="noreferrer noopener" className="text-brand-700 hover:underline">{String(row[f.name])}</a>
-                    : f.type === 'email' && row[f.name] ? <a href={`mailto:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
+                  {f.type === 'email' && row[f.name] ? <a href={`mailto:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : f.type === 'phone' && row[f.name] ? <a href={`tel:${String(row[f.name])}`} className="text-brand-700 hover:underline">{String(row[f.name])}</a>
                     : STATUS_FIELDS.has(f.name) && v ? <Badge tone={statusTone(v)} dot>{v}</Badge> : v}
                 </InlineField>
@@ -451,7 +450,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                 editable={inlineCustom(c)} editing={editingField === `customFields.${c.apiName}`}
                 onEditingChange={(on) => setEditingField(on ? `customFields.${c.apiName}` : null)}
                 onSave={saveField(c.label)} pending={patcher.pending}>
-                {formatCustom(c, row)}
+                {renderCustom(c, row)}
               </InlineField>
             ) })),
             ]).map((column, i) => <div key={i}>{column}</div>)}

@@ -78,3 +78,60 @@ describe('applyDraft (a quote started from a deal)', () => {
     expect(out).toEqual({ subject: 'Pune Traders M365', status: 'Draft', dealId: 'd1', number: null });
   });
 });
+
+describe('RecordFormPage field errors', () => {
+  afterEach(() => { vi.unstubAllGlobals(); setAccessToken(null); });
+
+  it('shows each problem under its field, focuses the first and clears it on edit', async () => {
+    const meta = {
+      ...LEAD_META,
+      fields: [
+        ...LEAD_META.fields,
+        { name: 'website', label: 'Website', type: 'url', section: 'Lead' },
+        { name: 'email', label: 'Email', type: 'email', section: 'Lead' },
+      ],
+    };
+    let sent: Record<string, unknown> | undefined;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input).replace(/\?.*$/, '');
+      if (path.endsWith('/auth/refresh')) return json(200, { accessToken: 't' });
+      if (path.endsWith('/auth/me')) return json(200, ME);
+      if (path.endsWith('/meta/modules')) return json(200, [{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path.endsWith('/meta/modules/LEAD')) return json(200, meta);
+      if (path.endsWith('/leads') && init?.method === 'POST') {
+        sent = JSON.parse(String(init.body));
+        return json(400, { statusCode: 400, code: 'DUPLICATE_VALUE', message: 'Another record already has this Email', details: [{ path: 'email', message: 'Another record already has this Email' }] });
+      }
+      return json(404, { statusCode: 404, code: 'NOT_FOUND', message: path });
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/leads/new']}>
+          <AuthProvider><ToastProvider>
+            <Routes><Route path="/:modulePath/new" element={<SignedIn />} /></Routes>
+          </ToastProvider></AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Asha Admin')).toBeInTheDocument();
+    const lastName = screen.getByLabelText(/Last name/);
+    const website = screen.getByLabelText('Website');
+    await userEvent.type(website, 'not a site');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Last name is required')).toBeInTheDocument();
+    expect(screen.getByText('Enter a web address like www.example.com')).toBeInTheDocument();
+    expect(screen.getByText('Please fix the 2 highlighted fields.')).toBeInTheDocument();
+    await waitFor(() => expect(lastName).toHaveFocus());
+    expect(lastName).toHaveAttribute('aria-invalid', 'true');
+
+    await userEvent.type(lastName, 'Shah');
+    expect(screen.queryByText('Last name is required')).not.toBeInTheDocument();
+    await userEvent.clear(website);
+    await userEvent.type(website, 'www.shah.in');
+    await userEvent.type(screen.getByLabelText('Email'), 'a@shah.in');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Another record already has this Email')).toBeInTheDocument();
+    expect(sent).toMatchObject({ lastName: 'Shah', website: 'www.shah.in', email: 'a@shah.in' });
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveFocus());
+  });
+});

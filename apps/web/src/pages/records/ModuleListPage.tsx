@@ -12,7 +12,7 @@ import { Badge, Button, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select,
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { formatCustom, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { recordTitle, renderCustom, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta } from '@/lib/meta';
 import type { FilterCondition, ListPage, ModuleMeta, RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -106,7 +106,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
       return v;
     }
     const c = customByKey.get(key);
-    return c ? formatCustom(c, row) : '';
+    return c ? renderCustom(c, row) : '';
   };
 
   return (

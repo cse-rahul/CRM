@@ -1,12 +1,15 @@
 import { PipeTransform } from '@nestjs/common';
 import { validateGstin } from '@crm/gst';
 import { z, ZodTypeAny } from 'zod';
+import { fieldErrorMap } from './error-map';
+
+const PLAIN = fieldErrorMap();
 
 /** @Body(new ZodPipe(schema)): parses and strips unknown keys; errors become 400 VALIDATION_FAILED. */
 export class ZodPipe<T extends ZodTypeAny> implements PipeTransform<unknown, z.infer<T>> {
-  constructor(private readonly schema: T) {}
+  constructor(private readonly schema: T, private readonly errorMap: z.ZodErrorMap = PLAIN) {}
   transform(value: unknown): z.infer<T> {
-    return this.schema.parse(value);
+    return this.schema.parse(value, { errorMap: this.errorMap });
   }
 }
 

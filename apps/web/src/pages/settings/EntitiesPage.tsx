@@ -4,7 +4,7 @@ import { Plus, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useToast } from '@/components/Toast';
 import { Badge, Button, Card, Checkbox, Dialog, ErrorAlert, Field, Input, PageHeader, Spinner } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { stateName } from '@/lib/format';
 
 interface Entity {
@@ -24,18 +24,20 @@ function NewEntityDialog({ open, onClose }: { open: boolean; onClose: () => void
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['admin', 'entities'] }); toast('GSTIN added'); onClose(); },
   });
   const submit = (e: FormEvent) => { e.preventDefault(); create.mutate(); };
+  const fe = create.error instanceof ApiError ? create.error.fieldErrors() : {};
+  const placed = ['code', 'gstin', 'legalName', 'addressLine1', 'city', 'pincode'];
   return (
     <Dialog open={open} onClose={onClose} title="Add company GSTIN">
       <form onSubmit={submit} className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-2">
-        <Field label="Code" required hint="1–4 letters used in document numbers, e.g. MH">{(p) => <Input {...p} maxLength={4} value={f.code} onChange={(e) => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />}</Field>
-        <Field label="GSTIN" required error={g && !g.valid ? 'Not a valid GSTIN' : undefined} hint={g?.valid ? `${stateName(g.stateCode)} · PAN ${g.pan}` : undefined}>
+        <Field label="Code" required error={fe.code} hint="1–4 letters used in document numbers, e.g. MH">{(p) => <Input {...p} maxLength={4} value={f.code} onChange={(e) => set('code', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />}</Field>
+        <Field label="GSTIN" required error={g && !g.valid ? 'Not a valid GSTIN' : fe.gstin} hint={g?.valid ? `${stateName(g.stateCode)} · PAN ${g.pan}` : undefined}>
           {(p) => <Input {...p} maxLength={15} className="font-mono uppercase" value={f.gstin} onChange={(e) => set('gstin', e.target.value.toUpperCase())} />}
         </Field>
-        <Field label="Legal name" required className="sm:col-span-2">{(p) => <Input {...p} value={f.legalName} onChange={(e) => set('legalName', e.target.value)} />}</Field>
-        <Field label="Address" required className="sm:col-span-2">{(p) => <Input {...p} value={f.addressLine1} onChange={(e) => set('addressLine1', e.target.value)} />}</Field>
-        <Field label="City" required>{(p) => <Input {...p} value={f.city} onChange={(e) => set('city', e.target.value)} />}</Field>
-        <Field label="PIN code" required>{(p) => <Input {...p} inputMode="numeric" maxLength={6} value={f.pincode} onChange={(e) => set('pincode', e.target.value.replace(/\D/g, ''))} />}</Field>
-        <ErrorAlert error={create.error} className="sm:col-span-2" />
+        <Field label="Legal name" required error={fe.legalName} className="sm:col-span-2">{(p) => <Input {...p} value={f.legalName} onChange={(e) => set('legalName', e.target.value)} />}</Field>
+        <Field label="Address" required error={fe.addressLine1} className="sm:col-span-2">{(p) => <Input {...p} value={f.addressLine1} onChange={(e) => set('addressLine1', e.target.value)} />}</Field>
+        <Field label="City" required error={fe.city}>{(p) => <Input {...p} value={f.city} onChange={(e) => set('city', e.target.value)} />}</Field>
+        <Field label="PIN code" required error={fe.pincode}>{(p) => <Input {...p} inputMode="numeric" maxLength={6} value={f.pincode} onChange={(e) => set('pincode', e.target.value.replace(/\D/g, ''))} />}</Field>
+        {(!Object.keys(fe).length || Object.keys(fe).some((k) => !placed.includes(k))) && <ErrorAlert error={create.error} className="sm:col-span-2" />}
         <div className="flex justify-end gap-2 sm:col-span-2">
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button type="submit" loading={create.isPending} disabled={!g?.valid || !f.code || !f.legalName || !f.addressLine1 || !f.city || f.pincode.length !== 6}>Add</Button>

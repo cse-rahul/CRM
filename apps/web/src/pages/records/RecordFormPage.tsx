@@ -15,6 +15,7 @@ import { useToast } from '@/components/Toast';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { isFieldVisible, recordTitle } from '@/lib/fields';
+import { isWebAddress, WEB_ADDRESS_MESSAGE } from '@/lib/web';
 import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
 import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
 import { sectionColumns } from '@/lib/layout';
@@ -70,6 +71,19 @@ const cloneLine = (l: DocLine): DocLine => {
 };
 
 /** A new meeting starts at the next full hour and lasts an hour. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_MESSAGE = 'Enter an email address like name@company.com';
+const LINE_PARTS: Record<string, string> = { description: 'description', quantity: 'quantity', unitPrice: 'price', discountPercent: 'discount', taxRate: 'GST rate', hsnSac: 'HSN/SAC', unit: 'unit', productId: 'product' };
+
+/** "lines.1.quantity" → "Line 2 quantity: …", so a server error names the line and the box to fix. */
+function lineError(entry: [string, string] | undefined): string | undefined {
+  if (!entry) return undefined;
+  const [key, message] = entry;
+  const m = /^lines\.(\d+)(?:\.(\w+))?/.exec(key);
+  if (!m) return message;
+  return `Line ${Number(m[1]) + 1}${m[2] ? ` ${LINE_PARTS[m[2]] ?? m[2]}` : ''}: ${message}`;
+}
+
 export function nextHour(now = new Date()): { startsAt: string; endsAt: string } {
   const start = new Date(now);
   start.setMinutes(0, 0, 0);
@@ -207,6 +221,25 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
   const [participants, setParticipants] = useState<Participant[] | null>(() => (meta.module === 'MEETING'
     ? ((record ?? source)?.participants as Participant[] | undefined) ?? [] : null));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusError = useRef(false);
+  const showErrors = (next: Record<string, string>) => { focusError.current = Object.keys(next).length > 0; setErrors(next); };
+  useEffect(() => {
+    if (!focusError.current) return;
+    focusError.current = false;
+    const form = formRef.current;
+    const target = form?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? form?.querySelector<HTMLElement>('[data-form-error]');
+    if (!target) return;
+    target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    target.focus?.({ preventScroll: true });
+  }, [errors]);
+  const clearErrors = (names: string[]) => {
+    if (!names.length) return;
+    setErrors((e) => {
+      const keep = Object.entries(e).filter(([k]) => !names.some((n) => k === n || k.startsWith(`${n}.`)));
+      return keep.length === Object.keys(e).length ? e : Object.fromEntries(keep);
+    });
+  };
   // Display text for prefilled lookups (?accountId=…&accountId__text=…).
   const lookupRecord = useMemo(() => {
     if (record) return record;
@@ -285,6 +318,10 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
     const fresh = after.matching.filter((r) => r.askInPopup && !before.has(r.id));
     const ask = after.missing(fresh);
     if (ask.length) setPrompt({ fields: ask, names: fresh.map((r) => r.name), undo: { values, custom } });
+    clearErrors([
+      ...Object.keys(nextValues).filter((k) => nextValues[k] !== values[k]),
+      ...Object.keys(nextCustom).filter((k) => nextCustom[k] !== custom[k]).map((k) => `customFields.${k}`),
+    ]);
     setValues(nextValues);
     setCustom(nextCustom);
   };
@@ -330,7 +367,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
         navigate(returnTo, { replace: true });
       } else navigate(`/${meta.path}/${saved.id}`, { replace: true });
     },
-    onError: (err) => { if (err instanceof ApiError) setErrors(err.fieldErrors()); },
+    onError: (err) => { showErrors(err instanceof ApiError ? err.fieldErrors() : {}); },
   });
 
   const submit = (e: FormEvent) => {
@@ -339,6 +376,8 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
     for (const f of fields) {
       const v = values[f.name];
       if (isRequired(f.name, f.required) && !f.readOnly && (v === null || v === undefined || v === '')) local[f.name] = `${f.label} is required`;
+      if (f.type === 'url' && typeof v === 'string' && v && !isWebAddress(v)) local[f.name] = WEB_ADDRESS_MESSAGE;
+      if (f.type === 'email' && typeof v === 'string' && v && !EMAIL.test(v.trim())) local[f.name] = EMAIL_MESSAGE;
       if (f.type === 'gstin' && typeof v === 'string' && v) {
         const r = validateGstin(v);
         if (!r.valid) local[f.name] = GSTIN_ERRORS[r.error] ?? 'Invalid GSTIN';
@@ -347,12 +386,14 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
     for (const c of customShown) {
       const v = custom[c.apiName];
       if (isRequired(`customFields.${c.apiName}`, c.required) && !c.readOnly && (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length))) local[`customFields.${c.apiName}`] = `${c.label} is required`;
+      else if (c.type === 'URL' && typeof v === 'string' && v && !isWebAddress(v)) local[`customFields.${c.apiName}`] = WEB_ADDRESS_MESSAGE;
+      else if (c.type === 'EMAIL' && typeof v === 'string' && v && !EMAIL.test(v.trim())) local[`customFields.${c.apiName}`] = EMAIL_MESSAGE;
     }
     if (lines) {
       const bad = lines.findIndex((l) => !l.description.trim() || !l.unitPrice || !l.quantity || Number(l.quantity) <= 0);
       if (bad >= 0) local.lines = `Line ${bad + 1}: description, quantity and price are required`;
     }
-    setErrors(local);
+    showErrors(local);
     if (!Object.keys(local).length) save.mutate();
   };
 
@@ -365,9 +406,16 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
     shippingStateCode: (values.shippingStateCode as string | null) || ((account.data?.shippingAddress as Address | null)?.stateCode ?? null),
   };
   const conflict = save.error instanceof ApiError && save.error.code === 'STALE_VERSION';
-  const linesError = errors.lines ?? Object.entries(errors).find(([k]) => k.startsWith('lines'))?.[1];
+  const linesError = errors.lines ?? lineError(Object.entries(errors).find(([k]) => k.startsWith('lines.')));
   const shownErrorKeys = new Set([...fields.map((f) => f.name), ...meta.customFields.map((c) => `customFields.${c.apiName}`)]);
-  const otherErrors = Object.entries(errors).filter(([k]) => !shownErrorKeys.has(k) && !k.startsWith('lines') && !k.includes('Address.') && !k.startsWith('address.'));
+  const shownPrefixes = fields.filter((f) => f.type === 'address').map((f) => `${f.name}.`);
+  const otherErrors = Object.entries(errors).filter(([k]) => !shownErrorKeys.has(k) && !k.startsWith('lines') && !shownPrefixes.some((p) => k.startsWith(p)));
+  const labelOf = (key: string) => meta.fields.find((x) => x.name === key.split('.')[0])?.label
+    ?? meta.customFields.find((c) => `customFields.${c.apiName}` === key)?.label;
+  const otherText = otherErrors.map(([k, m]) => {
+    const label = labelOf(k);
+    return label && !m.toLowerCase().startsWith(label.toLowerCase()) ? `${label}: ${m}` : m;
+  });
 
   // Sections in the organisation's layout order; custom fields sit in theirs (Additional information by default).
   const sections = [...new Set([...meta.sections, ...customShown.map((c) => c.section ?? CUSTOM_SECTION)])].filter((s) => s && s !== 'System' && s !== 'Totals');
@@ -380,7 +428,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
       </Link>
       <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-900">{isEdit ? `Edit ${meta.label.toLowerCase()}` : source ? `New ${meta.label.toLowerCase()} (copy of ${recordTitle(meta, source)})` : `New ${meta.label.toLowerCase()}`}</h1>
 
-      <form onSubmit={submit} noValidate className="space-y-5">
+      <form ref={formRef} onSubmit={submit} noValidate className="space-y-5">
         {sections.map((section) => {
           const items = fields.filter((f) => f.section === section);
           const customItems = customShown.filter((c) => (c.section ?? CUSTOM_SECTION) === section);
@@ -407,7 +455,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                         key={f.name}
                         label={f.label}
                         required={isRequired(f.name, f.required)}
-                        error={f.type === 'address' ? undefined : errors[f.name]}
+                        error={errors[f.name]}
                         hint={f.name === 'shippingAddress' && hasBothAddresses ? (
                           <button type="button" onClick={copyBillingToShipping} className="inline-flex cursor-pointer items-center gap-1 font-medium text-brand-700 hover:underline">
                             <Copy className="size-3" aria-hidden /> Same as billing address
@@ -452,7 +500,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                 <Card>
                   <CardHeader title="Line items" />
                   <div className="px-5 py-4">
-                    <LineItemsEditor lines={lines} onChange={setLines} tax={taxInputs} error={linesError}
+                    <LineItemsEditor lines={lines} onChange={(l) => { setLines(l); clearErrors(['lines']); }} tax={taxInputs} error={linesError}
                       period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
                   </div>
                 </Card>
@@ -469,9 +517,11 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
             </Button>{' '}(your unsaved changes will be lost).
           </div>
         ) : save.error && (!Object.keys(errors).length || otherErrors.length) ? (
-          <ErrorAlert error={otherErrors.length ? new Error(otherErrors.map(([k, v]) => `${k}: ${v}`).join('; ')) : save.error} />
+          <div data-form-error tabIndex={-1}><ErrorAlert error={otherErrors.length ? new Error(otherText.join('; ')) : save.error} /></div>
         ) : Object.keys(errors).length > 0 ? (
-          <p role="alert" className="text-sm text-red-700">Please fix the highlighted fields.</p>
+          <p role="alert" data-form-error className="text-sm text-red-700">
+            Please fix {Object.keys(errors).length === 1 ? 'the highlighted field' : `the ${Object.keys(errors).length} highlighted fields`}.
+          </p>
         ) : null}
 
         <div className="sticky bottom-0 -mx-4 sm:-mx-6 flex justify-end gap-2 border-t border-slate-200/80 bg-white/90 px-4 sm:px-6 py-3 backdrop-blur">

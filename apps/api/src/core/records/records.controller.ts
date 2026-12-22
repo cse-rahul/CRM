@@ -14,6 +14,7 @@ import { FIXED_SECTIONS, LayoutsService } from '../layouts/layouts';
 import { AppError } from '../errors/app-error';
 import { ZodPipe } from '../validation/zod';
 import { filterKind, inputSchema, isSortable } from './fields';
+import { fieldErrorMap } from '../validation/error-map';
 import { allModuleDefs, moduleDef, type ModuleDef } from './module-def';
 import { RecordsService } from './records.service';
 
@@ -32,6 +33,7 @@ export function recordController(def: ModuleDef): Type<unknown> {
   const m = def.module;
   const Create = inputSchema(def.fields, 'create', def.extraInput);
   const Update = inputSchema(def.fields, 'update', def.extraInput);
+  const Errors = fieldErrorMap(def.fields);
 
   @Controller(def.path)
   class RecordController {
@@ -45,7 +47,7 @@ export function recordController(def: ModuleDef): Type<unknown> {
 
     @Post()
     @RequirePermission(m, 'create')
-    create(@Body(new ZodPipe(Create)) body: Record<string, unknown>) {
+    create(@Body(new ZodPipe(Create, Errors)) body: Record<string, unknown>) {
       return this.records.create(m, body);
     }
 
@@ -59,7 +61,7 @@ export function recordController(def: ModuleDef): Type<unknown> {
     @RequirePermission(m, 'edit')
     update(
       @Param('id', ParseUUIDPipe) id: string,
-      @Body(new ZodPipe(Update)) body: Record<string, unknown>,
+      @Body(new ZodPipe(Update, Errors)) body: Record<string, unknown>,
       @Headers('if-match') ifMatch?: string,
     ) {
       return this.records.update(m, id, body, parseIfMatch(ifMatch));

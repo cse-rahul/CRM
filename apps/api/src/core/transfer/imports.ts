@@ -8,6 +8,7 @@ import { RequestContext, type Principal } from '../context/request-context';
 import { DatabaseService, type Tx } from '../database/database.service';
 import { AppError } from '../errors/app-error';
 import { inputSchema } from '../records/fields';
+import { fieldErrorMap } from '../validation/error-map';
 import { delegateOf, RecordsService } from '../records/records.service';
 import type { ModuleDef } from '../records/module-def';
 import { ZodPipe } from '../validation/zod';
@@ -18,6 +19,7 @@ import { templateWorkbook } from './template';
 import { rowsKeptUntil } from './retention';
 import { config } from '../../config';
 import { LookupResolver } from './lookups';
+import { withScheme } from '../records/web-address';
 import {
   headerKey, isError, matchOption, matchOptions, parseBoolean, parseDate, parseDateTime, parseInteger, parseNumber, parseState,
   type DateOrder, type Parsed,
@@ -70,8 +72,6 @@ type Action = 'CREATE' | 'UPDATE' | 'SKIP';
 
 const cellsOf = (v: Prisma.JsonValue) => (Array.isArray(v) ? v.map((c) => (typeof c === 'string' ? c : '')) : []);
 
-const WEB = /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i;
-const withScheme = (s: string) => (!/^https?:\/\//i.test(s) && WEB.test(s) ? `https://${s}` : s);
 
 /**
  * CSV imports into any module without line items. Upload → map columns → check (every row, nothing written) →
@@ -605,7 +605,7 @@ export class ImportsService {
     }
     if (Object.keys(custom).length) input.customFields = custom;
     const schema = creating ? plan.createSchema : plan.updateSchema;
-    const result = schema.safeParse(input);
+    const result = schema.safeParse(input, { errorMap: IMPORT_ERRORS });
     if (!result.success) errors.push(...zodMessages(result.error, plan.labels));
     // Custom fields are checked again on save (with uniqueness); a missing mandatory one is reported here.
     if (creating) {
@@ -664,6 +664,8 @@ function decide(plan: Plan, key: string, found: Row[]):
       return hit ? { action: 'UPDATE', existing: hit, reason: '' } : { action: 'CREATE', existing: null, reason: '' };
   }
 }
+
+const IMPORT_ERRORS = fieldErrorMap();
 
 function zodMessages(error: ZodError, labels: Map<string, string>): string[] {
   return error.issues.map((i) => {

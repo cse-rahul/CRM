@@ -97,7 +97,7 @@ export function CustomFieldInput({
     case 'PHONE':
       return <Input {...control} type="tel" disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value.trim()))} />;
     case 'URL':
-      return <Input {...control} type="url" disabled={disabled} placeholder="https://" value={text} onChange={(e) => onChange(orNull(e.target.value.trim()))} />;
+      return <Input {...control} type="text" inputMode="url" autoComplete="url" disabled={disabled} placeholder="www.example.com" value={text} onChange={(e) => onChange(orNull(e.target.value.trim()))} />;
     case 'LOOKUP':
       return (
         <Input

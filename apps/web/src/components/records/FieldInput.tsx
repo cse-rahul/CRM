@@ -24,6 +24,8 @@ export function formToAddress(a: AddressForm | null | undefined): Address | null
   };
 }
 
+const ADDRESS_LABELS: Record<string, string> = { line1: 'Address line 1', line2: 'Address line 2', city: 'City', pincode: 'PIN code', stateCode: 'State', country: 'Country' };
+
 function AddressInput({ value, onChange, disabled, errors, idBase }: {
   value: AddressForm; onChange: (v: AddressForm) => void; disabled?: boolean; errors: Record<string, string>; idBase: string;
 }) {
@@ -39,7 +41,14 @@ function AddressInput({ value, onChange, disabled, errors, idBase }: {
         <option value="">State…</option>
         {STATE_OPTIONS.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}
       </Select>
-      {Object.values(errors).length > 0 && <p className="text-xs text-red-600 sm:col-span-2">{Object.values(errors).join('; ')}</p>}
+      {Object.keys(errors).length > 0 && (
+        <ul className="space-y-0.5 text-xs text-red-600 sm:col-span-2">
+          {Object.entries(errors).map(([k, m]) => {
+            const label = ADDRESS_LABELS[k];
+            return <li key={k}>{label && !m.toLowerCase().startsWith(label.toLowerCase()) ? `${label}: ${m}` : m}</li>;
+          })}
+        </ul>
+      )}
     </fieldset>
   );
 }
@@ -108,7 +117,7 @@ export function FieldInput({
     case 'phone':
       return <Input {...control} type="tel" disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))} />;
     case 'url':
-      return <Input {...control} type="url" placeholder="https://" disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value))} />;
+      return <Input {...control} type="text" inputMode="url" autoComplete="url" placeholder="www.example.com" disabled={disabled} value={text} onChange={(e) => onChange(orNull(e.target.value.trim()))} />;
     case 'gstin':
       return <Input {...control} disabled={disabled} maxLength={15} className="font-mono uppercase" placeholder="27AAPFU0939F1ZV" value={text} onChange={(e) => onChange(orNull(e.target.value.toUpperCase()))} />;
     case 'pan':

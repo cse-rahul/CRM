@@ -7,6 +7,7 @@ import type { ModuleName } from '../access/catalog';
 import { RequestContext } from '../context/request-context';
 import { DatabaseService, type Tx } from '../database/database.service';
 import { AppError } from '../errors/app-error';
+import { isWebAddress, WEB_ADDRESS_MESSAGE, withScheme } from '../records/web-address';
 import { evaluate, FormulaError, parseFormula, referencedNames, type Node } from './formula';
 import { LOOKUP_TARGETS, RECORD_MODULES, type RecordModule } from './registry';
 
@@ -165,13 +166,9 @@ export class CustomFieldsService {
       case 'PHONE':
         return typeof raw === 'string' && PHONE.test(raw) ? raw : fail('Must be a phone number');
       case 'URL': {
-        if (typeof raw !== 'string' || raw.length > 2000) return fail('Must be a web address');
-        try {
-          const u = new URL(raw);
-          return u.protocol === 'http:' || u.protocol === 'https:' ? raw : fail('Must start with http:// or https://');
-        } catch {
-          return fail('Must be a web address');
-        }
+        if (typeof raw !== 'string' || raw.length > 2000) return fail(WEB_ADDRESS_MESSAGE);
+        const url = withScheme(raw);
+        return isWebAddress(url) ? url : fail(WEB_ADDRESS_MESSAGE);
       }
       case 'LOOKUP': {
         if (typeof raw !== 'string' || !UUID.test(raw)) return fail('Must be a record id');

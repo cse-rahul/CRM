@@ -26,6 +26,29 @@ const post = (u: TestUser, path: string, body: object) => w.http().post(api(path
 const get = (u: TestUser, path: string) => w.http().get(api(path)).set(bearer(u));
 const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(path)).set(bearer(u)).send(body);
 
+describe('web addresses and field errors', () => {
+  it('keeps www. and bare domains as https:// links', async () => {
+    const a = await post(admin, '/accounts', { name: 'Web One', website: 'www.webone.in' }).expect(201);
+    expect(a.body.website).toBe('https://www.webone.in');
+    const b = await post(admin, '/accounts', { name: 'Web Two', website: ' webtwo.co.in/pricing ' }).expect(201);
+    expect(b.body.website).toBe('https://webtwo.co.in/pricing');
+    const c = await patch(admin, `/accounts/${a.body.id}`, { website: 'http://webone.in' }).set('If-Match', `"${a.body.version}"`).expect(200);
+    expect(c.body.website).toBe('http://webone.in');
+  });
+
+  it('names the field and what to enter for every invalid value', async () => {
+    const r = await post(admin, '/accounts', { website: 'not a site', email: 'nobody', employees: 'many', accountType: 7 }).expect(400);
+    const byPath = Object.fromEntries(r.body.details.map((d: { path: string; message: string }) => [d.path, d.message]));
+    expect(byPath).toMatchObject({
+      name: 'Account name is required',
+      website: 'Enter a web address like www.example.com',
+      email: 'Enter an email address like name@company.com',
+      employees: 'Enter a number',
+    });
+    await post(admin, '/accounts', { name: 'Bad', website: 'javascript:alert(1)' }).expect(400);
+  });
+});
+
 describe('metadata', () => {
   it('lists the modules a user can open, in sidebar order', async () => {
     const r = await get(admin, '/meta/modules').expect(200);

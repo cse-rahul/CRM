@@ -49,10 +49,10 @@ export class AccountService {
     if (!c.SIGNUP_ENABLED) throw AppError.forbidden('SIGNUP_DISABLED', 'Sign-up is closed. Ask your administrator for an invitation');
     const fromProvider = body.ticket ? verifyTicket<SignupTicket>('signup', body.ticket) : null;
     const email = (fromProvider?.email ?? body.email ?? '').trim().toLowerCase();
-    if (!email) throw AppError.badRequest('VALIDATION_FAILED', 'Email is required', [{ path: 'email', message: 'Required' }]);
+    if (!email) throw AppError.badRequest('VALIDATION_FAILED', 'Email is required', [{ path: 'email', message: 'Email is required' }]);
     // Provider sign-ups may skip the password; they sign in with the provider.
     if (!fromProvider || body.password) {
-      if (!body.password) throw AppError.badRequest('VALIDATION_FAILED', 'Choose a password', [{ path: 'password', message: 'Required' }]);
+      if (!body.password) throw AppError.badRequest('VALIDATION_FAILED', 'Choose a password', [{ path: 'password', message: 'Choose a password' }]);
       await assertPasswordStrength(body.password, MIN_PASSWORD);
     }
     await this.assertNewContact(email, body.phone);

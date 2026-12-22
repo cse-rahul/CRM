@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { formatCustomValue } from '@/components/CustomFieldInput';
 import { formatCalendarDate, formatDateTime, inr, stateName } from './format';
 import type { Address, CustomField, FieldMeta, ModuleMeta, RecordRow } from './types';
+import { WebLink } from './web';
 
 const CUSTOMER_KIND: Record<string, string> = { REGULAR: 'Regular', SEZ: 'SEZ', OVERSEAS: 'Overseas' };
 const PRODUCT_TYPE: Record<string, string> = { SERVICE: 'Service', GOODS: 'Goods' };
@@ -85,5 +86,13 @@ export function renderValue(field: FieldMeta, row: Record<string, unknown>, link
     if (!text) return '';
     return field.lookup.path && target?.id && link ? link(field.lookup.path, target.id, text) : text;
   }
+  if (field.type === 'url' && row[field.name]) return <WebLink value={row[field.name]} />;
   return formatValue(field, row);
+}
+
+/** Node for a custom field's value: web addresses open as links. */
+export function renderCustom(field: CustomField, row: RecordRow): ReactNode {
+  const v = row.customFields?.[field.apiName];
+  if (field.type === 'URL' && v) return <WebLink value={v} />;
+  return formatCustom(field, row);
 }

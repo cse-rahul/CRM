@@ -521,7 +521,7 @@ export class DocumentsService implements OnModuleInit {
     }))).map((p) => [p.id, p]));
     const vendor = vendorId ?? all.map((l) => products.get(l.productId as string)?.preferredVendorId).find(Boolean);
     if (!vendor) {
-      throw AppError.badRequest('VALIDATION_FAILED', 'Choose a vendor: no product on these lines has a preferred vendor', [{ path: 'vendorId', message: 'Required' }]);
+      throw AppError.badRequest('VALIDATION_FAILED', 'Choose a vendor: no product on these lines has a preferred vendor', [{ path: 'vendorId', message: 'Choose a vendor' }]);
     }
     return this.records.create('PURCHASE_ORDER', {
       subject: `For ${String(so.number ?? so.subject)}`,
