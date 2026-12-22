@@ -58,4 +58,32 @@ describe('FilterPanel', () => {
     expect(onApply).toHaveBeenCalledWith([]);
     expect(screen.getByLabelText('Lead status')).not.toBeChecked();
   });
+
+  it('offers relative date ranges and keeps them relative', () => {
+    const dated = { ...meta, fields: [...meta.fields, f({ name: 'createdAt', label: 'Created', type: 'datetime' }), f({ name: 'closingDate', label: 'Closing date', type: 'date' })], customFields: [] };
+    const onApply = vi.fn();
+    render(<FilterPanel meta={dated} value={[]} onApply={onApply} />);
+    fireEvent.click(screen.getByLabelText('Created'));
+    expect(screen.getByLabelText('Created period')).toHaveValue('today');
+    fireEvent.change(screen.getByLabelText('Created period'), { target: { value: 'thisMonth' } });
+    fireEvent.click(screen.getByLabelText('Closing date'));
+    fireEvent.change(screen.getByLabelText('Closing date condition'), { target: { value: 'between' } });
+    fireEvent.change(screen.getByLabelText('Closing date from'), { target: { value: '2026-12-31' } });
+    fireEvent.change(screen.getByLabelText('Closing date to'), { target: { value: '2026-04-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }));
+    expect(onApply).toHaveBeenLastCalledWith([
+      { field: 'createdAt', op: 'period', value: 'thisMonth' },
+      { field: 'closingDate', op: 'between', value: ['2026-04-01', '2026-12-31'] },
+    ]);
+    fireEvent.change(screen.getByLabelText('Created condition'), { target: { value: 'lastDays' } });
+    expect(screen.getByLabelText('Created days')).toHaveValue('30');
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filter' }));
+    expect(onApply.mock.lastCall![0][0]).toEqual({ field: 'createdAt', op: 'lastDays', value: 30 });
+  });
+
+  it('reopens saved relative filters as they were', () => {
+    const dated = { ...meta, fields: [...meta.fields, f({ name: 'createdAt', label: 'Created', type: 'datetime' })], customFields: [] };
+    render(<FilterPanel meta={dated} value={[{ field: 'createdAt', op: 'period', value: 'lastFinancialYear' }]} onApply={vi.fn()} />);
+    expect(screen.getByLabelText('Created period')).toHaveValue('lastFinancialYear');
+  });
 });

@@ -150,7 +150,7 @@ export function serialize(fields: readonly FieldDef[], row: Record<string, unkno
   return out;
 }
 
-export type FilterKind = 'string' | 'number' | 'date' | 'uuid' | 'boolean';
+export type FilterKind = 'string' | 'number' | 'date' | 'datetime' | 'uuid' | 'boolean';
 
 /** List filter kind of a standard field, or null when it cannot be filtered. */
 export function filterKind(f: FieldDef): FilterKind | null {
@@ -158,7 +158,8 @@ export function filterKind(f: FieldDef): FilterKind | null {
   switch (f.type) {
     case 'textarea': case 'address': return null;
     case 'integer': case 'currency': case 'percent': case 'quantity': return 'number';
-    case 'date': case 'datetime': return 'date';
+    case 'date': return 'date';
+    case 'datetime': return 'datetime';
     case 'lookup': return 'uuid';
     case 'boolean': return 'boolean';
     default: return 'string';

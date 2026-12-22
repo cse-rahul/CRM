@@ -28,8 +28,9 @@ const OPS: Record<Kind, { value: string; label: string }[]> = {
     { value: 'isEmpty', label: 'is empty' },
   ],
   date: [
-    { value: 'last', label: 'in the last (days)' }, { value: 'gte', label: 'on or after' }, { value: 'lte', label: 'on or before' },
-    { value: 'isEmpty', label: 'is empty' },
+    { value: 'period', label: 'is in' }, { value: 'lastDays', label: 'in the last (days)' }, { value: 'nextDays', label: 'in the next (days)' },
+    { value: 'on', label: 'is on' }, { value: 'between', label: 'is between' }, { value: 'gte', label: 'on or after' }, { value: 'lte', label: 'on or before' },
+    { value: 'isEmpty', label: 'is empty' }, { value: 'isNotEmpty', label: 'is not empty' },
   ],
   picklist: [{ value: 'in', label: 'is any of' }, { value: 'isEmpty', label: 'is empty' }],
   multi: [{ value: 'includes', label: 'includes' }],
@@ -37,6 +38,18 @@ const OPS: Record<Kind, { value: string; label: string }[]> = {
   lookup: [{ value: 'eq', label: 'is' }, { value: 'isEmpty', label: 'is empty' }, { value: 'isNotEmpty', label: 'is not empty' }],
   state: [{ value: 'eq', label: 'is' }, { value: 'isEmpty', label: 'is empty' }],
 };
+
+/** Relative ranges the server works out when the list is read (India time), so saved views stay current. */
+export const DATE_PERIODS: { group: string; items: { value: string; label: string }[] }[] = [
+  { group: 'Day', items: [{ value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'tomorrow', label: 'Tomorrow' }] },
+  { group: 'Week (Monday to Sunday)', items: [{ value: 'thisWeek', label: 'This week' }, { value: 'lastWeek', label: 'Last week' }, { value: 'nextWeek', label: 'Next week' }] },
+  { group: 'Month', items: [{ value: 'thisMonth', label: 'This month' }, { value: 'lastMonth', label: 'Last month' }, { value: 'nextMonth', label: 'Next month' }] },
+  { group: 'Quarter', items: [{ value: 'thisQuarter', label: 'This quarter' }, { value: 'lastQuarter', label: 'Last quarter' }, { value: 'nextQuarter', label: 'Next quarter' }] },
+  { group: 'Year', items: [
+    { value: 'thisYear', label: 'This calendar year' }, { value: 'lastYear', label: 'Last calendar year' },
+    { value: 'thisFinancialYear', label: 'This financial year (Apr–Mar)' }, { value: 'lastFinancialYear', label: 'Last financial year' },
+  ] },
+];
 
 /** Custom fields cannot use these (JSONB paths), see the API's filter.ts. */
 const CUSTOM_EXCLUDED = new Set(['isEmpty', 'isNotEmpty', 'ne']);
@@ -78,8 +91,6 @@ export function filterSpecs(meta: ModuleMeta): FilterSpec[] {
   return [...std, ...custom];
 }
 
-const daysAgoIso = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
-
 function toCondition(spec: FilterSpec, d: Draft): FilterCondition | null {
   if (d.op === 'isEmpty' || d.op === 'isNotEmpty') return { field: spec.key, op: d.op };
   switch (spec.kind) {
@@ -90,9 +101,13 @@ function toCondition(spec: FilterSpec, d: Draft): FilterCondition | null {
     case 'boolean':
       return { field: spec.key, op: 'eq', value: d.value !== 'false' };
     case 'date':
-      if (d.op === 'last') {
+      if (d.op === 'lastDays' || d.op === 'nextDays') {
         const n = Number(d.value);
-        return Number.isFinite(n) && n > 0 ? { field: spec.key, op: 'gte', value: spec.custom ? daysAgoIso(n).slice(0, 10) : daysAgoIso(n) } : null;
+        return Number.isInteger(n) && n > 0 ? { field: spec.key, op: d.op, value: n } : null;
+      }
+      if (d.op === 'between') {
+        const [from, to] = d.values;
+        return from && to ? { field: spec.key, op: 'between', value: from <= to ? [from, to] : [to, from] } : null;
       }
       return d.value ? { field: spec.key, op: d.op as FilterCondition['op'], value: d.value } : null;
     default:
@@ -105,7 +120,11 @@ function fromCondition(spec: FilterSpec, c: FilterCondition): Draft {
   if (c.op === 'isEmpty' || c.op === 'isNotEmpty') return blank;
   if (spec.kind === 'picklist') return { ...blank, op: 'in', values: Array.isArray(c.value) ? (c.value as string[]) : [] };
   if (spec.kind === 'boolean') return { ...blank, value: String(c.value) };
-  if (spec.kind === 'date') return { ...blank, value: String(c.value ?? '').slice(0, 10) };
+  if (spec.kind === 'date') {
+    if (c.op === 'between') return { ...blank, values: Array.isArray(c.value) ? (c.value as string[]).map(String) : [] };
+    if (c.op === 'period' || c.op === 'lastDays' || c.op === 'nextDays') return { ...blank, value: String(c.value ?? '') };
+    return { ...blank, value: String(c.value ?? '').slice(0, 10) };
+  }
   return { ...blank, value: String(c.value ?? '') };
 }
 
@@ -113,7 +132,7 @@ const defaultDraft = (spec: FilterSpec, userId: string | undefined): Draft => {
   const op = OPS[spec.kind].find((o) => !spec.custom || !CUSTOM_EXCLUDED.has(o.value))!.value;
   if (spec.kind === 'lookup' && spec.lookup?.module === 'USER' && userId) return { op, value: userId, values: [], lookupText: 'Me' };
   if (spec.kind === 'boolean') return { op, value: 'true', values: [] };
-  if (spec.kind === 'date') return { op, value: '7', values: [] };
+  if (spec.kind === 'date') return { op: 'period', value: 'today', values: [] };
   return { op, value: '', values: [] };
 };
 
@@ -191,7 +210,7 @@ export function FilterPanel({
                       {d && (
                         <div className="mt-1.5 mb-2 ml-6 space-y-1.5">
                           {OPS[s.kind].length > 1 && (
-                            <Select aria-label={`${s.label} condition`} className="h-8 text-xs" value={d.op} onChange={(e) => set(s.key, { op: e.target.value })}>
+                            <Select aria-label={`${s.label} condition`} className="h-8 text-xs" value={d.op} onChange={(e) => set(s.key, s.kind === 'date' ? dateDraft(e.target.value) : { op: e.target.value })}>
                               {OPS[s.kind].filter((o) => !s.custom || !CUSTOM_EXCLUDED.has(o.value)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                             </Select>
                           )}
@@ -215,6 +234,13 @@ export function FilterPanel({
       </div>
     </aside>
   );
+}
+
+/** A fresh value for a date condition: Today for "is in", 30 days for last/next, empty dates otherwise. */
+function dateDraft(op: string): Draft {
+  if (op === 'period') return { op, value: 'today', values: [] };
+  if (op === 'lastDays' || op === 'nextDays') return { op, value: '30', values: [] };
+  return { op, value: '', values: [] };
 }
 
 function FilterValue({ spec, draft, onChange }: { spec: FilterSpec; draft: Draft; onChange: (p: Partial<Draft>) => void }) {
@@ -251,9 +277,35 @@ function FilterValue({ spec, draft, onChange }: { spec: FilterSpec; draft: Draft
         </Select>
       );
     case 'date':
-      return draft.op === 'last'
-        ? <Input aria-label={`${spec.label} days`} className={cls} inputMode="numeric" value={draft.value} onChange={(e) => onChange({ value: e.target.value.replace(/\D/g, '') })} />
-        : <Input aria-label={spec.label} className={cls} type="date" value={draft.value} onChange={(e) => onChange({ value: e.target.value })} />;
+      if (draft.op === 'period') {
+        return (
+          <Select aria-label={`${spec.label} period`} className={cls} value={draft.value} onChange={(e) => onChange({ value: e.target.value })}>
+            {DATE_PERIODS.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.items.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </optgroup>
+            ))}
+          </Select>
+        );
+      }
+      if (draft.op === 'lastDays' || draft.op === 'nextDays') {
+        return (
+          <div className="flex items-center gap-2">
+            <Input aria-label={`${spec.label} days`} className={cls} inputMode="numeric" maxLength={4} value={draft.value} onChange={(e) => onChange({ value: e.target.value.replace(/\D/g, '') })} />
+            <span className="text-xs text-slate-500">days</span>
+          </div>
+        );
+      }
+      if (draft.op === 'between') {
+        const [from = '', to = ''] = draft.values;
+        return (
+          <div className="grid grid-cols-2 gap-1.5">
+            <Input aria-label={`${spec.label} from`} className={cls} type="date" value={from} onChange={(e) => onChange({ values: [e.target.value, to] })} />
+            <Input aria-label={`${spec.label} to`} className={cls} type="date" value={to} onChange={(e) => onChange({ values: [from, e.target.value] })} />
+          </div>
+        );
+      }
+      return <Input aria-label={spec.label} className={cls} type="date" value={draft.value} onChange={(e) => onChange({ value: e.target.value })} />;
     case 'lookup':
       return (
         <LookupInput

@@ -113,6 +113,16 @@ describe('values', () => {
     expect(bad.body.details.errors).toEqual([{ field: 'portal', message: 'Enter a web address like www.example.com' }]);
   });
 
+  it('filter dates by relative ranges', async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    await createAccount(manager, { name: 'Renews today', customFields: { renewal_on: today } }).expect(201);
+    const q = (c: object) => w.http().get(`/api/v1/accounts?filter=${encodeURIComponent(JSON.stringify([c]))}`).set(bearer(manager)).expect(200);
+    const names = (r: { body: { items: { name: string }[] } }) => r.body.items.map((a) => a.name);
+    expect(names(await q({ field: 'customFields.renewal_on', op: 'period', value: 'today' }))).toEqual(['Renews today']);
+    expect(names(await q({ field: 'customFields.renewal_on', op: 'lte', value: today }))).toContain('Renews today');
+    expect(names(await q({ field: 'customFields.renewal_on', op: 'period', value: 'yesterday' }))).toEqual([]);
+  });
+
   it('merge on update; null removes a value', async () => {
     const a = await createAccount(manager, { name: 'Merge Ltd', customFields: { region: 'South', seats: 3 } }).expect(201);
     const u = await w.http().patch(`/api/v1/accounts/${a.body.id}`).set(bearer(manager)).send({ customFields: { seats: 4, region: null } }).expect(200);

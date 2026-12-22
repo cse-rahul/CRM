@@ -192,7 +192,7 @@ export interface ListPage<T = RecordRow> {
 
 export interface FilterCondition {
   field: string;
-  op: 'eq' | 'ne' | 'contains' | 'startsWith' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'isEmpty' | 'isNotEmpty' | 'includes';
+  op: 'eq' | 'ne' | 'contains' | 'startsWith' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'isEmpty' | 'isNotEmpty' | 'includes' | 'period' | 'lastDays' | 'nextDays' | 'between' | 'on';
   value?: unknown;
 }
 

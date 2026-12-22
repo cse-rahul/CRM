@@ -49,6 +49,38 @@ describe('web addresses and field errors', () => {
   });
 });
 
+describe('date filters', () => {
+  const ist = (offsetDays: number) => new Date(Date.now() + 330 * 60_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  const names = async (filter: object[]) => (await get(admin, `/deals?limit=200&filter=${encodeURIComponent(JSON.stringify([{ field: 'name', op: 'startsWith', value: 'Period ' }, ...filter]))}`).expect(200))
+    .body.items.map((d: { name: string }) => d.name).sort();
+
+  beforeAll(async () => {
+    await post(admin, '/deals', { name: 'Period today', closingDate: ist(0) }).expect(201);
+    await post(admin, '/deals', { name: 'Period yesterday', closingDate: ist(-1) }).expect(201);
+    await post(admin, '/deals', { name: 'Period old', closingDate: ist(-400) }).expect(201);
+  });
+
+  it('takes today, yesterday, last n days, between and on, worked out in India time', async () => {
+    expect(await names([{ field: 'closingDate', op: 'period', value: 'today' }])).toEqual(['Period today']);
+    expect(await names([{ field: 'closingDate', op: 'period', value: 'yesterday' }])).toEqual(['Period yesterday']);
+    expect(await names([{ field: 'closingDate', op: 'lastDays', value: 7 }])).toEqual(['Period today', 'Period yesterday']);
+    expect(await names([{ field: 'closingDate', op: 'between', value: [ist(-1), ist(-1)] }])).toEqual(['Period yesterday']);
+    expect(await names([{ field: 'closingDate', op: 'on', value: ist(-400) }])).toEqual(['Period old']);
+    expect(await names([{ field: 'closingDate', op: 'lte', value: ist(-1) }])).toEqual(['Period old', 'Period yesterday']);
+    // Date-time fields: every deal here was created today, India time.
+    expect(await names([{ field: 'createdAt', op: 'period', value: 'today' }])).toHaveLength(3);
+    expect(await names([{ field: 'createdAt', op: 'period', value: 'yesterday' }])).toEqual([]);
+    expect(await names([{ field: 'createdAt', op: 'lte', value: ist(0) }])).toHaveLength(3);
+  });
+
+  it('refuses unknown periods and ranges on non-date fields', async () => {
+    const f = (c: object) => get(admin, `/deals?filter=${encodeURIComponent(JSON.stringify([c]))}`);
+    expect((await f({ field: 'closingDate', op: 'period', value: 'someday' }).expect(400)).body.code).toBe('INVALID_FILTER');
+    await f({ field: 'name', op: 'period', value: 'today' }).expect(400);
+    await f({ field: 'closingDate', op: 'between', value: ['2026-01-01'] }).expect(400);
+  });
+});
+
 describe('metadata', () => {
   it('lists the modules a user can open, in sidebar order', async () => {
     const r = await get(admin, '/meta/modules').expect(200);

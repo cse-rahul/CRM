@@ -19,12 +19,13 @@ import { cn } from '@/lib/utils';
 
 /** Built-in views, as Zoho's list tabs: each is a preset filter. */
 function views(meta: ModuleMeta, userId: string | undefined) {
-  const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const list: { id: string; label: string; filter: FilterCondition[] }[] = [
     { id: 'all', label: `All ${meta.plural}`, filter: [] },
     { id: 'mine', label: `My ${meta.plural}`, filter: userId ? [{ field: 'ownerId', op: 'eq', value: userId }] : [] },
-    { id: 'recent', label: 'Created this week', filter: [{ field: 'createdAt', op: 'gte', value: week }] },
-    { id: 'modified', label: 'Modified this week', filter: [{ field: 'updatedAt', op: 'gte', value: week }] },
+    { id: 'today', label: 'Created today', filter: [{ field: 'createdAt', op: 'period', value: 'today' }] },
+    { id: 'recent', label: 'Created this week', filter: [{ field: 'createdAt', op: 'period', value: 'thisWeek' }] },
+    { id: 'month', label: 'Created this month', filter: [{ field: 'createdAt', op: 'period', value: 'thisMonth' }] },
+    { id: 'modified', label: 'Modified this week', filter: [{ field: 'updatedAt', op: 'period', value: 'thisWeek' }] },
   ];
   if (meta.module === 'LEAD') list.splice(2, 0, { id: 'open', label: 'Open leads', filter: [{ field: 'leadStatus', op: 'in', value: ['New', 'Attempted to Contact', 'Contacted', 'Contact in Future', 'Pre-Qualified'] }] });
   if (meta.module === 'INVOICE') list.splice(2, 0, { id: 'drafts', label: 'Draft invoices', filter: [{ field: 'status', op: 'eq', value: 'Draft' }] });
