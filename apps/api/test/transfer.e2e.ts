@@ -1,6 +1,7 @@
 import { bearer, createWorld, type TestUser, type TestWorld } from './helpers';
 import { unzipSync, strFromU8 } from 'fflate';
 import { readXlsx } from '../src/core/transfer/xlsx';
+import { ImportRetention } from '../src/core/transfer/retention';
 import { buildXlsx } from './xlsx-fixture';
 
 /** Record IDs on every record, CSV export and CSV import (check, run, resume-safe, undo). */
@@ -284,6 +285,49 @@ describe('import', () => {
     const fields = (await get(admin, '/imports/fields/LEAD').expect(200)).body;
     expect(fields.columns.find((c: { key: string }) => c.key === 'recordNo')).toMatchObject({ importable: false, matchable: true });
     expect(fields.columns.find((c: { key: string }) => c.key === 'createdAt')).toBeUndefined();
+  });
+
+  it('keeps a finished import’s rows for 30 days, then removes them but keeps the job; cancels uploads never run', async () => {
+    const tenantId = w.tenant.tenantId;
+    const back = (id: string, days: number) => w.db.tx((tx) => tx.importJob.update({
+      where: { id }, data: { finishedAt: new Date(Date.now() - days * 86_400_000), updatedAt: new Date(Date.now() - days * 86_400_000) },
+    }), { tenantId });
+    const rowsOf = (id: string) => w.db.tx((tx) => tx.importRow.count({ where: { jobId: id } }), { tenantId });
+
+    const done = (await upload(admin, 'LEAD', 'Last name,Company\r\nKeep One,Keep Co\r\nKeep Two,Keep Co\r\n', 'keep.csv').expect(201)).body.job.id as string;
+    await put(admin, `/imports/${done}`, { mapping: { 0: 'lastName', 1: 'company' }, mode: 'CREATE' }).expect(200);
+    await post(admin, `/imports/${done}/start`).expect(201);
+    const finishedJob = await finished(admin, done);
+    expect(finishedJob.status).toBe('DONE');
+    expect(new Date(finishedJob.rowsKeptUntil).getTime() - new Date(finishedJob.finishedAt).getTime()).toBe(30 * 86_400_000);
+    const abandoned = (await upload(admin, 'LEAD', 'Last name\r\nNever Run\r\n', 'never.csv').expect(201)).body.job.id as string;
+    const recent = (await upload(admin, 'LEAD', 'Last name\r\nJust Now\r\n', 'now.csv').expect(201)).body.job.id as string;
+
+    const retention = w.app.get(ImportRetention);
+    await back(done, 29);
+    await retention.tick();
+    expect(await rowsOf(done)).toBe(2); // still within 30 days
+
+    await back(done, 31);
+    await back(abandoned, 8);
+    await retention.tick();
+    expect(await rowsOf(done)).toBe(0);
+    expect(await rowsOf(abandoned)).toBe(0);
+    expect(await rowsOf(recent)).toBe(1);
+
+    const job = (await get(admin, `/imports/${done}`).expect(200)).body;
+    expect(job).toMatchObject({ status: 'DONE', createdCount: 2, rowsKeptUntil: null });
+    expect(job.rowsPurgedAt).toBeTruthy();
+    expect((await post(admin, `/imports/${done}/undo`).expect(409)).body.code).toBe('IMPORT_ROWS_REMOVED');
+    expect((await get(admin, `/imports/${done}/rows?status=CREATED`).expect(200)).body.items).toEqual([]);
+    // The records it made are untouched.
+    expect((await get(admin, '/leads?q=Keep').expect(200)).body.items).toHaveLength(2);
+
+    const gone = (await get(admin, `/imports/${abandoned}`).expect(200)).body;
+    expect(gone).toMatchObject({ status: 'CANCELLED', error: expect.stringMatching(/Not run within 7 days/) });
+    expect((await post(admin, `/imports/${abandoned}/start`).expect(409)).body.code).toBe('IMPORT_NOT_READY');
+    // A second pass finds nothing more to do.
+    expect((await retention.tick()).jobs).toBe(0);
   });
 
   it('gives an Excel template of the columns to fill, mandatory ones first, with dropdowns', async () => {

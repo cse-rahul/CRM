@@ -19,6 +19,10 @@ const schema = z.object({
   /** Anyone may create an organisation from the sign-up page. */
   SIGNUP_ENABLED: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   TRIAL_DAYS: z.coerce.number().int().min(0).max(365).default(14),
+  /** Days an import's rows (the file as uploaded) are kept after it finishes, for its result sheets and Undo. */
+  IMPORT_ROW_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  /** Days before an upload that was never run is cancelled and its rows removed. */
+  IMPORT_ABANDONED_DAYS: z.coerce.number().int().min(1).max(365).default(7),
 
   /** Sign in with Google / Microsoft / Zoho: a provider shows on the login page once both values are set. */
   GOOGLE_CLIENT_ID: z.string().optional(),

@@ -56,7 +56,7 @@ const JOB: ImportJob = {
   id: 'job-1', module: 'LEAD', fileName: 'leads.csv', status: 'DONE', mode: 'CREATE', matchField: 'email', headers: ['Last name', 'Email'],
   mapping: { 0: 'lastName', 1: 'email' }, options: { blank: 'ignore', dateOrder: 'DMY' },
   totalRows: 4, processedRows: 4, createdCount: 1, updatedCount: 0, skippedCount: 1, failedCount: 2,
-  error: null, createdAt: '2027-01-01T00:00:00Z', startedAt: null, finishedAt: '2027-01-01T00:01:00Z', undoneAt: null,
+  error: null, createdAt: '2027-01-01T00:00:00Z', startedAt: null, finishedAt: '2027-01-01T00:01:00Z', undoneAt: null, rowsKeptUntil: '2027-01-31T00:01:00Z',
 };
 const ROWS: Record<string, unknown> = {
   FAILED: { headers: JOB.headers, nextAfter: null, items: [
@@ -102,6 +102,33 @@ describe('import result', () => {
     expect(within(link.closest('table')!).getByText('shah@x.in')).toBeInTheDocument();
     expect(asked).toEqual(['FAILED', 'SKIPPED']);
     expect(screen.getByRole('button', { name: /Download sheet/ })).toBeInTheDocument();
+    expect(screen.getByText(/rows and Undo are kept until/)).toBeInTheDocument();
+  });
+
+  it('after the rows are removed, keeps the counts but offers no rows, sheets or Undo', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'http://x');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      if (path === '/meta/modules') return json([{ module: 'LEAD', path: 'leads', label: 'Lead', plural: 'Leads' }]);
+      if (path === '/meta/modules/LEAD') return json(META);
+      if (path === '/imports/fields/LEAD') return json({ module: 'LEAD', importable: true, limits: { maxBytes: 1, maxRows: 1 }, columns: [] });
+      if (path === '/imports/job-1') return json({ ...JOB, rowsPurgedAt: '2027-02-01T00:00:00Z', rowsKeptUntil: null });
+      if (path === '/imports/job-1/rows') asked.push(path);
+      return json({});
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/leads/import?job=job-1']}>
+          <ToastProvider><Routes><Route path="/:modulePath/import" element={<ImportPage />} /></Routes></ToastProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('Row details removed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Failed\s*2/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Undo import/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Rows not imported/ })).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
 

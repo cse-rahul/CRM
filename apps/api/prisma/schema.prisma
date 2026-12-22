@@ -1846,6 +1846,8 @@ model ImportJob {
   startedAt     DateTime?
   finishedAt    DateTime?
   undoneAt      DateTime?
+  /// When the file's rows were removed (IMPORT_ROW_RETENTION_DAYS after it finished): the job stays, without row details or Undo.
+  rowsPurgedAt  DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   rows          ImportRow[]

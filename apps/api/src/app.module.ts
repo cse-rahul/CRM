@@ -29,6 +29,7 @@ import { RecordIdsController, RecordIdsService } from './core/records/record-ids
 import { TransferColumnsService } from './core/transfer/columns';
 import { ExportController, ExportService } from './core/transfer/export';
 import { ImportsController, ImportsService } from './core/transfer/imports';
+import { ImportRetention } from './core/transfer/retention';
 import { CrmHooks } from './modules/crm/crm.hooks';
 import { ActivityHooks } from './modules/activities/activity.hooks';
 import { NotesController, NotesService } from './modules/activities/notes';
@@ -53,7 +54,7 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService, ImportRetention],
   exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
 })
 export class CoreModule {}

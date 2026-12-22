@@ -15,6 +15,8 @@ import { ADDRESS_PARTS, isImportable, TransferColumnsService, type TransferColum
 import { BOM, CsvError, csvLine, parseCsv, safeText, unsafeText } from './csv';
 import { isZip, readXlsx, XLSX_TYPE } from './xlsx';
 import { templateWorkbook } from './template';
+import { rowsKeptUntil } from './retention';
+import { config } from '../../config';
 import { LookupResolver } from './lookups';
 import {
   headerKey, isError, matchOption, matchOptions, parseBoolean, parseDate, parseDateTime, parseInteger, parseNumber, parseState,
@@ -355,6 +357,9 @@ export class ImportsService {
     const job = await this.owned(id);
     if (!['DONE', 'CANCELLED', 'INTERRUPTED'].includes(this.status(job))) throw AppError.conflict('IMPORT_NOT_FINISHED', 'Undo works on an import that has finished or stopped');
     if (job.undoneAt) throw AppError.conflict('IMPORT_UNDONE', 'This import has been undone already');
+    if (job.rowsPurgedAt) {
+      throw AppError.conflict('IMPORT_ROWS_REMOVED', `Undo works for ${config().IMPORT_ROW_RETENTION_DAYS} days after an import finishes; this one's rows have been removed`);
+    }
     const module = job.module as ModuleName;
     await this.access.assertCan(module, 'delete');
     const def = this.columns.def(module);
@@ -481,6 +486,8 @@ export class ImportsService {
       totalRows: job.totalRows, processedRows: job.processedRows, createdCount: job.createdCount, updatedCount: job.updatedCount,
       skippedCount: job.skippedCount, failedCount: job.failedCount, error: job.error, createdBy: job.createdBy,
       createdAt: job.createdAt, startedAt: job.startedAt, finishedAt: job.finishedAt, undoneAt: job.undoneAt,
+      // The file's rows (result sheets, Undo) are kept until rowsKeptUntil, then removed (rowsPurgedAt).
+      rowsPurgedAt: job.rowsPurgedAt, rowsKeptUntil: job.rowsPurgedAt ? null : rowsKeptUntil(job),
     };
   }
 

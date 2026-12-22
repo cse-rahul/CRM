@@ -11,7 +11,7 @@ import {
 import { api, ApiError, downloadFile } from '@/lib/api';
 import { useModuleByPath, useModuleMeta } from '@/lib/meta';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import type { ModuleMeta } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -25,6 +25,8 @@ export interface ImportJob {
   options: { blank: 'ignore' | 'clear'; dateOrder: 'DMY' | 'MDY' | 'YMD' };
   totalRows: number; processedRows: number; createdCount: number; updatedCount: number; skippedCount: number; failedCount: number;
   error: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null; undoneAt: string | null; createdByName?: string | null;
+  /** The file's rows (result sheets, Undo) are kept until rowsKeptUntil, then removed (rowsPurgedAt). */
+  rowsPurgedAt?: string | null; rowsKeptUntil?: string | null;
 }
 export interface CheckSummary { total: number; create: number; update: number; skip: number; failed: number; issues: { row: number; message: string }[]; moreIssues: boolean }
 type Mode = 'CREATE' | 'UPDATE' | 'UPSERT';
@@ -431,17 +433,17 @@ export const countOf = (job: ImportJob, s: RowStatus) =>
 const CARD_TONES = { green: 'bg-emerald-50 text-emerald-600', brand: 'bg-brand-50 text-brand-600', sky: 'bg-sky-50 text-sky-600', rose: 'bg-rose-50 text-rose-600' };
 const RING = { green: 'ring-emerald-300', brand: 'ring-brand-300', sky: 'ring-sky-300', rose: 'ring-rose-300' };
 
-function OutcomeCard({ outcome, count, selected, onClick }: { outcome: Outcome; count: number; selected: boolean; onClick: () => void }) {
+function OutcomeCard({ outcome, count, selected, onClick, disabled = false }: { outcome: Outcome; count: number; selected: boolean; onClick: () => void; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={selected}
-      className={cn('cursor-pointer rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-card transition-shadow hover:shadow-pop focus-visible:outline-2 focus-visible:outline-brand-500',
+    <button type="button" onClick={onClick} aria-pressed={disabled ? undefined : selected} disabled={disabled}
+      className={cn('cursor-pointer rounded-xl border border-slate-200/80 bg-white p-4 text-left shadow-card transition-shadow hover:shadow-pop focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-default disabled:hover:shadow-card',
         selected && ['ring-2', RING[outcome.tone]])}>
       <span className="flex items-start justify-between gap-3">
         <span className="text-[13px] font-medium text-slate-500">{outcome.label}</span>
         <span className={cn('grid size-8 place-items-center rounded-lg [&>svg]:size-4', count || outcome.status === 'CREATED' ? CARD_TONES[outcome.tone] : 'bg-slate-50 text-slate-400')}>{outcome.icon}</span>
       </span>
       <span className="mt-1 block text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{count.toLocaleString('en-IN')}</span>
-      <span className="mt-1 block text-xs text-brand-600">{selected ? 'Hide rows' : 'See rows'}</span>
+      {!disabled && <span className="mt-1 block text-xs text-brand-600">{selected ? 'Hide rows' : 'See rows'}</span>}
     </button>
   );
 }
@@ -518,7 +520,7 @@ function RunStep({ meta, job, onNew }: { meta: ModuleMeta; job: ImportJob; onNew
   const navigate = useNavigate();
   const [confirmUndo, setConfirmUndo] = useState(false);
   // The rows behind one of the counts: failed first, then skipped, when there are any.
-  const [shown, setShown] = useState<RowStatus | null>(job.failedCount ? 'FAILED' : job.skippedCount ? 'SKIPPED' : null);
+  const [shown, setShown] = useState<RowStatus | null>(job.rowsPurgedAt ? null : job.failedCount ? 'FAILED' : job.skippedCount ? 'SKIPPED' : null);
   const refresh = (j: ImportJob) => { qc.setQueryData(['imports', 'job', job.id], j); void qc.invalidateQueries({ queryKey: ['imports', 'list', meta.module] }); };
   const fail = (e: unknown) => toast(e instanceof ApiError ? e.message : 'Something went wrong', 'error');
   const resume = useMutation({ mutationFn: () => api<ImportJob>(`/imports/${job.id}/start`, { method: 'POST' }), onSuccess: refresh, onError: fail });
@@ -557,25 +559,32 @@ function RunStep({ meta, job, onNew }: { meta: ModuleMeta; job: ImportJob; onNew
             {job.error ?? 'The server restarted while it ran.'} Resuming carries on from the next row; no row is imported twice.
           </Notice>
         )}
+        {job.rowsPurgedAt ? (
+          <Notice tone="slate" className="mt-4" title="Row details removed">
+            The file’s rows were removed on {formatDate(job.rowsPurgedAt)}, as they are some time after every import. The counts stay; the records it made are not affected.
+          </Notice>
+        ) : job.rowsKeptUntil && job.status !== 'UNDONE' ? (
+          <p className="mt-1 text-xs text-slate-500">The file’s rows{job.createdCount > 0 ? ' and Undo' : ''} are kept until {formatDate(job.rowsKeptUntil)}.</p>
+        ) : null}
         {job.status === 'UNDONE' && <Notice tone="slate" className="mt-4" title="This import was undone">The records it added went to the recycle bin. Records it updated keep their new values; their history shows the old ones.</Notice>}
       </Card>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Rows by result: choose one to see them">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label={job.rowsPurgedAt ? 'Rows by result' : 'Rows by result: choose one to see them'}>
         {OUTCOMES.map((o) => (
-          <OutcomeCard key={o.status} outcome={o} count={countOf(job, o.status)} selected={shown === o.status}
+          <OutcomeCard key={o.status} outcome={o} count={countOf(job, o.status)} selected={shown === o.status} disabled={!!job.rowsPurgedAt}
             onClick={() => setShown((s) => (s === o.status ? null : o.status))} />
         ))}
       </div>
-      {shown && <ResultRows meta={meta} job={job} outcome={OUTCOMES.find((o) => o.status === shown)!} />}
+      {shown && !job.rowsPurgedAt && <ResultRows meta={meta} job={job} outcome={OUTCOMES.find((o) => o.status === shown)!} />}
 
       <div className="flex flex-wrap justify-end gap-2">
         {running && <Button variant="outline" onClick={() => cancel.mutate()} loading={cancel.isPending}>Stop import</Button>}
-        {problems > 0 && !running && (
+        {problems > 0 && !running && !job.rowsPurgedAt && (
           <Button variant="outline" onClick={() => downloadFile(`/imports/${job.id}/problems`, `${job.fileName.replace(/\.(csv|txt|xlsx)$/i, '')}-problems.csv`).catch(fail)}>
             <Download className="size-4" /> Rows not imported ({problems.toLocaleString('en-IN')})
           </Button>
         )}
-        {['DONE', 'CANCELLED', 'INTERRUPTED'].includes(job.status) && job.createdCount > 0 && meta.can.delete && (
+        {['DONE', 'CANCELLED', 'INTERRUPTED'].includes(job.status) && job.createdCount > 0 && meta.can.delete && !job.rowsPurgedAt && (
           <Button variant="outline" onClick={() => setConfirmUndo(true)}><RotateCcw className="size-4" /> Undo import</Button>
         )}
         {!running && <Button variant="ghost" onClick={onNew}>Import another file</Button>}
