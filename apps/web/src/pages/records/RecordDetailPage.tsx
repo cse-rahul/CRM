@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileOutput, History, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileDown, FileOutput, History, Mail, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
@@ -8,13 +8,14 @@ import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock,
 import { ActivitiesPanel, NotesPanel, ParticipantsCard, useNotes } from '@/components/records/activities';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { RelatedList } from '@/components/records/RelatedList';
+import { EmailsPanel, SendEmailDialog } from '@/components/records/DocumentEmail';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
 import { useToast } from '@/components/Toast';
 import {
   Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs, Textarea,
 } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, downloadFile } from '@/lib/api';
 import { formatCalendarDate, formatDateTime, inr, timeAgo, unitName } from '@/lib/format';
 import { formatCustom, isFieldVisible, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
@@ -48,6 +49,7 @@ function eventVerb(action: string, meta: Record<string, unknown>): { text: strin
   const deal = typeof meta.dealId === 'string' ? { to: `/deals/${meta.dealId}`, label: 'Open deal' } : undefined;
   switch (action) {
     case 'QUOTE_VERSION': return { text: `Version ${n('revision')} saved with its PDF` };
+    case 'EMAIL_SENT': return { text: `Emailed to ${Array.isArray(meta.to) ? (meta.to as string[]).join(', ') : 'the customer'}${n('revision') ? ` (version ${n('revision')})` : ''}${meta.delivered === false ? ' (not delivered: no mail server)' : ''}` };
     case 'UPSELL_CREATED': return { text: `Upsell deal created to add ${n('seats')} users`, link: deal };
     case 'CROSS_SELL_CREATED': return { text: `Cross-sell deal created for ${n('seats')} users`, link: deal };
     case 'RENEWAL_CREATED': return { text: `Renewal deal created for ${n('seats')} users`, link: deal };
@@ -274,8 +276,8 @@ const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {
   Paid: [{ to: 'Issued', label: 'Issued (mark unpaid)' }, { to: 'Cancelled', label: 'Cancelled' }],
 };
 
-type TabId = 'overview' | 'activities' | 'notes' | 'timeline' | 'lines' | 'related';
-const TAB_IDS: TabId[] = ['overview', 'activities', 'notes', 'timeline', 'lines', 'related'];
+type TabId = 'overview' | 'activities' | 'notes' | 'emails' | 'timeline' | 'lines' | 'related';
+const TAB_IDS: TabId[] = ['overview', 'activities', 'notes', 'emails', 'timeline', 'lines', 'related'];
 
 function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const navigate = useNavigate();
@@ -298,6 +300,17 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const actions = new Set(meta.features.actions ?? []);
   const converted = meta.module === 'LEAD' && !!row.convertedAt;
   const issued = meta.module === 'INVOICE' && row.status !== 'Draft';
+  // Quotes, and invoices once issued, go to the customer by email with their PDF.
+  const emailPath = meta.module === 'QUOTE' ? 'quotes' as const : meta.module === 'INVOICE' ? 'invoices' as const : null;
+  const canEmail = !!emailPath && meta.can.edit && (meta.module === 'QUOTE' || (issued && row.status !== 'Cancelled'));
+  const [emailing, setEmailing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try { await downloadFile(`/invoices/${row.id}/pdf`, `${String(row.number ?? 'invoice').replace(/[^\w.-]+/g, '-')}.pdf`); }
+    catch (e) { toast(e instanceof Error ? e.message : 'Could not download the PDF', 'error'); }
+    finally { setDownloading(false); }
+  };
   const features = useRecordFeatures(meta, row);
 
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: ['records'] }); };
@@ -407,6 +420,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     { id: 'overview', label: 'Overview' },
     ...(meta.features.activities ? [{ id: 'activities' as const, label: 'Activities' }] : []),
     ...(canNotes && !notes.isError ? [{ id: 'notes' as const, label: 'Notes', count: notes.data?.items.length }] : []),
+    ...(emailPath ? [{ id: 'emails' as const, label: 'Emails' }] : []),
     { id: 'timeline', label: 'Timeline' },
     ...(meta.features.lines ? [{ id: 'lines' as const, label: 'Line items', count: ((row.lines as unknown[]) ?? []).length }] : []),
     ...(meta.related.length ? [{ id: 'related' as const, label: 'Related', count: meta.related.length }] : []),
@@ -531,6 +545,10 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               {actions.has('issue') && !issued && meta.can.edit && (
                 <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> Issue invoice</Button>
               )}
+              {canEmail && <Button variant="outline" onClick={() => setEmailing(true)}><Mail className="size-4" /> Send email</Button>}
+              {meta.module === 'INVOICE' && issued && (
+                <Button variant="outline" loading={downloading} onClick={() => void downloadPdf()}><FileDown className="size-4" /> PDF</Button>
+              )}
               {meta.can.edit && !converted && (
                 <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>
               )}
@@ -589,6 +607,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           )}
           {tab === 'activities' && meta.features.activities && <ActivitiesPanel meta={meta} row={row} title={title} />}
           {tab === 'notes' && canNotes && <NotesPanel module={meta.module} recordId={row.id} />}
+          {tab === 'emails' && emailPath && <EmailsPanel path={emailPath} id={row.id} />}
           {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
           {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
           {tab === 'related' && meta.related.map((r) => (
@@ -598,6 +617,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       </div>
 
       {delivering && <DeliverDialog open onClose={() => setDelivering(false)} row={row} />}
+      {emailing && emailPath && <SendEmailDialog open onClose={() => setEmailing(false)} path={emailPath} id={row.id} label={meta.label} />}
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
       {patcher.dialog}
 

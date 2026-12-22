@@ -1,3 +1,4 @@
+import { amountInWords } from '@crm/money';
 import PDFDocument from 'pdfkit';
 import { periodWord } from '../licences/schedule';
 
@@ -36,10 +37,51 @@ export function rupees(v: string | number): string {
 }
 const addressText = (a: Address | null) => (a ? [a.line1, a.line2, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '');
 
+/** How one kind of document prints: its title, the lines under the number, and what the foot says. */
+export interface PdfOptions {
+  title: string;
+  /** Under the title, right-aligned: number, dates, subscription. */
+  headerLines: string[];
+  footer: string;
+  /** Tax invoices: the total in words, place of supply and a signature block. */
+  taxInvoice?: boolean;
+}
+
 /** Render a quote version as an A4 PDF (pure JavaScript, built-in Helvetica). */
 export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
+  const q = s.quote;
+  return renderDocumentPdf(s, {
+    title: 'QUOTATION',
+    headerLines: [
+      `${q.number ?? 'Draft'} · version ${s.revision}`,
+      `Date ${day(q.quoteDate)}${q.validUntil ? ` · valid until ${day(q.validUntil)}` : ''}`,
+      ...(q.subscriptionStart && q.subscriptionEnd ? [`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`] : []),
+    ],
+    footer: `Version ${s.revision} saved ${s.generatedAt.slice(0, 16).replace('T', ' ')} UTC · Nimit360`,
+  });
+}
+
+/**
+ * An issued invoice as a GST tax invoice. The snapshot uses the quote's shape: quoteDate holds the invoice date and
+ * validUntil the due date.
+ */
+export function renderInvoicePdf(s: QuoteSnapshot): Promise<Buffer> {
+  const q = s.quote;
+  return renderDocumentPdf(s, {
+    title: 'TAX INVOICE',
+    headerLines: [
+      `Invoice ${q.number ?? 'Draft'}`,
+      `Date ${day(q.quoteDate)}${q.validUntil ? ` · due ${day(q.validUntil)}` : ''}`,
+      ...(q.subscriptionStart && q.subscriptionEnd ? [`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`] : []),
+    ],
+    footer: `Printed ${s.generatedAt.slice(0, 16).replace('T', ' ')} UTC · This is a computer-generated invoice · Nimit360`,
+    taxInvoice: true,
+  });
+}
+
+function renderDocumentPdf(s: QuoteSnapshot, o: PdfOptions): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `Quote ${s.quote.number ?? ''} v${s.revision}`, Producer: 'Nimit360' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `${o.title} ${s.quote.number ?? ''}`.trim(), Producer: 'Nimit360' } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -50,14 +92,12 @@ export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
     const q = s.quote;
 
     // Header: who quotes, and the quote itself.
-    doc.font('Helvetica-Bold').fontSize(16).text(s.entity?.legalName ?? 'Quotation', left, 40, { width: width * 0.6 });
+    doc.font('Helvetica-Bold').fontSize(16).text(s.entity?.legalName ?? o.title, left, 40, { width: width * 0.6 });
     doc.font('Helvetica').fontSize(9).fillColor('#475569');
     if (s.entity) doc.text(`GSTIN ${s.entity.gstin}`).text(s.entity.address, { width: width * 0.6 });
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(14).text('QUOTATION', left + width * 0.6, 40, { width: width * 0.4, align: 'right' });
-    doc.font('Helvetica').fontSize(9)
-      .text(`${q.number ?? 'Draft'} · version ${s.revision}`, { width: width * 0.4, align: 'right' })
-      .text(`Date ${day(q.quoteDate)}${q.validUntil ? ` · valid until ${day(q.validUntil)}` : ''}`, { width: width * 0.4, align: 'right' });
-    if (q.subscriptionStart && q.subscriptionEnd) doc.text(`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`, { width: width * 0.4, align: 'right' });
+    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(14).text(o.title, left + width * 0.6, 40, { width: width * 0.4, align: 'right' });
+    doc.font('Helvetica').fontSize(9);
+    for (const line of o.headerLines) doc.text(line, { width: width * 0.4, align: 'right' });
 
     // Customer.
     let y = Math.max(doc.y, 110) + 14;
@@ -68,6 +108,7 @@ export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
     doc.font('Helvetica').fontSize(9).fillColor('#334155');
     if (q.customerGstin) doc.text(`GSTIN ${q.customerGstin}`);
     if (q.billingAddress) doc.text(addressText(q.billingAddress), { width: width * 0.6 });
+    if (o.taxInvoice && q.placeOfSupply) doc.text(`Place of supply: ${q.placeOfSupply}`);
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SUBJECT', left + width * 0.62, y);
     doc.font('Helvetica').fontSize(10).fillColor('#0f172a').text(q.subject, left + width * 0.62, y + 12, { width: width * 0.38 });
 
@@ -114,14 +155,24 @@ export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
     if (Number(q.cgstTotal) || Number(q.sgstTotal)) { total('CGST', q.cgstTotal); total('SGST', q.sgstTotal); }
     if (Number(q.igstTotal)) total('IGST', q.igstTotal);
     total('Total', q.grandTotal, true);
+    if (o.taxInvoice) {
+      doc.font('Helvetica').fontSize(8.5).fillColor('#334155').text(`Amount in words: ${amountInWords(q.grandTotal)}`, left, y, { width });
+      y = doc.y + 4;
+    }
 
     if (q.terms || q.notes) {
       y += 10;
       doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('TERMS', left, y);
       doc.font('Helvetica').fontSize(8.5).fillColor('#334155').text([q.terms, q.notes].filter(Boolean).join('\n\n'), left, y + 12, { width });
     }
-    doc.font('Helvetica').fontSize(7.5).fillColor('#94a3b8')
-      .text(`Version ${s.revision} saved ${s.generatedAt.slice(0, 16).replace('T', ' ')} UTC · Nimit360`, left, doc.page.height - 50, { width, align: 'center' });
+    if (o.taxInvoice && s.entity) {
+      const sy = Math.max(doc.y + 24, y + 24);
+      if (sy > doc.page.height - 110) doc.addPage();
+      const top = sy > doc.page.height - 110 ? 60 : sy;
+      doc.font('Helvetica').fontSize(9).fillColor('#0f172a').text(`For ${s.entity.legalName}`, left + width - 220, top, { width: 220, align: 'right' })
+        .text('Authorised signatory', left + width - 220, top + 36, { width: 220, align: 'right' });
+    }
+    doc.font('Helvetica').fontSize(7.5).fillColor('#94a3b8').text(o.footer, left, doc.page.height - 50, { width, align: 'center' });
     doc.end();
   });
 }

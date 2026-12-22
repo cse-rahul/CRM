@@ -2131,3 +2131,25 @@ model Notification {
   @@index([tenantId, userId, createdAt(sort: Desc)])
   @@index([userId, readAt])
 }
+
+/// An email sent from a record (a quote or invoice to the customer), with what was attached. Append-only.
+model EmailMessage {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  module        String
+  recordId      String   @db.Uuid
+  toAddresses   String[]
+  ccAddresses   String[]
+  replyTo       String?
+  subject       String
+  body          String
+  /// [{ filename, size }]: the files went with the email; quote PDFs stay in QuoteVersion.
+  attachments   Json     @default("[]")
+  quoteRevision Int?
+  /// SENT, or LOGGED when no mail server is set up (local development).
+  status        String
+  sentBy        String?  @db.Uuid
+  sentAt        DateTime @default(now())
+
+  @@index([tenantId, module, recordId, sentAt])
+}
