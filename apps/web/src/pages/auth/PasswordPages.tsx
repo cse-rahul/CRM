@@ -5,7 +5,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, ErrorAlert, Field, Input, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { AuthLayout } from './AuthLayout';
+import { AuthLayout, SocialButtons } from './AuthLayout';
 import { PasswordHints, passwordChecks } from './SignupPage';
 
 export function ForgotPasswordPage() {
@@ -47,6 +47,8 @@ export function ResetPasswordPage() {
   if (!token) return <Navigate to="/forgot-password" replace />;
   return (
     <AuthLayout title={invite ? 'Accept your invitation' : 'Choose a new password'} subtitle={invite ? 'Choose a password to start using your workspace.' : 'You will be signed out everywhere else.'}>
+      {/* An invitation is accepted by a provider sign-in with the invited email too (not where the organisation requires 2FA). */}
+      {invite && <SocialButtons intent="login" next="/" divider="or choose a password" intro="Use the account of the email address this invitation was sent to." />}
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div>
           <Field label="New password">{(p) => <Input {...p} type="password" autoFocus autoComplete="new-password" className="h-10" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>

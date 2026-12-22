@@ -190,5 +190,8 @@ It needs `MIGRATION_DATABASE_URL`.
 - **Google / Microsoft / Zoho**: set `GOOGLE_CLIENT_ID`/`_SECRET`, `MICROSOFT_CLIENT_ID`/`_SECRET` (`MICROSOFT_TENANT`,
   default `common`), `ZOHO_CLIENT_ID`/`_SECRET` (`ZOHO_ACCOUNTS_URL`). Register the redirect URI
   `<WEB_URL>/api/v1/auth/oauth/<google|microsoft|zoho>/callback` with each provider. A provider without keys is hidden.
+  An invited user who has not chosen a password yet can also accept by signing in with a provider whose verified
+  email is the invited one: the user becomes active and the account is linked (`auth_invited_by_email`). Not where the
+  organisation requires 2FA: there the invitation link and a password are needed. The invitation email and page say so.
 - **Email**: with `SMTP_HOST` unset, emails are written to the log. Locally, point it at Mailpit
   (`SMTP_HOST=localhost`, `SMTP_PORT=1025`, inbox at http://localhost:8025).

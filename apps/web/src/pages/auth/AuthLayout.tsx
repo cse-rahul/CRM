@@ -67,13 +67,14 @@ const PROVIDER_ICON = { google: GoogleIcon, microsoft: MicrosoftIcon, zoho: Zoho
 const PROVIDER_NAME = { google: 'Google', microsoft: 'Microsoft', zoho: 'Zoho' };
 
 /** "Continue with Google / Microsoft / Zoho": full-page redirects to the API, which comes back to /auth/callback. */
-export function SocialButtons({ intent, next }: { intent: 'login' | 'signup'; next?: string }) {
+export function SocialButtons({ intent, next, divider = 'or use your email', intro }: { intent: 'login' | 'signup'; next?: string; divider?: string; intro?: ReactNode }) {
   const providers = useProviders();
   const list = providers.data?.providers ?? [];
   if (!list.length) return null;
   const href = (id: string) => `/api/v1/auth/oauth/${id}/start?intent=${intent}${next ? `&next=${encodeURIComponent(next)}` : ''}`;
   return (
     <>
+      {intro && <p className="mb-3 text-sm text-slate-600">{intro}</p>}
       <div className="grid gap-2">
         {list.map((p) => {
           const Icon = PROVIDER_ICON[p.id] ?? GoogleIcon;
@@ -87,7 +88,7 @@ export function SocialButtons({ intent, next }: { intent: 'login' | 'signup'; ne
         })}
       </div>
       <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
-        <span className="h-px flex-1 bg-slate-200" />or use your email<span className="h-px flex-1 bg-slate-200" />
+        <span className="h-px flex-1 bg-slate-200" />{divider}<span className="h-px flex-1 bg-slate-200" />
       </div>
     </>
   );

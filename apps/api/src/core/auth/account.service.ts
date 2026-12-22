@@ -157,7 +157,8 @@ export class AccountService {
   /**
    * After the provider sends the person back: sign in when exactly one user matches (by linked account,
    * else by verified email, which then links it), offer a workspace choice when several do, or continue
-   * to sign-up when none does.
+   * to sign-up when none does. An invited user who has not chosen a password yet matches by email too:
+   * signing in with that verified email accepts the invitation.
    */
   async oauthCallback(provider: string, params: URLSearchParams, cookie: string | undefined):
     Promise<{ tokens: TokenPair; next?: string } | { redirect: string }> {
@@ -171,9 +172,19 @@ export class AccountService {
     }
     const { profile, next } = result;
     let users = await this.auth.usersByIdentity(profile.provider, profile.subject);
-    if (!users.length) users = await this.auth.usersByEmail(profile.email);
+    if (!users.length) {
+      const [active, invited] = await Promise.all([this.auth.usersByEmail(profile.email), this.auth.invitedByEmail(profile.email)]);
+      users = [...active, ...invited];
+    }
 
-    if (users.length === 1) return { tokens: await this.linkAndSignIn(users[0]!, profile), next };
+    if (users.length === 1) {
+      try {
+        return { tokens: await this.linkAndSignIn(users[0]!, profile), next };
+      } catch (e) {
+        const message = e instanceof AppError ? e.message : 'Sign-in failed';
+        return { redirect: `${web}/login?error=${encodeURIComponent(message)}` };
+      }
+    }
     if (users.length > 1) {
       const ticket = signTicket('choose', { provider: profile.provider, subject: profile.subject, email: profile.email, users } satisfies ChooseTicket, 10);
       return { redirect: `${web}/login?choose=${encodeURIComponent(ticket)}` };
@@ -203,6 +214,17 @@ export class AccountService {
   private async linkAndSignIn(u: { tenantId: string; userId: string }, profile: ProviderProfile): Promise<TokenPair> {
     await this.db.tx(async (tx) => {
       const user = await tx.user.findUniqueOrThrow({ where: { id: u.userId } });
+      if (user.status === 'INVITED') {
+        // The provider has verified this very email, as the invitation link would: the invitation is accepted.
+        if (!profile.emailVerified || user.email !== profile.email.trim().toLowerCase()) {
+          throw AppError.unauthorized('OAUTH_EMAIL_MISMATCH', `Your invitation was sent to ${user.email}. Sign in with that account`);
+        }
+        const settings = await tx.orgSettings.findUniqueOrThrow({ where: { tenantId: u.tenantId } });
+        if (settings.require2fa) {
+          throw AppError.unauthorized('TOTP_REQUIRED', 'Your organisation requires a password and an authenticator code. Use the link in your invitation email to choose a password');
+        }
+        await tx.user.update({ where: { id: user.id }, data: { status: 'ACTIVE', emailVerifiedAt: user.emailVerifiedAt ?? new Date() } });
+      }
       await tx.userIdentity.upsert({
         where: { tenantId_provider_subject: { tenantId: u.tenantId, provider: profile.provider, subject: profile.subject } },
         create: { tenantId: u.tenantId, userId: u.userId, provider: profile.provider, subject: profile.subject, email: profile.email },

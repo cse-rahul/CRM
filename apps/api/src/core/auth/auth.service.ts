@@ -117,6 +117,11 @@ export class AuthService {
     return this.db.client.$queryRaw<{ tenantId: string; userId: string }[]>`SELECT * FROM auth_users_by_email(${email.trim().toLowerCase()})`;
   }
 
+  /** Invited users (no password yet) with this email, across organisations: a provider sign-in with it accepts the invitation. */
+  invitedByEmail(email: string) {
+    return this.db.client.$queryRaw<{ tenantId: string; userId: string }[]>`SELECT * FROM auth_invited_by_email(${email.trim().toLowerCase()})`;
+  }
+
   usersByIdentity(provider: string, subject: string) {
     return this.db.client.$queryRaw<{ tenantId: string; userId: string }[]>`SELECT * FROM auth_users_by_identity(${provider}, ${subject})`;
   }

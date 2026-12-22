@@ -1,5 +1,5 @@
 import { TEST_OUTBOX } from '../src/core/mail/mail.service';
-import { createWorld, type TestWorld } from './helpers';
+import { bearer, createWorld, type TestWorld } from './helpers';
 
 let w: TestWorld;
 const realFetch = global.fetch;
@@ -148,6 +148,39 @@ describe('Sign in with Google', () => {
     const r = await w.http().post(api('/auth/oauth/choose')).send({ ticket, tenant: 'acme-infotech' }).expect(200);
     expect((await me(r.body.accessToken).expect(200)).body.tenant.slug).toBe('acme-infotech');
     await w.http().post(api('/auth/oauth/choose')).send({ ticket, tenant: 'startup-labs' }).expect(400);
+  });
+
+  it('accepts an invitation when the invited person continues with Google with that email, unless 2FA is required', async () => {
+    const admin = await w.user({ role: 'ceo', profile: 'Administrator' });
+    const invited = `kavya-${Date.now()}@invited.example`;
+    const made = await w.http().post(api('/admin/users')).set(bearer(admin)).send({
+      name: 'Kavya Invited', email: invited, roleId: w.tenant.roles['ceo/sales/exec']!, profileId: w.tenant.profiles['Sales Executive']!,
+    }).expect(201);
+    expect(made.body.status).toBe('INVITED');
+    expect(lastMailTo(invited).text).toContain(`Or use Continue with Google on the sign-in page, with ${invited}.`);
+    const status = async () => (await w.db.tx((tx) => tx.user.findUniqueOrThrow({ where: { id: made.body.id } }), { tenantId: w.tenant.tenantId })).status;
+    const require2fa = (on: boolean) => w.db.tx((tx) => tx.orgSettings.update({ where: { tenantId: w.tenant.tenantId }, data: { require2fa: on } }), { tenantId: w.tenant.tenantId });
+
+    google.sub = 'google-invited';
+    google.email = invited.toUpperCase(); // providers may send another case
+    await require2fa(true);
+    try {
+      const refused = await roundTrip();
+      expect(refused.headers.location).toMatch(/^http:\/\/web\.test\/login\?error=/);
+      expect(decodeURIComponent(refused.headers.location!)).toMatch(/invitation email to choose a password/);
+      expect(await status()).toBe('INVITED');
+    } finally {
+      await require2fa(false);
+    }
+
+    const back = await roundTrip();
+    expect(back.headers.location).toBe('http://web.test/auth/callback?next=%2Fdeals');
+    expect(await status()).toBe('ACTIVE');
+    const rt = (back.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('crm_rt='))!.split(';')[0]!;
+    const refreshed = await w.http().post(api('/auth/refresh')).set('Cookie', rt).set('X-Token-Transport', 'cookie').send({}).expect(200);
+    expect((await me(refreshed.body.accessToken).expect(200)).body).toMatchObject({ email: invited, emailVerified: true, tenant: { slug: w.tenant.slug } });
+    // Linked now: the next sign-in finds the user by the Google account itself.
+    expect((await roundTrip()).headers.location).toBe('http://web.test/auth/callback?next=%2Fdeals');
   });
 
   it('hides providers that are not set up', async () => {

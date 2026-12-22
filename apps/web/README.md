@@ -32,7 +32,7 @@ lists and actions the API declares, with the caller's field permissions applied.
 | --- | --- |
 | `/login` | Email + password (no workspace field), Google / Microsoft / Zoho buttons for whichever the API has keys for, workspace picker when an email belongs to several organisations, then the authenticator code when the account has 2FA |
 | `/signup` | Create a workspace on a free trial; `?ticket=` continues a social sign-up without a password |
-| `/forgot-password`, `/reset-password?token=`, `/verify-email?token=` | Links from the account emails |
+| `/forgot-password`, `/reset-password?token=`, `/verify-email?token=` | Links from the account emails; an invitation (`?invite=1`) also offers Continue with Google / Microsoft / Zoho with the invited email |
 | `/auth/callback` | Where a social sign-in returns; the refresh cookie is already set |
 | `/` | Dashboard: KPI tiles, **My open tasks** (overdue in red, tick to complete) and **My upcoming meetings and calls**, New task, meeting and call buttons, pipeline by stage, invoiced revenue, leads by status, deals closing, renewals due, inventory, setup checklist |
 | `/inventory` | Stock on hand by warehouse, stock ledger, adjustments |

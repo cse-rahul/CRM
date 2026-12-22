@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Injectable, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { RequireSystemPermission } from '../../core/access/decorators';
-import { signTicket } from '../../core/auth/oauth';
+import { enabledProviders, signTicket } from '../../core/auth/oauth';
 import { config } from '../../config';
 import { RequestContext } from '../../core/context/request-context';
 import { DatabaseService, type Tx } from '../../core/database/database.service';
@@ -102,15 +102,21 @@ export class OrgService {
 
   /** The invitation: a link to choose a password, which also activates the user. */
   async sendInvite(userId: string) {
-    const { user, tenant, inviter } = await this.db.tx(async (tx) => ({
+    const { user, tenant, inviter, settings } = await this.db.tx(async (tx) => ({
       user: await tx.user.findUniqueOrThrow({ where: { id: userId } }),
       tenant: await tx.tenant.findUniqueOrThrow({ where: { id: this.tenantId() } }),
       inviter: await tx.user.findUnique({ where: { id: RequestContext.principal().userId ?? '' }, select: { name: true } }),
+      settings: await tx.orgSettings.findUnique({ where: { tenantId: this.tenantId() }, select: { require2fa: true } }),
     }));
     if (user.status !== 'INVITED') throw AppError.conflict('NOT_INVITED', 'This user has already joined');
     const token = signTicket('reset', { tid: tenant.id, uid: user.id, pwd: user.passwordChangedAt?.getTime() ?? 0 }, INVITE_MINUTES);
     await this.mail.send(simpleMail(user.email, `${inviter?.name ?? 'Your administrator'} invited you to ${tenant.name}`, `Join ${tenant.name}`, [
       `${inviter?.name ?? 'Your administrator'} added you to ${tenant.name}. Choose a password to sign in.`,
+      // Without required 2FA, a provider sign-in with this email accepts the invitation too.
+      ...(() => {
+        const providers = settings?.require2fa ? [] : enabledProviders().map((x) => x.label);
+        return providers.length ? [`Or use Continue with ${providers.join(' / ')} on the sign-in page, with ${user.email}.`] : [];
+      })(),
       'The link works for 7 days.',
     ], { label: 'Accept invitation', url: `${config().WEB_URL}/reset-password?invite=1&token=${encodeURIComponent(token)}` }));
   }
