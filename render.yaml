@@ -1,0 +1,46 @@
+# Render Blueprint: the API and the web app as one free Docker web service.
+# The database is outside Render (Neon free): Render's free Postgres is deleted 30 days after creation.
+# Secrets marked sync: false are typed in the Render dashboard when the Blueprint is applied; never commit them.
+services:
+  - type: web
+    name: nimit360-crm
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Render's proxy sits in front of the app: one hop, for the client IP in audit logs and rate limits.
+      - key: TRUST_PROXY
+        value: "1"
+      # Neon: the crm_app role (row-level security applies) for the app, the owner role for migrations.
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      # 32 random bytes, base64. Keep a copy: changing it locks out every two-factor sign-in.
+      - key: ENCRYPTION_KEY
+        sync: false
+      # The service's own address, e.g. https://nimit360-crm.onrender.com (links in emails, OAuth return page).
+      - key: WEB_URL
+        sync: false
+      - key: SIGNUP_ENABLED
+        value: "true"
+      - key: TRIAL_DAYS
+        value: "14"
+      # Outgoing mail, e.g. Brevo's free SMTP relay. Without SMTP_HOST no email is sent.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
