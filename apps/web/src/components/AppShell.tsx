@@ -3,6 +3,7 @@ import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   ChartColumn, Lock, Warehouse, X, type LucideIcon,
+  ShieldCheck,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -34,7 +35,13 @@ const GROUPS: { label: string; items: NavEntry[] }[] = [
       { module: 'TASK' }, { module: 'MEETING' }, { module: 'CALL' },
     ],
   },
-  { label: 'Billing', items: [{ module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' }] },
+  {
+    label: 'Billing',
+    items: [
+      { module: 'QUOTE' }, { module: 'SALES_ORDER' }, { module: 'INVOICE' },
+      { page: 'coverage-report', label: 'Warranty & renewals', icon: ShieldCheck, to: '/reports/coverage', requires: 'INVOICE' },
+    ],
+  },
   {
     label: 'Inventory',
     items: [

@@ -141,6 +141,7 @@ export async function documentSnapshot(tx: Tx, quote: Row, revision: number): Pr
       description: String(l.description), hsnSac: str(l.hsnSac), quantity: String(l.quantity), unit: str(l.unit), unitPrice: String(l.unitPrice),
       discountPercent: String(l.discountPercent ?? '0'), taxRate: String(l.taxRate), taxable: String(l.taxable), total: String(l.total),
       billingTerm: str(l.billingTerm), serviceStart: str(l.serviceStart), termEnd: str(l.termEnd), snapshot: (l.snapshot as Row | null) ?? null,
+      coverageType: str(l.coverageType), coverageStart: str(l.coverageStart), coverageEnd: str(l.coverageEnd),
     })),
   };
   return snapshot;

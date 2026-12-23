@@ -67,7 +67,7 @@ function cloneValues(meta: ModuleMeta, source: RecordRow): Values {
 
 const cloneLine = (l: DocLine): DocLine => {
   const { id: _id, parentLineId: _p, subscriptionId: _s, subscriptionAction: _a, snapshot: _sn, orderLineId: _o, ...rest } = l;
-  return { ...rest, serviceStart: null, serviceEnd: null, termEnd: null };
+  return { ...rest, serviceStart: null, serviceEnd: null, termEnd: null, coverageStart: null, coverageEnd: null };
 };
 
 /** A new meeting starts at the next full hour and lasts an hour. */
@@ -118,6 +118,7 @@ const toLineInput = (l: DocLine) => ({
   ...(l.subscriptionId ? { subscriptionId: l.subscriptionId, subscriptionAction: l.subscriptionAction } : {}),
   ...(l.snapshot ? { snapshot: l.snapshot } : {}),
   ...(l.orderLineId ? { orderLineId: l.orderLineId } : {}),
+  ...(l.coverageType ? { coverageType: l.coverageType, coverageStart: l.coverageStart || null, coverageEnd: l.coverageEnd || null } : {}),
 });
 
 /** Request body from form state: writable standard fields, writable custom fields, lines, a meeting's participants. */
@@ -501,7 +502,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                   <CardHeader title="Line items" />
                   <div className="px-5 py-4">
                     <LineItemsEditor lines={lines} onChange={(l) => { setLines(l); clearErrors(['lines']); }} tax={taxInputs} error={linesError}
-                      fromOrder={meta.module === 'INVOICE' && !!values.salesOrderId}
+                      fromOrder={meta.module === 'INVOICE' && !!values.salesOrderId} coverage={meta.module === 'INVOICE'}
                       period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
                   </div>
                 </Card>

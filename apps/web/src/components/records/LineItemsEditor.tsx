@@ -6,6 +6,7 @@ import { Badge, Button, Input, Select } from '@/components/ui';
 import { inr, formatCalendarDate, unitName } from '@/lib/format';
 import { isTerm, periodWord, PRICE_FIELD, termPrice, TERMS, termsFor, type Term } from '@/lib/billing';
 import type { DocLine } from '@/lib/types';
+import { coverageOf, CoverageFields } from './coverage';
 
 export const emptyLine = (): DocLine => ({
   description: '', hsnSac: '', isService: true, quantity: '1', unit: '', unitPrice: '', discountPercent: '0', taxRate: '18', productId: null,
@@ -51,7 +52,7 @@ export function estimate(lines: DocLine[], t: TaxInputs) {
 
 /** Line items table for quotes, sales orders and invoices: pick a product to fill the line, edit freely. */
 export function LineItemsEditor({
-  lines, onChange, tax, disabled, error, period, fromOrder,
+  lines, onChange, tax, disabled, error, period, fromOrder, coverage,
 }: {
   lines: DocLine[];
   /** The document's subscription period (licences and AMC): every new recurring line runs over it. */
@@ -61,6 +62,8 @@ export function LineItemsEditor({
   disabled?: boolean;
   /** An invoice of a sales order: its lines are the order's, at the order's prices. Only the quantity changes (part billing), lines can be dropped, none added. */
   fromOrder?: boolean;
+  /** Invoice lines: warranty, AMC, subscription or support cover, with dates. */
+  coverage?: boolean;
   error?: string;
 }) {
   const locked = disabled || fromOrder;
@@ -97,6 +100,7 @@ export function LineItemsEditor({
                       const p = o?.row;
                       const product: LineProduct | null = id && o ? {
                         id, name: o.text, category: p?.category as string | undefined, billingType: p?.billingType as string | undefined,
+                        warrantyMonths: (p?.warrantyMonths as number | null | undefined) ?? null,
                         ...Object.fromEntries(TERMS.map((t) => [PRICE_FIELD[t], money2(p?.[PRICE_FIELD[t]])])),
                       } : null;
                       const recurring = product?.billingType === 'Recurring';
@@ -108,6 +112,7 @@ export function LineItemsEditor({
                           hsnSac: (p.hsnSac as string | null) ?? l.hsnSac,
                           unitPrice: (term && termPrice(product, term)) || money2(p.unitPrice) || l.unitPrice,
                           taxRate: String(Number(p.taxRate ?? l.taxRate)), unit: unitName(p.unit as string | null) || null, isService: p.productType !== 'GOODS',
+                          ...(coverage && !l.coverageType && p.warrantyMonths ? { coverageType: 'Warranty' } : {}),
                         } : {}),
                       });
                     }}
@@ -141,6 +146,12 @@ export function LineItemsEditor({
                       <span className="text-xs text-slate-500">{period.start ? `${formatCalendarDate(period.start)} to ` : 'Until '}{formatCalendarDate(period.end)}</span>
                     )}
                   </div>
+                  {coverage && (
+                    <div className="mt-1.5">
+                      <CoverageFields compact label={`Line ${i + 1}`} disabled={disabled} value={coverageOf(l)} warrantyMonths={l.product?.warrantyMonths ?? null}
+                        onChange={(c) => set(i, c)} />
+                    </div>
+                  )}
                 </td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} HSN or SAC`} disabled={locked} inputMode="numeric" maxLength={8} value={l.hsnSac ?? ''} onChange={(e) => set(i, { hsnSac: e.target.value.replace(/\D/g, '') })} /></td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} quantity`} disabled={disabled} className="text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: dec(e.target.value) })} /></td>

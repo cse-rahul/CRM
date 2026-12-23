@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight, Boxes, CalendarClock, CheckCircle2, Circle, FileText, Handshake, PackageOpen, Phone, Plus, Receipt, Repeat, Rocket,
   ShoppingCart, Sparkles, Table2, Target, Trophy, Truck, BarChart3,
+  ShieldCheck,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -13,6 +14,8 @@ import { useAuth } from '@/lib/auth';
 import { formatCalendarDate, inr, inrCompact, unitName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { VendorReport } from '@/pages/VendorReportPage';
+import type { CoverageReport } from '@/pages/CoverageReportPage';
+import { CoverageBadge } from '@/components/records/coverage';
 
 interface Dashboard {
   today: string;
@@ -115,6 +118,11 @@ export function DashboardPage() {
     queryKey: ['reports', 'vendors', 'thisMonth'],
     queryFn: ({ signal }) => api<VendorReport>('/reports/vendors?period=thisMonth', { signal }),
     enabled: can('PURCHASE_ORDER', 'view') || can('INVOICE', 'view'),
+  });
+  const renewals = useQuery({
+    queryKey: ['coverage', 'due', '', '60', ''],
+    queryFn: ({ signal }) => api<CoverageReport>('/reports/coverage?status=due&within=60', { signal }),
+    enabled: can('INVOICE', 'view'),
   });
   if (q.isPending) return <PageSkeleton />;
   if (q.error) return <div className="p-6"><ErrorAlert error={q.error} /></div>;
@@ -284,6 +292,23 @@ export function DashboardPage() {
                 ))}
               </ul>
             )}
+          </Card>
+        )}
+        {renewals.data && renewals.data.summary.due + renewals.data.summary.expired > 0 && (
+          <Card>
+            <CardHeader title="Warranty & renewals due" description={`Ending in the next ${renewals.data.within} days; ${renewals.data.summary.expired} already expired`} icon={<ShieldCheck />}
+              actions={<Link to="/reports/coverage" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">Register <ArrowUpRight className="size-3" /></Link>} />
+            <ul className="divide-y divide-slate-100">
+              {renewals.data.rows.slice(0, 5).map((r) => (
+                <li key={r.lineId}>
+                  <Link to={`/invoices/${r.invoice.id}?tab=lines`} className="flex items-center justify-between gap-3 px-5 py-2 text-sm hover:bg-slate-50">
+                    <span className="min-w-0 truncate text-slate-700"><span className="font-medium text-slate-900">{r.account.name}</span> · {r.coverageType} · {r.description}</span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">{r.coverageEnd && formatCalendarDate(r.coverageEnd)}<CoverageBadge status={r.status} /></span>
+                  </Link>
+                </li>
+              ))}
+              {!renewals.data.rows.length && <li className="px-5 py-3 text-sm text-slate-500">Nothing ends in the next {renewals.data.within} days.</li>}
+            </ul>
           </Card>
         )}
         {vendors.data && vendors.data.vendors.some((v) => v.vendorId) && (

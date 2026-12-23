@@ -239,7 +239,7 @@ export interface LineSnapshot {
 export interface DocLine {
   id?: string;
   productId?: string | null;
-  product?: ({ id: string; name: string; category?: string; billingType?: string } & PriceBook) | null;
+  product?: ({ id: string; name: string; category?: string; billingType?: string; warrantyMonths?: number | null } & PriceBook) | null;
   description: string;
   /** Recurring lines: Monthly, Quarterly, Half-yearly or Annual. */
   billingTerm?: Term | null;
@@ -252,6 +252,10 @@ export interface DocLine {
   snapshot?: LineSnapshot | null;
   /** Invoice lines: the order line they bill. */
   orderLineId?: string | null;
+  /** Invoice lines: what the line covers (Warranty, AMC, Subscription, Support) and from when to when. */
+  coverageType?: string | null;
+  coverageStart?: string | null;
+  coverageEnd?: string | null;
   serviceStart?: string | null;
   serviceEnd?: string | null;
   termEnd?: string | null;

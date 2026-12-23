@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { DeliverDialog, InvoiceShipFields, shipBody, shipReady, useInvoiceStock, useRecordFeatures, type ShipInput } from '@/components/records/features';
 import { ActivitiesPanel, NotesPanel, ParticipantsCard, useNotes } from '@/components/records/activities';
 import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
+import { CoverageDialog, coverageText } from '@/components/records/coverage';
 import { RelatedList } from '@/components/records/RelatedList';
 import { EmailsPanel, SendEmailDialog } from '@/components/records/DocumentEmail';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
@@ -57,6 +58,11 @@ function eventVerb(action: string, meta: Record<string, unknown>): { text: strin
     case 'SEATS_PENDING': return { text: 'Licences recorded; they reach the subscription when payment is confirmed' };
     case 'INVOICE_CANCELLED': return { text: `Invoice cancelled${typeof meta.reason === 'string' && meta.reason ? `: ${meta.reason}` : ''}${n('reversed') ? '; licences taken back' : ''}` };
     case 'PAYMENT_REVERSED': return { text: 'Marked unpaid' };
+    case 'COVERAGE_CHANGED': {
+      const to = (meta.to ?? {}) as { type?: string | null; start?: string | null; end?: string | null };
+      const what = coverageText({ coverageType: to.type ?? null, coverageStart: to.start ?? null, coverageEnd: to.end ?? null });
+      return { text: `Coverage of “${String(meta.line ?? 'a line')}” ${what ? `set to ${what}` : 'removed'}` };
+    }
     case 'PAYMENT_CONFIRMED': return { text: `Payment confirmed${n('appliedChanges') ? '; pending licences applied' : ''}` };
     case 'NOTE_ADDED': case 'NOTE_UPDATED': case 'NOTE_DELETED': {
       const verb = action === 'NOTE_ADDED' ? 'Note added' : action === 'NOTE_UPDATED' ? 'Note edited' : 'Note deleted';
@@ -193,7 +199,7 @@ function StagePath({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   );
 }
 
-function LinesTable({ row }: { row: RecordRow }) {
+function LinesTable({ row, onCoverage }: { row: RecordRow; onCoverage?: (line: DocLine) => void }) {
   const lines = (row.lines as (DocLine & { serviceStart?: string | null; serviceEnd?: string | null; termEnd?: string | null; deliveredQty?: string; receivedQty?: string })[] | undefined) ?? [];
   const intra = row.taxMode === 'INTRA';
   const money = (v: unknown) => inr(String(v ?? '0'));
@@ -225,6 +231,16 @@ function LinesTable({ row }: { row: RecordRow }) {
                     <p className="text-xs text-slate-500">
                       {l.billingTerm && <Badge tone="sky" className="mr-1.5">{l.billingTerm}</Badge>}
                       Billed {formatCalendarDate(l.serviceStart)}{l.serviceEnd ? ` to ${formatCalendarDate(l.serviceEnd)}` : ''}{l.termEnd ? ` · subscription ends ${formatCalendarDate(l.termEnd)}` : ''}
+                    </p>
+                  )}
+                  {(coverageText(l) || onCoverage) && (
+                    <p className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                      {coverageText(l) && <span>{coverageText(l)}</span>}
+                      {onCoverage && (
+                        <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => onCoverage(l)}>
+                          {l.coverageType ? 'Edit coverage' : 'Add warranty / coverage'}
+                        </button>
+                      )}
                     </p>
                   )}
                   {l.deliveredQty !== undefined && Number(l.deliveredQty) > 0 && <Badge tone="green" className="mt-1">Delivered {Number(l.deliveredQty)}</Badge>}
@@ -350,6 +366,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onError: (err) => toast(err instanceof Error ? err.message : 'Conversion failed', 'error'),
   });
 
+  const [coverLine, setCoverLine] = useState<DocLine | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const invoiceMove = useMutation({
@@ -629,7 +646,9 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           {tab === 'notes' && canNotes && <NotesPanel module={meta.module} recordId={row.id} />}
           {tab === 'emails' && emailPath && <EmailsPanel path={emailPath} id={row.id} />}
           {tab === 'timeline' && <Timeline path={meta.path} id={row.id} labels={labels} recordLabel={meta.label} />}
-          {tab === 'lines' && meta.features.lines && <LinesTable row={row} />}
+          {tab === 'lines' && meta.features.lines && (
+            <LinesTable row={row} onCoverage={meta.module === 'INVOICE' && issued && statusValue !== 'Cancelled' && meta.can.edit ? setCoverLine : undefined} />
+          )}
           {tab === 'related' && meta.related.map((r) => (
             <RelatedList key={r.module + r.field} module={r.module} path={r.path} field={r.field} label={r.label} parentId={row.id} parentTitle={title} parent={row} />
           ))}
@@ -654,6 +673,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
           <ErrorAlert error={issueStock.error ?? issue.error} />
         </div>
       </Dialog>
+
+      {meta.module === 'INVOICE' && <CoverageDialog invoiceId={row.id} line={coverLine} onClose={() => setCoverLine(null)} />}
 
       <Dialog open={cancelling} onClose={() => setCancelling(false)} title="Cancel invoice?"
         footer={<><Button variant="outline" onClick={() => setCancelling(false)}>Keep it</Button><Button variant="destructive" loading={cancelInvoice.isPending} onClick={() => cancelInvoice.mutate()}>Cancel invoice</Button></>}>

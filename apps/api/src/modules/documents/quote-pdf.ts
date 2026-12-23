@@ -20,6 +20,7 @@ export interface QuoteSnapshot {
     description: string; hsnSac: string | null; quantity: string; unit: string | null; unitPrice: string; discountPercent: string;
     taxRate: string; taxable: string; total: string; billingTerm: string | null; serviceStart: string | null; termEnd: string | null;
     snapshot: Record<string, unknown> | null;
+    coverageType?: string | null; coverageStart?: string | null; coverageEnd?: string | null;
   }[];
 }
 interface Address { line1?: string; line2?: string; city?: string; stateCode?: string; pincode?: string }
@@ -141,7 +142,10 @@ function renderDocumentPdf(s: QuoteSnapshot, o: PdfOptions): Promise<Buffer> {
         ? `\nList ${rupees(sn.listPrice ?? l.unitPrice)} per user per ${periodWord(l.billingTerm)} × ${sn.remainingDays}/${sn.cycleDays} days`
         : l.billingTerm && l.serviceStart ? `\n${l.billingTerm}, ${day(l.serviceStart)}${l.termEnd ? ` to ${day(l.termEnd)}` : ''}` : '';
       const disc = Number(l.discountPercent) ? `\nDiscount ${Number(l.discountPercent)}%` : '';
-      row([String(i + 1), `${l.description}${detail}${disc}`, l.hsnSac ?? '', String(Number(l.quantity)), rupees(l.unitPrice).replace('Rs. ', ''), String(Number(l.taxRate)), rupees(l.taxable).replace('Rs. ', '')]);
+      // Hardware warranty, AMC or support cover (a licence's term already shows above).
+      const cover = l.coverageType && l.coverageType !== 'Subscription' && (l.coverageStart || l.coverageEnd)
+        ? `\n${l.coverageType}: ${l.coverageStart ? day(l.coverageStart) : 'from delivery'}${l.coverageEnd ? ` to ${day(l.coverageEnd)}` : ''}` : '';
+      row([String(i + 1), `${l.description}${detail}${cover}${disc}`, l.hsnSac ?? '', String(Number(l.quantity)), rupees(l.unitPrice).replace('Rs. ', ''), String(Number(l.taxRate)), rupees(l.taxable).replace('Rs. ', '')]);
     });
 
     // Totals.

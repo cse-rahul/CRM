@@ -39,6 +39,8 @@ export const INVOICE_STATUSES = ['Draft', 'Issued', 'Paid', 'Sent', 'Converted',
 export const INVOICE_TYPES = ['Tax invoice', 'Proforma'] as const;
 export const DEAL_KINDS = ['NEW', 'UPSELL', 'CROSS_SELL', 'RENEWAL'] as const;
 export const SUBSCRIPTION_ACTIONS = ['ADD_SEATS', 'RENEWAL'] as const;
+/** What an invoice line covers the customer for, and from when to when (entered by hand; editable after issue). */
+export const COVERAGE_TYPES = ['Warranty', 'AMC', 'Subscription', 'Support'] as const;
 export const ORDER_TYPES = ['New', 'Add-on', 'Renewal'] as const;
 export const BILLING_TYPES = ['One-time', 'Recurring'] as const;
 export const BILLING_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly'] as const;
@@ -266,6 +268,8 @@ const PRODUCT: ModuleDef = {
     })),
     { name: 'termMonths', label: 'Subscription term (months)', type: 'integer', section: 'Price book', defaultValue: 12,
       visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'How long a new subscription runs, e.g. 12 or 36. Add-ons end on the same date.' },
+    { name: 'warrantyMonths', label: 'Warranty (months)', type: 'integer', max: 120, section: 'Product information',
+      visibleWhen: { field: 'category', in: ['Hardware'] }, hint: 'Suggests the warranty end date on invoice lines; the start date is entered on the invoice (delivery or invoice date).' },
     { name: 'unit', label: 'Unit', type: 'text', maxLength: 20, section: 'Pricing and tax', hint: 'A name such as Nos, Users or Licences, shown after the quantity. Not a number.' },
     { name: 'hsnSac', label: 'HSN / SAC', type: 'text', maxLength: 8, section: 'Pricing and tax', list: true },
     { name: 'taxRate', label: 'GST rate (%)', type: 'percent', section: 'Pricing and tax', list: true, defaultValue: '18' },
@@ -381,6 +385,10 @@ export const LineInput = z.object({
   orderLineId: zUuid.nullable().optional(),
   /** Purchase order lines: the line of the order's sales order this line buys for. */
   salesOrderLineId: zUuid.nullable().optional(),
+  /** Invoice lines: what the line covers (warranty, AMC, subscription, support) and from when to when. */
+  coverageType: z.enum(COVERAGE_TYPES).nullable().optional(),
+  coverageStart: zLocalDate.nullable().optional(),
+  coverageEnd: zLocalDate.nullable().optional(),
 }).strict();
 export type LineInput = z.infer<typeof LineInput>;
 

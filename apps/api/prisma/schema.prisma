@@ -975,6 +975,8 @@ model Product {
   priceAnnual       Decimal?   @db.Decimal(14, 2)
   /// Licence term, e.g. 12 or 36 months.
   termMonths        Int?
+  /// Hardware: warranty in months, used to suggest a line's coverage end date.
+  warrantyMonths    Int?
   /// ANYTIME_WITH_CREDIT, WINDOW_THEN_RENEWAL or RENEWAL_ONLY.
   reductionPolicy   String?
   isActive          Boolean    @default(true)
@@ -1374,6 +1376,10 @@ model InvoiceLine {
   /// Stock taken out when the invoice was issued (organisation set to take stock out on invoice), and its serials.
   shippedQty         Decimal         @default(0) @db.Decimal(14, 3)
   serials            String[]        @default([])
+  /// Warranty, AMC, Subscription or Support: the period the customer is covered for. Editable after issue.
+  coverageType       String?
+  coverageStart      DateTime?       @db.Date
+  coverageEnd        DateTime?       @db.Date
 
   @@index([invoiceId])
   @@index([parentLineId])

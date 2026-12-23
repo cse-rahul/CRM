@@ -46,8 +46,15 @@ const LINE_FIELDS: FieldDef[] = [
   ...['quantity', 'deliveredQty', 'receivedQty'].map((name): FieldDef => ({ name, label: name, type: 'quantity', section: '' })),
   ...['unitPrice', 'taxable', 'cgst', 'sgst', 'igst', 'total'].map((name): FieldDef => ({ name, label: name, type: 'currency', section: '' })),
   ...['discountPercent', 'taxRate'].map((name): FieldDef => ({ name, label: name, type: 'percent', section: '' })),
-  ...['serviceStart', 'serviceEnd', 'termEnd'].map((name): FieldDef => ({ name, label: name, type: 'date', section: '' })),
+  ...['serviceStart', 'serviceEnd', 'termEnd', 'coverageStart', 'coverageEnd'].map((name): FieldDef => ({ name, label: name, type: 'date', section: '' })),
 ];
+
+/** A line's coverage, checked: dates need a type, and the end is on or after the start. */
+export function coverageProblem(l: { coverageType?: string | null; coverageStart?: string | null; coverageEnd?: string | null }): { field: string; message: string } | null {
+  if (!l.coverageType && (l.coverageStart || l.coverageEnd)) return { field: 'coverageType', message: 'Choose what the dates cover: warranty, AMC, subscription or support' };
+  if (l.coverageStart && l.coverageEnd && l.coverageEnd < l.coverageStart) return { field: 'coverageEnd', message: 'The coverage must end on or after its start' };
+  return null;
+}
 
 const TAX_ERRORS: Record<string, string> = {
   INVALID_CUSTOMER_GSTIN: 'The customer GSTIN is not valid',
@@ -124,7 +131,7 @@ export class DocumentsService implements OnModuleInit {
       where: { [DOCS[m].parentKey]: id },
       orderBy: { sortOrder: 'asc' },
       include: {
-        product: { select: { id: true, name: true, category: true, trackInventory: true, trackSerial: true, billingType: true, priceMonthly: true, priceQuarterly: true, priceHalfYearly: true, priceAnnual: true } },
+        product: { select: { id: true, name: true, category: true, trackInventory: true, trackSerial: true, billingType: true, warrantyMonths: true, priceMonthly: true, priceQuarterly: true, priceHalfYearly: true, priceAnnual: true } },
       },
     });
     return rows.map((r) => {
@@ -262,7 +269,11 @@ export class DocumentsService implements OnModuleInit {
         ...(m === 'PURCHASE_ORDER' ? { salesOrderLineId: r.salesOrderLineId as string | null } : {
           ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), billingTerm: r.billingTerm as LineInput['billingTerm'], serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
           subscriptionId: r.subscriptionId as string | null, subscriptionAction: r.subscriptionAction as LineInput['subscriptionAction'],
-          snapshot: (r.snapshot as LineSnapshot | null) ?? null, ...(m === 'INVOICE' ? { orderLineId: r.orderLineId as string | null } : {}),
+          snapshot: (r.snapshot as LineSnapshot | null) ?? null,
+          ...(m === 'INVOICE' ? {
+            orderLineId: r.orderLineId as string | null, coverageType: r.coverageType as LineInput['coverageType'],
+            coverageStart: ymd(r.coverageStart), coverageEnd: ymd(r.coverageEnd),
+          } : {}),
         }),
       }));
     } else {
@@ -396,6 +407,19 @@ export class DocumentsService implements OnModuleInit {
       }
       out.push({ ...l, billingTerm: null, serviceStart: null, termEnd: null, gross: plain() });
     }
+    for (const [i, l] of out.entries()) {
+      if (m !== 'INVOICE') {
+        if (l.coverageType || l.coverageStart || l.coverageEnd) throw lineError(i, 'coverageType', 'Warranty and coverage dates go on the invoice');
+        continue;
+      }
+      // A licence or AMC line covers its subscription term unless the line says otherwise.
+      if (!l.coverageType && l.billingTerm && l.serviceStart && l.termEnd) {
+        const category = l.productId ? products.get(l.productId)?.category : undefined;
+        Object.assign(l, { coverageType: category === 'AMC' ? 'AMC' : 'Subscription', coverageStart: l.serviceStart, coverageEnd: l.termEnd });
+      }
+      const problem = coverageProblem(l);
+      if (problem) throw lineError(i, problem.field, problem.message);
+    }
     return out;
   }
 
@@ -458,7 +482,9 @@ export class DocumentsService implements OnModuleInit {
           termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
           subscriptionId: l.subscriptionId ?? null, subscriptionAction: l.subscriptionAction ?? null,
           snapshot: l.snapshot ? (l.snapshot as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-          ...(m === 'INVOICE' ? { orderLineId: l.orderLineId ?? null } : {}),
+          ...(m === 'INVOICE' ? {
+            orderLineId: l.orderLineId ?? null, coverageType: l.coverageType ?? null, coverageStart: asDate(l.coverageStart), coverageEnd: asDate(l.coverageEnd),
+          } : {}),
         });
       }
       if (l.id && current.has(l.id) && !kept.has(l.id)) {
@@ -557,6 +583,7 @@ export class DocumentsService implements OnModuleInit {
       ...(l.subscriptionId ? { subscriptionId: l.subscriptionId, subscriptionAction: l.subscriptionAction } : {}),
       ...(l.snapshot ? { snapshot: l.snapshot } : {}),
       orderLineId: (l.orderLineId as string | null) ?? null,
+      ...(l.coverageType ? { coverageType: l.coverageType, coverageStart: l.coverageStart ?? null, coverageEnd: l.coverageEnd ?? null } : {}),
     }));
     const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
     const custom = await this.mappings.apply('INVOICE', 'INVOICE', src);
