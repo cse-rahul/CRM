@@ -3,7 +3,7 @@ import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   ChartColumn, Lock, Warehouse, X, type LucideIcon,
-  ShieldCheck, Trophy, MapPin, MapPinned,
+  ShieldCheck, Trophy, MapPin, MapPinned, Bike,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -41,6 +41,7 @@ const GROUPS: { label: string; items: NavEntry[] }[] = [
       { module: 'TASK' }, { module: 'MEETING' }, { module: 'CALL' },
       { page: 'field-day', label: 'My day', icon: MapPin, to: '/field', requires: 'MEETING' },
       { page: 'field-report', label: 'Field visits', icon: MapPinned, to: '/reports/field-visits', requires: 'MEETING' },
+      { page: 'conveyance', label: 'Conveyance', icon: Bike, to: '/conveyance', requires: 'MEETING' },
     ],
   },
   {

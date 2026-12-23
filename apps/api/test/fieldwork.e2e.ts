@@ -89,3 +89,57 @@ describe('field visits (DSR)', () => {
     expect((await get(other, '/reports/field-visits').expect(200)).body.days).toEqual([]);
   });
 });
+
+describe('conveyance claims', () => {
+  const istToday = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const patch = (u: TestUser, path: string, body: object) => w.http().patch(api(path)).set(bearer(u)).send(body);
+
+  it('claims ended days at the vehicle rate, approved by the manager and paid by an admin', async () => {
+    const admin = await w.user({ role: 'ceo', profile: 'Administrator', name: 'Asha Admin' });
+    expect((await patch(manager, '/conveyance/rates', { rates: { 'Two-wheeler': '5' } }).expect((r) => { if (![400, 403].includes(r.status)) throw new Error(String(r.status)); })));
+    await patch(admin, '/conveyance/rates', { rates: { 'Two-wheeler': '5', 'Four-wheeler': '12', 'Public transport': '0', 'Company vehicle': '0' } }).expect(200);
+
+    const today = istToday();
+    const mine = (await get(exec, `/conveyance?from=${today}&to=${today}`).expect(200)).body;
+    expect(mine.rates['Two-wheeler']).toBe('5.00');
+    expect(mine.unclaimed).toMatchObject({ totalKm: '9.50', amount: '47.50' });
+    expect(mine.unclaimed.lines[0]).toMatchObject({ vehicle: 'Two-wheeler', km: '9.50', rate: '5.00', amount: '47.50', manual: true, manualReason: 'Odometer' });
+
+    const claim = (await post(exec, '/conveyance/claims', { from: today, to: today }).expect(201)).body;
+    expect(claim).toMatchObject({ status: 'Submitted', amount: '47.50', canWithdraw: true, canDecide: false });
+    expect((await post(exec, '/conveyance/claims', { from: today, to: today }).expect(409)).body.code).toBe('NOTHING_TO_CLAIM');
+    // A claimed day is fixed.
+    const dayId = claim.lines[0].fieldDayId;
+    expect((await patch(exec, `/field/days/${dayId}`, { manualKm: '30', manualReason: 'More' }).expect(409)).body.code).toBe('DAY_CLAIMED');
+
+    // Not the person themself, not a peer.
+    await post(exec, `/conveyance/claims/${claim.id}/approve`, {}).expect(403);
+    await post(other, `/conveyance/claims/${claim.id}/approve`, {}).expect(404);
+    expect((await get(manager, '/conveyance/claims?status=Submitted').expect(200)).body.claims.map((c: { id: string; canDecide: boolean }) => [c.id, c.canDecide])).toEqual([[claim.id, true]]);
+    expect((await post(manager, `/conveyance/claims/${claim.id}/reject`, {}).expect(400)).body.details[0].path).toBe('note');
+
+    await post(manager, `/conveyance/claims/${claim.id}/pay`, {}).expect(403);
+    const approved = (await post(manager, `/conveyance/claims/${claim.id}/approve`, { note: 'OK' }).expect(200)).body;
+    expect(approved).toMatchObject({ status: 'Approved', decidedBy: { name: 'Mona Manager' }, canPay: false });
+    expect((await post(manager, `/conveyance/claims/${claim.id}/approve`, {}).expect(409)).body.code).toBe('CLAIM_DECIDED');
+    await w.http().delete(api(`/conveyance/claims/${claim.id}`)).set(bearer(exec)).expect(409);
+    const paid = (await post(admin, `/conveyance/claims/${claim.id}/pay`, { reference: 'NEFT 123' }).expect(200)).body;
+    expect(paid).toMatchObject({ status: 'Paid', paymentReference: 'NEFT 123', paidBy: { name: 'Asha Admin' } });
+  });
+
+  it('frees the days of a rejected or withdrawn claim', async () => {
+    const today = istToday();
+    // The paid claim above holds today's day; a new person's day shows the flow on its own.
+    await post(other, '/field/consent', { agree: true }).expect(200);
+    await post(other, '/field/day/start', { startFrom: 'Home', vehicle: 'Four-wheeler', ...PUNE }).expect(201);
+    await post(other, '/field/day/end', { ...AWAY, manualKm: '10', manualReason: 'Odometer' }).expect(200);
+    const c1 = (await post(other, '/conveyance/claims', { from: today, to: today }).expect(201)).body;
+    expect(c1.amount).toBe('120.00');
+    await w.http().delete(api(`/conveyance/claims/${c1.id}`)).set(bearer(other)).expect(200);
+    const c2 = (await post(other, '/conveyance/claims', { from: today, to: today, notes: 'Again' }).expect(201)).body;
+    await post(manager, `/conveyance/claims/${c2.id}/reject`, { note: 'Attach the odometer photo' }).expect(200);
+    const again = (await get(other, `/conveyance?from=${today}&to=${today}`).expect(200)).body;
+    expect(again.unclaimed.totalKm).toBe('10.00');
+    expect(again.claims.map((c: { status: string }) => c.status)).toEqual(['Rejected']);
+  });
+});
