@@ -39,6 +39,20 @@ describe('customer visits', () => {
     expect(r.visits[0]).toMatchObject({ day: today, type: 'Field visit', outcome: 'Cheque on Friday', nextAction: 'Collect cheque' });
     expect(r.people).toEqual([expect.objectContaining({ user: expect.objectContaining({ name: 'Esha Exec' }), visits: 2, customers: 1 })]);
     expect((await get(manager, `/reports/visits?from=${today}&to=${today}&type=Field%20visit`).expect(200)).body.visits).toHaveLength(1);
+    // The same visits as a file.
+    const csv = await get(manager, `/reports/visits/export?from=${today}&to=${today}&format=csv`).buffer(true).parse((res, cb) => { let b = ''; res.on('data', (c: Buffer) => { b += c; }); res.on('end', () => cb(null, b)); });
+    {
+      expect(csv.status).toBe(200);
+      expect(csv.headers['content-type']).toContain('text/csv');
+      const lines = String(csv.body).replace(/^\ufeff/, '').trim().split(/\r?\n/);
+      expect(lines[0]).toContain('Salesperson');
+      expect(lines).toHaveLength(3);
+      expect(lines[1]).toContain('Payment Follow-up');
+    }
+    const xlsx = await get(manager, `/reports/visits/export?from=${today}&to=${today}`).expect(200);
+    expect(xlsx.headers['content-disposition']).toContain(`customer-visits-${today}-to-${today}.xlsx`);
+    // An executive's profile does not export by default.
+    await get(exec, `/reports/visits/export?from=${today}&to=${today}`).expect(403);
     // A peer does not see another executive's visits.
     expect((await get(other, `/reports/visits?from=${today}&to=${today}`).expect(200)).body.visits).toEqual([]);
   });

@@ -1,5 +1,12 @@
-import { Controller, Get, Injectable, Query } from '@nestjs/common';
+import { Controller, Get, Injectable, Query, Res } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { RequestContext } from '../../core/context/request-context';
+import { csvSink, xlsxSink } from '../../core/transfer/export';
+import { safeText } from '../../core/transfer/csv';
+import { XLSX_TYPE } from '../../core/transfer/xlsx';
 import { AccessService } from '../../core/access/access.service';
 import { DatabaseService } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
@@ -15,6 +22,7 @@ export const VisitReportQuery = z.object({
   userId: z.string().uuid().optional(),
   type: z.enum(MEETING_TYPES).optional(),
 }).strict();
+export const VisitExportQuery = VisitReportQuery.extend({ format: z.enum(['csv', 'xlsx']).default('xlsx') }).strict();
 
 /** Start and end (exclusive) of India days as instants. */
 const istBounds = (from: string, to: string) => ({
@@ -69,6 +77,37 @@ export class VisitReportService {
       .map(([purpose, count]) => ({ purpose, count })).sort((a, b) => b.count - a.count);
     return { from, to, users, visits, people, purposes };
   }
+
+  /** The report's visits as an Excel or CSV file, one row per visit; needs the right to export meetings. */
+  async export(q: z.infer<typeof VisitExportQuery>, res: Response) {
+    await this.access.assertCan('MEETING', 'export');
+    const { format, ...filters } = q;
+    const r = await this.report(filters);
+    const xlsx = format === 'xlsx';
+    res.setHeader('Content-Type', xlsx ? XLSX_TYPE : 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="customer-visits-${r.from}-to-${r.to}.${xlsx ? 'xlsx' : 'csv'}"`);
+    const sink = xlsx ? xlsxSink(res, 'Customer visits') : csvSink(res);
+    // CSV cells are guarded against spreadsheet formulas; the Excel writer stores text as text.
+    const text = (v: string | null | undefined) => (xlsx ? v ?? '' : safeText(v ?? ''));
+    const time = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(11, 16);
+    sink.header(['Date', 'Time', 'Salesperson', 'Customer', 'Contact', 'Type', 'Purpose', 'Status', 'Outcome', 'Next action', 'Follow-up date', 'Subject']);
+    for (const v of r.visits) {
+      sink.row([v.day, time(v.startsAt), text(v.user?.name), text(v.customer?.name), text(v.contact?.name), v.type, text(v.purpose), v.status,
+        text(v.outcome), text(v.nextAction), v.followUpDate ?? '', text(v.title)]);
+    }
+    await this.db.tx(async (tx) => {
+      const state = RequestContext.get();
+      const p = RequestContext.principal();
+      await tx.auditEvent.create({
+        data: {
+          tenantId: p.tenantId, module: 'MEETING', recordId: randomUUID(), action: 'EXPORT', actorType: p.actorType, actorId: p.userId,
+          requestId: state?.requestId ?? null, ip: state?.ip ?? null,
+          metadata: { report: 'customer-visits', rows: r.visits.length, format, ...filters } as Prisma.InputJsonValue,
+        },
+      });
+    }).catch(() => undefined);
+    sink.end();
+  }
 }
 
 @Controller('reports/visits')
@@ -77,4 +116,7 @@ export class VisitReportController {
 
   @Get()
   report(@Query(new ZodPipe(VisitReportQuery)) q: z.infer<typeof VisitReportQuery>) { return this.svc.report(q); }
+
+  @Get('export')
+  export(@Query(new ZodPipe(VisitExportQuery)) q: z.infer<typeof VisitExportQuery>, @Res() res: Response) { return this.svc.export(q, res); }
 }

@@ -46,13 +46,13 @@ const ExportQuery = z.object({
 type ExportQuery = z.infer<typeof ExportQuery>;
 
 /** Where export rows go: a CSV text stream (cells already as cellText) or an Excel sheet (cells as cellValue). */
-interface RowSink {
+export interface RowSink {
   header(labels: string[]): void;
   row(cells: XCell[]): void;
   end(): void;
 }
 
-function csvSink(res: Response): RowSink {
+export function csvSink(res: Response): RowSink {
   return {
     header: (labels) => res.write(BOM + csvLine(labels)),
     row: (cells) => res.write(csvLine(cells.map((v) => String(v ?? '')))),
@@ -60,7 +60,7 @@ function csvSink(res: Response): RowSink {
   };
 }
 
-function xlsxSink(res: Response, name: string): RowSink {
+export function xlsxSink(res: Response, name: string): RowSink {
   const w = new XlsxWriter((chunk, final) => { res.write(Buffer.from(chunk)); if (final) res.end(); });
   let sheet: ReturnType<XlsxWriter['sheet']> | undefined;
   return {

@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { MapPin } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, MapPin } from 'lucide-react';
+import { useState } from 'react';
+import { useToast } from '@/components/Toast';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Badge, Card, EmptyState, ErrorAlert, Input, PageHeader, PageSkeleton, Select } from '@/components/ui';
-import { api } from '@/lib/api';
+import { Badge, Button, Card, EmptyState, ErrorAlert, Input, Menu, MenuItem, PageHeader, PageSkeleton, Select } from '@/components/ui';
+import { api, downloadFile } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { formatCalendarDate } from '@/lib/format';
 
 interface Person { id: string; name: string; role: { name: string } | null }
@@ -31,6 +34,19 @@ export function VisitsReportPage() {
   const qs = new URLSearchParams({ from, to, ...(userId ? { userId } : {}), ...(type ? { type } : {}) });
   const q = useQuery({ queryKey: ['reports', 'visits', qs.toString()], queryFn: ({ signal }) => api<VisitReport>(`/reports/visits?${qs}`, { signal }) });
   const d = q.data;
+  const { can } = useAuth();
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
+  const exportAs = async (format: 'xlsx' | 'csv') => {
+    setExporting(true);
+    try {
+      await downloadFile(`/reports/visits/export?${qs}&format=${format}`, `customer-visits-${from}-to-${to}.${format}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Export failed', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
   const days = d ? [...new Set(d.visits.map((v) => v.day))] : [];
   return (
     <div className="mx-auto max-w-[1400px] p-4 sm:p-6">
@@ -47,6 +63,16 @@ export function VisitsReportPage() {
               <option value="">All types</option>
               {['Field visit', 'Meeting', 'Online'].map((t) => <option key={t}>{t}</option>)}
             </Select>
+            {can('MEETING', 'export') && (
+              <Menu button={(t) => <Button variant="outline" loading={exporting} disabled={!d?.visits.length} onClick={t}><Download className="size-4" /> Export</Button>}>
+                {(close) => (
+                  <>
+                    <MenuItem icon={<FileSpreadsheet />} onClick={() => { close(); void exportAs('xlsx'); }}>Excel (.xlsx)</MenuItem>
+                    <MenuItem icon={<FileText />} onClick={() => { close(); void exportAs('csv'); }}>CSV</MenuItem>
+                  </>
+                )}
+              </Menu>
+            )}
           </div>
         )} />
       {q.isPending ? <PageSkeleton /> : q.error ? <ErrorAlert error={q.error} /> : !d ? null : !d.visits.length ? (
