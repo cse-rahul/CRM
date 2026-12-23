@@ -53,6 +53,15 @@ export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
 /** Whose address a sales document is billed or shipped to. */
 export const ADDRESS_PARTIES = ['Account', 'End customer'] as const;
 export const MEETING_TYPES = ['Meeting', 'Field visit', 'Online'] as const;
+/** Where an online meeting is held (the organisation can add its own). */
+export const ONLINE_PLATFORMS = ['Microsoft Teams', 'Zoom', 'Google Meet', 'Other'] as const;
+/** Fields that belong to one kind of meeting only: shown for it, and cleared when the meeting becomes another kind. */
+export const MEETING_TYPE_FIELDS: Record<string, readonly (typeof MEETING_TYPES)[number][]> = {
+  location: ['Meeting', 'Field visit'],
+  onlinePlatform: ['Online'], meetingLink: ['Online'],
+  visitPurpose: ['Field visit'], outcome: ['Field visit'], nextAction: ['Field visit'], followUpDate: ['Field visit'],
+};
+const forTypes = (name: string) => ({ visibleWhen: { field: 'meetingType', in: MEETING_TYPE_FIELDS[name]! } });
 /** Why a salesperson meets a customer (the organisation can add its own). */
 export const VISIT_PURPOSES = [
   'Demo / POC', 'General Meeting', 'Future Requirement', 'Payment Follow-up', 'Contract Renewal Discussion', 'Training / User Adoption',
@@ -637,15 +646,17 @@ const MEETING: ModuleDef = {
     { name: 'startsAt', label: 'From', type: 'datetime', required: true, section: 'Meeting information', list: true },
     { name: 'endsAt', label: 'To', type: 'datetime', required: true, section: 'Meeting information', list: true },
     { name: 'allDay', label: 'All day', type: 'boolean', section: 'Meeting information', defaultValue: false },
-    { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: 'An address, a room, or a video call link.' },
+    { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting',
+      hint: 'Online asks for the platform and link; a field visit for the place and the visit details.' },
+    { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: "The customer's address or a room.", ...forTypes('location') },
+    { name: 'onlinePlatform', label: 'Platform', type: 'picklist', options: ONLINE_PLATFORMS, editableOptions: { set: 'onlinePlatform' }, section: 'Meeting information', ...forTypes('onlinePlatform') },
+    { name: 'meetingLink', label: 'Meeting link', type: 'url', section: 'Meeting information', hint: 'The Teams, Zoom or Meet link to join.', ...forTypes('meetingLink') },
     { name: 'status', label: 'Status', type: 'picklist', options: MEETING_STATUSES, section: 'Meeting information', list: true, defaultValue: 'Planned' },
-    { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting' },
     { ...owner('Meeting information'), label: 'Host' },
-    { name: 'visitPurpose', label: 'Purpose', type: 'picklist', options: VISIT_PURPOSES, editableOptions: { set: 'visitPurpose' }, section: 'Visit details', list: true },
-    { name: 'outcome', label: 'Outcome', type: 'textarea', section: 'Visit details',
-      hint: 'What was discussed and agreed.' },
-    { name: 'nextAction', label: 'Next action', type: 'text', maxLength: 300, section: 'Visit details' },
-    { name: 'followUpDate', label: 'Follow-up date', type: 'date', section: 'Visit details' },
+    { name: 'visitPurpose', label: 'Purpose', type: 'picklist', options: VISIT_PURPOSES, editableOptions: { set: 'visitPurpose' }, section: 'Visit details', list: true, ...forTypes('visitPurpose') },
+    { name: 'outcome', label: 'Outcome', type: 'textarea', section: 'Visit details', hint: 'What was discussed and agreed.', ...forTypes('outcome') },
+    { name: 'nextAction', label: 'Next action', type: 'text', maxLength: 300, section: 'Visit details', ...forTypes('nextAction') },
+    { name: 'followUpDate', label: 'Follow-up date', type: 'date', section: 'Visit details', ...forTypes('followUpDate') },
     ...activityLinks('Related to'),
     ...reminderRepeat('before'),
     { name: 'description', label: 'Agenda', type: 'textarea', section: 'Description' },

@@ -2053,6 +2053,9 @@ model Meeting {
   /// Meeting, Field visit or Online.
   meetingType     String               @default("Meeting")
   /// Field visits: why (Demo / POC, Payment follow-up…), what came of it, the next step and when.
+  /// Online meetings: Microsoft Teams, Zoom, Google Meet or Other, and the joining link.
+  onlinePlatform  String?
+  meetingLink     String?
   visitPurpose    String?
   outcome         String?
   nextAction      String?

@@ -5,6 +5,7 @@ import { AppError } from '../../core/errors/app-error';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { NotificationsService } from './notifications';
 import { makeNextOccurrence, reminderFor } from './repeat';
+import { MEETING_TYPE_FIELDS } from '../defs';
 
 type Row = Record<string, unknown>;
 
@@ -115,6 +116,12 @@ export class ActivityHooks implements OnModuleInit {
         const ends = merged(ctx, 'endsAt') as Date | undefined;
         if (starts && ends && ends.getTime() < starts.getTime()) throw invalid('endsAt', 'The meeting ends before it starts');
         reminderFromStart(ctx);
+        // A meeting keeps only its own kind's fields: an online one no place, a field visit no link.
+        const type = (merged(ctx, 'meetingType') as string | null) ?? 'Meeting';
+        for (const [field, types] of Object.entries(MEETING_TYPE_FIELDS)) {
+          if ((types as readonly string[]).includes(type)) continue;
+          if (ctx.mode === 'create' || 'meetingType' in ctx.data || field in ctx.data) ctx.data[field] = null;
+        }
       },
       afterWrite: async (ctx) => {
         const list = ctx.input.participants as ParticipantInput[] | undefined;

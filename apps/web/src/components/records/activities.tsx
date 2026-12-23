@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, ChevronRight, CircleCheckBig, Clock, MapPin, NotebookPen, Pencil, Phone, PhoneCall, Plus, Repeat, Trash2, UserRound, Users, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, CircleCheckBig, Clock, MapPin, NotebookPen, Pencil, Phone, PhoneCall, Plus, Repeat, Trash2, UserRound, Users, Video, X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { LookupInput } from '@/components/records/LookupInput';
@@ -205,6 +205,11 @@ function ActivityRow({ row, kind, canEdit }: { row: RecordRow; kind: ActivityKin
             ? row.dueDate ? <span className={cn(isOverdue(row) && 'font-medium text-red-600')}>Due {formatCalendarDate(String(row.dueDate))}{isOverdue(row) ? ' · overdue' : ''}</span> : <span>No due date</span>
             : <span>{formatWhen(row.startsAt, row.allDay)}</span>}
           {kind === 'MEETING' && typeof row.location === 'string' && row.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{row.location}</span>}
+          {kind === 'MEETING' && typeof row.meetingLink === 'string' && row.meetingLink && (
+            <a href={row.meetingLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline" onClick={(e) => e.stopPropagation()}>
+              <Video className="size-3" />Join{typeof row.onlinePlatform === 'string' && row.onlinePlatform ? ` (${row.onlinePlatform})` : ''}
+            </a>
+          )}
           {kind === 'CALL' && <span>{[row.callType, row.durationMinutes != null ? `${String(row.durationMinutes)} min` : null, row.result].filter(Boolean).join(' · ')}</span>}
           {repeats(row) && <span className="inline-flex items-center gap-1" title={`Repeats ${String(row.repeat).toLowerCase()}`}><Repeat className="size-3" />{String(row.repeat)}</span>}
           {owner && <span className="inline-flex items-center gap-1"><UserRound className="size-3" />{owner}</span>}

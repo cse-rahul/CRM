@@ -31,11 +31,11 @@ describe('customer visits', () => {
       title: 'Payment', startsAt: at(11), endsAt: at(12), meetingType: 'Field visit', visitPurpose: 'Payment Follow-up', accountId,
       outcome: 'Cheque on Friday', nextAction: 'Collect cheque',
     }).expect(201);
-    await post(exec, '/meetings', { title: 'Demo', startsAt: at(15), endsAt: at(16), meetingType: 'Online', visitPurpose: 'Demo / POC', accountId }).expect(201);
+    await post(exec, '/meetings', { title: 'Demo', startsAt: at(15), endsAt: at(16), meetingType: 'Online', onlinePlatform: 'Zoom', accountId }).expect(201);
 
     const r = (await get(manager, `/reports/visits?from=${today}&to=${today}`).expect(200)).body;
     expect(r.visits.map((v: { title: string; purpose: string; customer: { name: string }; user: { name: string } }) => [v.user.name, v.customer.name, v.purpose, v.title]))
-      .toEqual([['Esha Exec', 'Pune Traders', 'Payment Follow-up', 'Payment'], ['Esha Exec', 'Pune Traders', 'Demo / POC', 'Demo']]);
+      .toEqual([['Esha Exec', 'Pune Traders', 'Payment Follow-up', 'Payment'], ['Esha Exec', 'Pune Traders', null, 'Demo']]);
     expect(r.visits[0]).toMatchObject({ day: today, type: 'Field visit', outcome: 'Cheque on Friday', nextAction: 'Collect cheque' });
     expect(r.people).toEqual([expect.objectContaining({ user: expect.objectContaining({ name: 'Esha Exec' }), visits: 2, customers: 1 })]);
     expect((await get(manager, `/reports/visits?from=${today}&to=${today}&type=Field%20visit`).expect(200)).body.visits).toHaveLength(1);
@@ -55,5 +55,28 @@ describe('customer visits', () => {
     await get(exec, `/reports/visits/export?from=${today}&to=${today}`).expect(403);
     // A peer does not see another executive's visits.
     expect((await get(other, `/reports/visits?from=${today}&to=${today}`).expect(200)).body.visits).toEqual([]);
+  });
+});
+
+describe('meeting types', () => {
+  const patch = (u: TestUser, path: string, body: object, version: number) => w.http().patch(api(path)).set(bearer(u)).set('If-Match', `"${version}"`).send(body);
+
+  it('keeps an online meeting to its platform and link, and a field visit to its place and visit details', async () => {
+    const meta = (await get(exec, '/meta/modules/MEETING').expect(200)).body;
+    const shownFor = (name: string) => meta.fields.find((f: { name: string }) => f.name === name).visibleWhen?.in;
+    expect(shownFor('meetingLink')).toEqual(['Online']);
+    expect(shownFor('visitPurpose')).toEqual(['Field visit']);
+    expect(shownFor('location')).toEqual(['Meeting', 'Field visit']);
+
+    const online = (await post(exec, '/meetings', {
+      title: 'Teams review', startsAt: at(10), endsAt: at(11), meetingType: 'Online', onlinePlatform: 'Microsoft Teams',
+      meetingLink: 'teams.microsoft.com/l/meetup-join/abc', location: 'Room 4', visitPurpose: 'Demo / POC',
+    }).expect(201)).body;
+    expect(online).toMatchObject({ onlinePlatform: 'Microsoft Teams', meetingLink: 'https://teams.microsoft.com/l/meetup-join/abc', location: null, visitPurpose: null });
+
+    // Becoming a field visit drops the link; the place and purpose come with it.
+    const visit = (await patch(exec, `/meetings/${online.id}`, { meetingType: 'Field visit', location: 'Pune Traders, FC Road', visitPurpose: 'General Meeting' }, online.version).expect(200)).body;
+    expect(visit).toMatchObject({ meetingType: 'Field visit', onlinePlatform: null, meetingLink: null, location: 'Pune Traders, FC Road', visitPurpose: 'General Meeting' });
+    expect((await post(exec, '/meetings', { title: 'x', startsAt: at(10), endsAt: at(11), meetingType: 'Online', meetingLink: 'not a link' }).expect(400)).body.details[0].path).toBe('meetingLink');
   });
 });
