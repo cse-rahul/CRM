@@ -146,6 +146,9 @@ export class DocumentsService implements OnModuleInit {
       }
       return;
     }
+    if (m === 'INVOICE' && existing && 'invoiceType' in input && input.invoiceType !== existing.invoiceType) {
+      throw AppError.conflict('INVOICE_TYPE_FIXED', 'An invoice stays a proforma or a tax invoice: convert the proforma to make a tax invoice', { fields: ['invoiceType'] });
+    }
     if (existing?.number && 'entityId' in data && data.entityId !== existing.entityId) {
       throw AppError.conflict('NUMBERED_DOCUMENT', 'The issuing GSTIN cannot change after the document has a number');
     }
@@ -267,6 +270,7 @@ export class DocumentsService implements OnModuleInit {
     }
 
     taxInput.hasGoods = lines.some((l) => !l.isService);
+    if (m === 'INVOICE' && input.lines) await this.assertOrderLines(tx, lines, (merged('salesOrderId') as string | null) ?? null, (existing?.id as string | undefined) ?? null);
     if (m === 'PURCHASE_ORDER' && lines.some((l) => l.salesOrderLineId)) {
       // A line buys for its own purchase order's sales order only.
       const soId = merged('salesOrderId') as string | null | undefined;
@@ -485,13 +489,28 @@ export class DocumentsService implements OnModuleInit {
   }
 
   /** Quote → sales order or invoice; sales order → invoice. Goes through create(), so every check applies. */
-  async convert(from: DocModule, id: string, to: DocModule) {
+  async convert(from: DocModule, id: string, to: DocModule, opts: { proforma?: boolean } = {}) {
+    if (from === 'INVOICE' && to === 'INVOICE') return this.convertProforma(id);
     if (from === to || from === 'INVOICE' || from === 'PURCHASE_ORDER' || to === 'QUOTE' || to === 'PURCHASE_ORDER') {
       throw AppError.badRequest('INVALID_CONVERSION', `A ${from.toLowerCase()} cannot become a ${to.toLowerCase()}`);
     }
     await this.access.assertCan(to, 'create');
     const src = await this.records.get(from, id);
-    const lines = (src.lines as Row[]).map((l) => ({
+    // An order billed in parts: the invoice takes what is not on tax invoices yet.
+    let sourceLines = src.lines as Row[];
+    if (from === 'SALES_ORDER' && to === 'INVOICE') {
+      const billed = await this.db.tx((tx) => tx.invoiceLine.groupBy({
+        by: ['orderLineId'],
+        where: { orderLineId: { in: sourceLines.map((l) => l.id as string) }, invoice: { invoiceType: 'Tax invoice', status: { not: 'Cancelled' }, deletedAt: null } },
+        _sum: { quantity: true },
+      }));
+      const done = new Map(billed.map((b) => [b.orderLineId!, new Decimal(String(b._sum.quantity ?? 0))]));
+      sourceLines = sourceLines
+        .map((l) => ({ ...l, quantity: new Decimal(String(l.quantity)).minus(done.get(l.id as string) ?? 0).toString() }))
+        .filter((l) => new Decimal(l.quantity).greaterThan(0));
+      if (!sourceLines.length) throw AppError.conflict('ORDER_BILLED', 'Everything on this order is already on tax invoices');
+    }
+    const lines = sourceLines.map((l) => ({
       productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
       quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
       ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), billingTerm: l.billingTerm ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
@@ -513,8 +532,89 @@ export class DocumentsService implements OnModuleInit {
       Object.assign(body, { invoiceDate: todayIst(), ...pick(['dealId']) });
       if (from === 'QUOTE') body.quoteId = id;
       else Object.assign(body, { salesOrderId: id, ...pick(['quoteId']) });
+      body.invoiceType = opts.proforma ? 'Proforma' : 'Tax invoice';
     }
     return this.records.create(to as ModuleName, body, { ownerFrom: src.ownerId as string | null });
+  }
+
+  /**
+   * A tax invoice from a sent proforma: the same lines, prices and order links, dated today. The proforma becomes
+   * Converted; one proforma makes one tax invoice (cancel that one to convert again).
+   */
+  private async convertProforma(id: string) {
+    await this.access.assertCan('INVOICE', 'create');
+    const src = await this.records.get('INVOICE', id);
+    if (src.invoiceType !== 'Proforma') throw AppError.badRequest('INVALID_CONVERSION', 'Only a proforma becomes a tax invoice');
+    if (src.status === 'Draft') throw AppError.conflict('PROFORMA_NOT_SENT', 'Finalise the proforma first: it gets its proforma number then');
+    if (src.status !== 'Sent') throw AppError.conflict('PROFORMA_CLOSED', src.status === 'Converted' ? 'This proforma has already been converted to a tax invoice' : 'This proforma is cancelled');
+    const lines = (src.lines as Row[]).map((l) => ({
+      productId: (l.productId as string | null) ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
+      quantity: l.quantity, unit: l.unit ?? null, unitPrice: l.unitPrice, discountPercent: l.discountPercent, taxRate: l.taxRate,
+      ...(l.parentLineId ? { parentLineId: l.parentLineId } : {}), billingTerm: l.billingTerm ?? null, serviceStart: l.serviceStart ?? null, termEnd: l.termEnd ?? null,
+      ...(l.subscriptionId ? { subscriptionId: l.subscriptionId, subscriptionAction: l.subscriptionAction } : {}),
+      ...(l.snapshot ? { snapshot: l.snapshot } : {}),
+      orderLineId: (l.orderLineId as string | null) ?? null,
+    }));
+    const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => src[k] !== undefined && src[k] !== null).map((k) => [k, src[k]]));
+    const custom = await this.mappings.apply('INVOICE', 'INVOICE', src);
+    const created = await this.records.create('INVOICE', {
+      ...pick([...DOCUMENT_CARRIED_FIELDS, 'dealId', 'quoteId', 'salesOrderId', 'dueDate']),
+      invoiceType: 'Tax invoice', invoiceDate: todayIst(), lines,
+      ...(Object.keys(src.customFields ?? {}).length ? { customFields: { ...(src.customFields as Row), ...custom } } : {}),
+    }, { ownerFrom: src.ownerId as string | null });
+    await this.db.tx(async (tx) => {
+      await tx.invoice.update({ where: { id: created.id as string }, data: { proformaId: id } });
+      const { count } = await tx.invoice.updateMany({ where: { id, status: 'Sent' }, data: { status: 'Converted', version: { increment: 1 } } });
+      if (!count) throw AppError.conflict('PROFORMA_CLOSED', 'Someone converted or cancelled this proforma meanwhile');
+    });
+    return this.records.get('INVOICE', created.id as string);
+  }
+
+  /**
+   * Invoice lines that bill a sales order line keep that line's product, description, price, discount and tax; only
+   * the quantity can go down (part billing), up to what is not on other tax invoices yet. An invoice for an order has
+   * order lines only: anything new goes on the order first.
+   */
+  private async assertOrderLines(tx: Tx, lines: LineInput[], salesOrderId: string | null, invoiceId: string | null) {
+    const ids = [...new Set(lines.map((l) => l.orderLineId).filter((x): x is string => !!x))];
+    if (!salesOrderId && !ids.length) return;
+    const order = new Map((await tx.salesOrderLine.findMany({ where: { id: { in: ids } } })).map((r) => [r.id, r]));
+    const billed = ids.length ? await tx.invoiceLine.groupBy({
+      by: ['orderLineId'],
+      where: {
+        orderLineId: { in: ids },
+        invoice: { invoiceType: 'Tax invoice', status: { not: 'Cancelled' }, deletedAt: null, ...(invoiceId ? { id: { not: invoiceId } } : {}) },
+      },
+      _sum: { quantity: true },
+    }) : [];
+    const billedBy = new Map(billed.map((b) => [b.orderLineId!, new Decimal(String(b._sum.quantity ?? 0))]));
+    const asked = new Map<string, Decimal>();
+    const same = (a: unknown, b: unknown) => (a == null || a === '' ? null : String(a)) === (b == null || b === '' ? null : String(b));
+    const sameNum = (a: unknown, b: unknown) => new Decimal(String(a ?? 0)).equals(String(b ?? 0));
+    for (const [i, l] of lines.entries()) {
+      if (!l.orderLineId) {
+        if (salesOrderId) throw lineError(i, 'orderLineId', 'This invoice bills a sales order: add the line to the order first');
+        continue;
+      }
+      const o = order.get(l.orderLineId);
+      if (!o || (salesOrderId && o.salesOrderId !== salesOrderId)) throw lineError(i, 'orderLineId', 'Not a line of this invoice’s sales order');
+      const label = o.description;
+      if (!same(l.productId, o.productId) || !same(l.description, o.description) || !same(l.hsnSac, o.hsnSac) || l.isService !== o.isService) {
+        throw lineError(i, 'description', `${label}: the product and description come from the sales order`);
+      }
+      if (!sameNum(l.unitPrice, o.unitPrice) || !sameNum(l.discountPercent, o.discountPercent) || !sameNum(l.taxRate, o.taxRate)) {
+        throw lineError(i, 'unitPrice', `${label}: the price, discount and GST rate come from the sales order. Change the order to change them`);
+      }
+      if (!same(l.billingTerm, o.billingTerm) || !same(l.serviceStart, ymd(o.serviceStart)) || !same(l.termEnd, ymd(o.termEnd))) {
+        throw lineError(i, 'billingTerm', `${label}: the billing term and service dates come from the sales order`);
+      }
+      const total = (asked.get(l.orderLineId) ?? new Decimal(0)).plus(l.quantity);
+      asked.set(l.orderLineId, total);
+      const left = new Decimal(o.quantity.toString()).minus(billedBy.get(l.orderLineId) ?? 0);
+      if (total.greaterThan(left)) {
+        throw lineError(i, 'quantity', left.lessThanOrEqualTo(0) ? `${label}: already billed in full on other tax invoices` : `${label}: only ${left.toString()} left to bill`);
+      }
+    }
   }
 
   /**
@@ -562,6 +662,15 @@ export class DocumentsService implements OnModuleInit {
       const lineCount = await tx.invoiceLine.count({ where: { invoiceId: id } });
       if (!lineCount) throw AppError.unprocessable('NO_LINES', 'Add at least one line before issuing');
       if (!row.placeOfSupply) throw AppError.unprocessable('TAX_UNDETERMINED', TAX_ERRORS.MISSING_PLACE_OF_SUPPLY!);
+      if (row.invoiceType === 'Proforma') {
+        const pi = await this.numbering.allocate({ entityId: row.entityId as string, docType: 'PROFORMA_INVOICE', documentDate: ymd(row.invoiceDate)!, recordId: id });
+        const { count } = await delegateOf(tx, def).updateMany({
+          where: { id, version: row.version, status: 'Draft' },
+          data: { status: 'Sent', number: pi.number, issuedAt: new Date(), version: { increment: 1 } },
+        });
+        if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this proforma. Reload and try again');
+        return this.records.get('INVOICE', id);
+      }
       const alloc = await this.numbering.allocate({
         entityId: row.entityId as string, docType: 'INVOICE', documentDate: ymd(row.invoiceDate)!, recordId: id,
       });
@@ -577,7 +686,9 @@ export class DocumentsService implements OnModuleInit {
   }
 }
 
-const ConvertBody = z.object({ to: z.enum(['SALES_ORDER', 'INVOICE']) }).strict();
+/** to PROFORMA makes a proforma invoice; an invoice converts only from a proforma, to INVOICE. */
+const ConvertBody = z.object({ to: z.enum(['SALES_ORDER', 'INVOICE', 'PROFORMA']) }).strict();
+const target = (to: z.infer<typeof ConvertBody>['to']) => (to === 'PROFORMA' ? { to: 'INVOICE' as const, proforma: true } : { to, proforma: false });
 const IssueBody = z.object({
   invoiceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   /** Stock out on invoice: the warehouse the goods leave from, and the serial numbers per invoice line. */
@@ -594,19 +705,28 @@ export class DocumentsController {
   @Post('quotes/:id/convert')
   @RequirePermission('QUOTE', 'view')
   convertQuote(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ConvertBody)) body: z.infer<typeof ConvertBody>) {
-    return this.docs.convert('QUOTE', id, body.to);
+    const t = target(body.to);
+    return this.docs.convert('QUOTE', id, t.to, { proforma: t.proforma });
   }
 
   @Post('sales-orders/:id/convert')
   @RequirePermission('SALES_ORDER', 'view')
   convertOrder(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(ConvertBody)) body: z.infer<typeof ConvertBody>) {
-    return this.docs.convert('SALES_ORDER', id, body.to);
+    const t = target(body.to);
+    return this.docs.convert('SALES_ORDER', id, t.to, { proforma: t.proforma });
   }
 
   @Post('sales-orders/:id/purchase-order')
   @RequirePermission('SALES_ORDER', 'view')
   purchaseFor(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(PurchaseBody)) body: z.infer<typeof PurchaseBody>) {
     return this.docs.purchaseOrderFor(id, body.vendorId, body.lineIds);
+  }
+
+  /** A tax invoice from a sent proforma. */
+  @Post('invoices/:id/convert')
+  @RequirePermission('INVOICE', 'view')
+  convertProforma(@Param('id', ParseUUIDPipe) id: string) {
+    return this.docs.convert('INVOICE', id, 'INVOICE');
   }
 
   @Post('invoices/:id/issue')

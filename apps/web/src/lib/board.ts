@@ -6,7 +6,7 @@
 export type BoardMove =
   | { kind: 'patch' }
   | { kind: 'post'; path: 'confirm-payment' | 'mark-unpaid' }
-  | { kind: 'open'; action: 'convert' | 'issue' | 'cancel' | 'deliver' | 'receive'; message: string }
+  | { kind: 'open'; action: 'convert' | 'issue' | 'cancel' | 'deliver' | 'receive' | 'convertProforma'; message: string }
   | { kind: 'blocked'; reason: string };
 
 export function boardMove(module: string, from: string, to: string): BoardMove {
@@ -25,10 +25,12 @@ export function boardMove(module: string, from: string, to: string): BoardMove {
     case 'INVOICE':
       if (from === 'Cancelled') return { kind: 'blocked', reason: 'A cancelled invoice stays cancelled' };
       if (to === 'Cancelled') return { kind: 'open', action: 'cancel', message: 'Cancelling asks for a reason' };
+      if (from === 'Draft' && to === 'Sent') return { kind: 'open', action: 'issue', message: 'Finalising numbers the proforma' };
+      if (from === 'Sent' && to === 'Converted') return { kind: 'open', action: 'convertProforma', message: 'Converting makes the tax invoice' };
       if (from === 'Draft' && to === 'Issued') return { kind: 'open', action: 'issue', message: 'Issuing numbers the invoice and checks stock' };
       if (from === 'Issued' && to === 'Paid') return { kind: 'post', path: 'confirm-payment' };
       if (from === 'Paid' && to === 'Issued') return { kind: 'post', path: 'mark-unpaid' };
-      return { kind: 'blocked', reason: 'An invoice goes Draft → Issued → Paid' };
+      return { kind: 'blocked', reason: 'An invoice goes Draft → Issued → Paid; a proforma Draft → Sent → Converted' };
     default:
       return { kind: 'patch' };
   }

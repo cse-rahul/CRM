@@ -501,6 +501,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                   <CardHeader title="Line items" />
                   <div className="px-5 py-4">
                     <LineItemsEditor lines={lines} onChange={(l) => { setLines(l); clearErrors(['lines']); }} tax={taxInputs} error={linesError}
+                      fromOrder={meta.module === 'INVOICE' && !!values.salesOrderId}
                       period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
                   </div>
                 </Card>

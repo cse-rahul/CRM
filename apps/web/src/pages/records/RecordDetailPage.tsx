@@ -275,6 +275,11 @@ const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {
   Issued: [{ to: 'Paid', label: 'Paid (payment received)' }, { to: 'Cancelled', label: 'Cancelled' }],
   Paid: [{ to: 'Issued', label: 'Issued (mark unpaid)' }, { to: 'Cancelled', label: 'Cancelled' }],
 };
+/** A proforma is finalised (numbered, ready to send), then converted to one tax invoice. */
+const PROFORMA_NEXT: Record<string, { to: string; label: string }[]> = {
+  Draft: [{ to: 'Sent', label: 'Sent (finalise the proforma)' }, { to: 'Cancelled', label: 'Cancelled' }],
+  Sent: [{ to: 'Converted', label: 'Converted (make the tax invoice)' }, { to: 'Cancelled', label: 'Cancelled' }],
+};
 
 type TabId = 'overview' | 'activities' | 'notes' | 'emails' | 'timeline' | 'lines' | 'related';
 const TAB_IDS: TabId[] = ['overview', 'activities', 'notes', 'emails', 'timeline', 'lines', 'related'];
@@ -294,7 +299,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const [issuing, setIssuing] = useState(false);
   const [issueDate, setIssueDate] = useState(String(row.invoiceDate ?? ''));
   const [ship, setShip] = useState<ShipInput>({ warehouseId: '', serials: {} });
-  const issueStock = useInvoiceStock(row.id, issuing && meta.module === 'INVOICE');
+  const proforma = meta.module === 'INVOICE' && row.invoiceType === 'Proforma';
+  const issueStock = useInvoiceStock(row.id, issuing && meta.module === 'INVOICE' && !proforma);
   const title = recordTitle(meta, row);
   const Icon = MODULE_ICONS[meta.module];
   const actions = new Set(meta.features.actions ?? []);
@@ -319,11 +325,11 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     onSuccess: async () => { await refresh(); toast(`${meta.label} deleted`); navigate(`/${meta.path}`, { replace: true }); },
   });
   const convertDoc = useMutation({
-    mutationFn: (to: 'SALES_ORDER' | 'INVOICE') => api<RecordRow>(`/${meta.path}/${row.id}/convert`, { method: 'POST', body: { to } }),
+    mutationFn: (to: 'SALES_ORDER' | 'INVOICE' | 'PROFORMA') => api<RecordRow>(`/${meta.path}/${row.id}/convert`, { method: 'POST', body: { to } }),
     onSuccess: async (doc, to) => {
       await refresh();
-      toast(to === 'INVOICE' ? 'Draft invoice created' : 'Sales order created');
-      navigate(`/${to === 'INVOICE' ? 'invoices' : 'sales-orders'}/${doc.id}`);
+      toast(to === 'INVOICE' ? 'Draft invoice created' : to === 'PROFORMA' ? 'Draft proforma invoice created' : 'Sales order created');
+      navigate(`/${to === 'SALES_ORDER' ? 'sales-orders' : 'invoices'}/${doc.id}`);
     },
     onError: (err) => toast(err instanceof Error ? err.message : 'Conversion failed', 'error'),
   });
@@ -335,8 +341,13 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       queryClient.setQueryData(['records', meta.module, row.id], inv);
       await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['feature'] }), queryClient.invalidateQueries({ queryKey: ['inventory'] })]);
       setIssuing(false); setShip({ warehouseId: '', serials: {} });
-      toast(`Invoice ${String(inv.number)} issued`);
+      toast(proforma ? `Proforma ${String(inv.number)} finalised` : `Invoice ${String(inv.number)} issued`);
     },
+  });
+  const toTaxInvoice = useMutation({
+    mutationFn: () => api<RecordRow>(`/invoices/${row.id}/convert`, { method: 'POST', body: {} }),
+    onSuccess: async (inv) => { await refresh(); toast('Draft tax invoice created'); navigate(`/invoices/${inv.id}`); },
+    onError: (err) => toast(err instanceof Error ? err.message : 'Conversion failed', 'error'),
   });
 
   const [cancelling, setCancelling] = useState(false);
@@ -362,9 +373,10 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const statusField = meta.fields.find((f) => STATUS_FIELDS.has(f.name) && f.name !== 'accountType');
   const statusValue = statusField ? String(row[statusField.name] ?? '') : '';
   const canChangeStatus = !!statusField && meta.can.edit && !converted && !statusField.readOnly && statusField.type === 'picklist' && !!statusField.options?.length;
-  const invoiceNext = meta.module === 'INVOICE' && meta.can.edit ? INVOICE_NEXT[statusValue] ?? [] : [];
+  const invoiceNext = meta.module === 'INVOICE' && meta.can.edit ? (proforma ? PROFORMA_NEXT : INVOICE_NEXT)[statusValue] ?? [] : [];
   const moveInvoice = (to: string) => {
-    if (to === 'Issued' && statusValue === 'Draft') { issue.reset(); setIssuing(true); return; }
+    if ((to === 'Issued' || to === 'Sent') && statusValue === 'Draft') { issue.reset(); setIssuing(true); return; }
+    if (to === 'Converted') { toTaxInvoice.mutate(); return; }
     if (to === 'Cancelled') { cancelInvoice.reset(); setCancelReason(''); setCancelling(true); return; }
     invoiceMove.mutate(to);
   };
@@ -383,6 +395,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     if (!meta.can.edit) return;
     if (action === 'convert' && meta.module === 'LEAD' && !converted) setConverting(true);
     else if (action === 'issue' && meta.module === 'INVOICE' && statusValue === 'Draft') { issue.reset(); setIssuing(true); }
+    else if (action === 'convertProforma' && proforma && statusValue === 'Sent') toTaxInvoice.mutate();
     else if (action === 'cancel' && meta.module === 'INVOICE' && statusValue !== 'Cancelled') moveInvoice('Cancelled');
     else if (action === 'deliver' && meta.module === 'SALES_ORDER') pickStatus('Delivered');
     else if (action === 'receive' && meta.module === 'PURCHASE_ORDER') features.openDialog('receive');
@@ -541,8 +554,16 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                   <FileOutput className="size-4" /> Convert to invoice
                 </Button>
               )}
+              {actions.has('convertToInvoice') && (
+                <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'PROFORMA'} onClick={() => convertDoc.mutate('PROFORMA')}>
+                  <FileOutput className="size-4" /> Proforma invoice
+                </Button>
+              )}
               {actions.has('issue') && !issued && meta.can.edit && (
-                <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> Issue invoice</Button>
+                <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> {proforma ? 'Finalise proforma' : 'Issue invoice'}</Button>
+              )}
+              {proforma && statusValue === 'Sent' && meta.can.edit && (
+                <Button loading={toTaxInvoice.isPending} onClick={() => toTaxInvoice.mutate()}><FileOutput className="size-4" /> Convert to tax invoice</Button>
               )}
               {canEmail && <Button variant="outline" onClick={() => setEmailing(true)}><Mail className="size-4" /> Send email</Button>}
               {meta.module === 'INVOICE' && issued && (
@@ -620,15 +641,16 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
       {patcher.dialog}
 
-      <Dialog open={issuing} onClose={() => setIssuing(false)} title="Issue invoice?" className={issueStock.data?.toShip.length ? 'max-w-3xl' : undefined}
-        footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} disabled={issueStock.isLoading || !shipReady(issueStock.data, ship)} onClick={() => issue.mutate()}>Issue</Button></>}>
+      <Dialog open={issuing} onClose={() => setIssuing(false)} title={proforma ? 'Finalise proforma?' : 'Issue invoice?'} className={issueStock.data?.toShip.length ? 'max-w-3xl' : undefined}
+        footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} disabled={!proforma && (issueStock.isLoading || !shipReady(issueStock.data, ship))} onClick={() => issue.mutate()}>{proforma ? 'Finalise' : 'Issue'}</Button></>}>
         <div className="space-y-4 px-5 py-4">
           <p className="text-sm text-slate-600">
-            Issuing gives the invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change;
-            corrections go through a credit or debit note.
+            {proforma
+              ? 'Finalising gives the proforma its PI number, so it can be emailed or printed. It is not a tax invoice: no revenue, stock or licences move until it is converted to one.'
+              : 'Issuing gives the invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change; corrections go through a credit or debit note.'}
           </p>
-          <Field label="Invoice date">{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
-          {issueStock.data && <InvoiceShipFields stock={issueStock.data} value={ship} onChange={setShip} />}
+          <Field label={proforma ? 'Proforma date' : 'Invoice date'}>{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
+          {!proforma && issueStock.data && <InvoiceShipFields stock={issueStock.data} value={ship} onChange={setShip} />}
           <ErrorAlert error={issueStock.error ?? issue.error} />
         </div>
       </Dialog>

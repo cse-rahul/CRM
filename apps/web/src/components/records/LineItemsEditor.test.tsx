@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
@@ -34,6 +34,20 @@ describe('LineItemsEditor billing term', () => {
     expect(screen.getByText('per quarter')).toBeInTheDocument();
     await userEvent.selectOptions(term, 'Annual');
     expect(latest[0]).toMatchObject({ billingTerm: 'Annual', unitPrice: '28800.00' });
+  });
+});
+
+describe('LineItemsEditor on an invoice of a sales order', () => {
+  it('keeps the order line as it is except the quantity, and adds no lines', () => {
+    const onChange = (l: DocLine[]) => { latest = l; };
+    let latest: DocLine[] = [];
+    render(<QueryClientProvider client={new QueryClient()}><LineItemsEditor fromOrder lines={[{ ...line, orderLineId: 'o1' }]} onChange={onChange} tax={{}} /></QueryClientProvider>);
+    for (const f of ['price', 'discount', 'GST rate', 'description', 'billing term']) expect(screen.getByLabelText(`Line 1 ${f}`)).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /add line/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove line 1' })).toBeEnabled();
+    const qty = screen.getByLabelText('Line 1 quantity');
+    fireEvent.change(qty, { target: { value: '4' } });
+    expect(latest[0]).toMatchObject({ quantity: '4', orderLineId: 'o1' });
   });
 });
 

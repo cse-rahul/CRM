@@ -117,19 +117,27 @@ export class DocumentEmailService {
   }
 
   private assertSendable(module: DocModule, row: Row): void {
-    if (module === 'INVOICE' && row.status === 'Draft') throw AppError.conflict('INVOICE_NOT_ISSUED', 'Issue the invoice before sending it: a draft has no invoice number yet');
+    if (module === 'INVOICE' && row.status === 'Draft') {
+      throw row.invoiceType === 'Proforma'
+        ? AppError.conflict('PROFORMA_NOT_SENT', 'Finalise the proforma before sending it: a draft has no proforma number yet')
+        : AppError.conflict('INVOICE_NOT_ISSUED', 'Issue the invoice before sending it: a draft has no invoice number yet');
+    }
     if (module === 'INVOICE' && row.status === 'Cancelled') throw AppError.conflict('INVOICE_CANCELLED', 'This invoice is cancelled');
   }
 
   /** The issued invoice as a tax invoice PDF (printed from the record, which no longer changes once issued). */
   private async invoicePdf(row: Row): Promise<{ pdf: Buffer; filename: string }> {
     const snapshot = await this.db.tx((tx) => documentSnapshot(tx, row, 1));
-    return { pdf: await renderInvoicePdf(snapshot), filename: `${String(row.number ?? 'invoice').replace(/[^\w.-]+/g, '-')}.pdf` };
+    return { pdf: await renderInvoicePdf(snapshot, { proforma: row.invoiceType === 'Proforma' }), filename: `${String(row.number ?? 'invoice').replace(/[^\w.-]+/g, '-')}.pdf` };
   }
 
   async invoicePdfFile(id: string) {
     const row = await this.records.get('INVOICE', id);
-    if (row.status === 'Draft') throw AppError.conflict('INVOICE_NOT_ISSUED', 'Issue the invoice first: a draft has no invoice number yet');
+    if (row.status === 'Draft') {
+      throw row.invoiceType === 'Proforma'
+        ? AppError.conflict('PROFORMA_NOT_SENT', 'Finalise the proforma first: a draft has no proforma number yet')
+        : AppError.conflict('INVOICE_NOT_ISSUED', 'Issue the invoice first: a draft has no invoice number yet');
+    }
     return this.invoicePdf(row);
   }
 

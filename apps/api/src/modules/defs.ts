@@ -34,7 +34,9 @@ export const PRODUCT_CATEGORIES = ['Hardware', 'Software', 'AMC', 'Services'] as
 export const RECURRING_CATEGORIES: readonly string[] = ['Software', 'AMC'];
 export const QUOTE_STATUSES = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'] as const;
 export const ORDER_STATUSES = ['Draft', 'Confirmed', 'Delivered', 'Cancelled'] as const;
-export const INVOICE_STATUSES = ['Draft', 'Issued', 'Paid', 'Cancelled'] as const;
+/** Tax invoices: Draft, Issued, Paid, Cancelled. Proformas: Draft, Sent (numbered), Converted (to a tax invoice), Cancelled. */
+export const INVOICE_STATUSES = ['Draft', 'Issued', 'Paid', 'Sent', 'Converted', 'Cancelled'] as const;
+export const INVOICE_TYPES = ['Tax invoice', 'Proforma'] as const;
 export const DEAL_KINDS = ['NEW', 'UPSELL', 'CROSS_SELL', 'RENEWAL'] as const;
 export const SUBSCRIPTION_ACTIONS = ['ADD_SEATS', 'RENEWAL'] as const;
 export const ORDER_TYPES = ['New', 'Add-on', 'Renewal'] as const;
@@ -446,6 +448,9 @@ const INVOICE: ModuleDef = {
       hint: 'Allocated when the invoice is issued.' },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: INVOICE_STATUSES, readOnly: true, section: 'Details', list: true },
+    { name: 'invoiceType', label: 'Invoice type', type: 'picklist', options: INVOICE_TYPES, section: 'Details', list: true, defaultValue: 'Tax invoice',
+      hint: 'A proforma is numbered from its own series and is not a tax invoice. Convert it to bill.' },
+    { name: 'proformaId', label: 'From proforma', type: 'lookup', lookup: { module: 'INVOICE', relation: 'proforma' }, readOnly: true, section: 'Details' },
     ...docCategory('Details'),
     ...docParty('Details'),
     { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },

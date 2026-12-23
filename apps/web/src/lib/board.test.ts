@@ -24,4 +24,10 @@ describe('boardMove', () => {
     expect(boardMove('INVOICE', 'Cancelled', 'Issued').kind).toBe('blocked');
     expect(boardMove('LEAD', 'Converted', 'New').kind).toBe('blocked');
   });
+
+  it('finalises and converts a proforma through its own flows', () => {
+    expect(boardMove('INVOICE', 'Draft', 'Sent')).toMatchObject({ kind: 'open', action: 'issue' });
+    expect(boardMove('INVOICE', 'Sent', 'Converted')).toMatchObject({ kind: 'open', action: 'convertProforma' });
+    expect(boardMove('INVOICE', 'Converted', 'Sent').kind).toBe('blocked');
+  });
 });

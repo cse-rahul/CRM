@@ -636,6 +636,7 @@ enum DocumentType {
   PURCHASE_ORDER
   GOODS_RECEIPT
   DELIVERY_CHALLAN
+  PROFORMA_INVOICE
 }
 
 /// One row per entity × document type × financial year. nextSeq is taken under a row lock at issue.
@@ -1306,6 +1307,12 @@ model Invoice {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
+  /// Tax invoice or Proforma. A proforma is numbered from its own series and never counts as billing.
+  invoiceType String        @default("Tax invoice")
+  /// A tax invoice made from a proforma.
+  proformaId  String?       @db.Uuid
+  proforma    Invoice?      @relation("ProformaInvoices", fields: [proformaId], references: [id], onDelete: SetNull)
+  taxInvoices Invoice[]     @relation("ProformaInvoices")
   lines       InvoiceLine[]
   /// Warehouse the goods left from, when stock goes out on invoice.
   warehouseId String?       @db.Uuid
@@ -1319,6 +1326,8 @@ model Invoice {
   @@index([tenantId, createdAt])
   @@index([dealId])
   @@index([accountId])
+  @@index([proformaId])
+  @@index([tenantId, invoiceType])
 }
 
 model InvoiceLine {

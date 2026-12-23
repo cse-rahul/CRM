@@ -105,7 +105,7 @@ export class DashboardService {
         }
         r.invoices = {
           issuedThisMonth: { count: issued._count._all, value: money(issued._sum.grandTotal) },
-          drafts: await tx.invoice.count({ where: { ...invW, status: 'Draft' } }),
+          drafts: await tx.invoice.count({ where: { ...invW, invoiceType: 'Tax invoice', status: 'Draft' } }),
           byMonth: months,
         };
       }

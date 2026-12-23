@@ -51,7 +51,7 @@ export function estimate(lines: DocLine[], t: TaxInputs) {
 
 /** Line items table for quotes, sales orders and invoices: pick a product to fill the line, edit freely. */
 export function LineItemsEditor({
-  lines, onChange, tax, disabled, error, period,
+  lines, onChange, tax, disabled, error, period, fromOrder,
 }: {
   lines: DocLine[];
   /** The document's subscription period (licences and AMC): every new recurring line runs over it. */
@@ -59,8 +59,11 @@ export function LineItemsEditor({
   onChange: (lines: DocLine[]) => void;
   tax: TaxInputs;
   disabled?: boolean;
+  /** An invoice of a sales order: its lines are the order's, at the order's prices. Only the quantity changes (part billing), lines can be dropped, none added. */
+  fromOrder?: boolean;
   error?: string;
 }) {
+  const locked = disabled || fromOrder;
   const est = estimate(lines, tax);
   const set = (i: number, patch: Partial<DocLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const dec = (v: string) => v.replace(/[^\d.]/g, '');
@@ -89,7 +92,7 @@ export function LineItemsEditor({
                 <td className="px-2 py-2 text-slate-500">{i + 1}</td>
                 <td className="px-2 py-1.5">
                   <LookupInput
-                    target="PRODUCT" path="products" value={l.productId ?? null} text={l.product?.name} disabled={disabled} placeholder="Find product"
+                    target="PRODUCT" path="products" value={l.productId ?? null} text={l.product?.name} disabled={locked} placeholder="Find product"
                     onChange={(id, o) => {
                       const p = o?.row;
                       const product: LineProduct | null = id && o ? {
@@ -111,13 +114,13 @@ export function LineItemsEditor({
                   />
                 </td>
                 <td className="px-2 py-1.5">
-                  <Input aria-label={`Line ${i + 1} description`} disabled={disabled} value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
+                  <Input aria-label={`Line ${i + 1} description`} disabled={locked} value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {l.product?.category && <Badge tone={l.product.category === 'Hardware' ? 'slate' : 'sky'}>{l.product.category}</Badge>}
                     {l.billingTerm ? (
                       <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
                         Billing term
-                        <Select aria-label={`Line ${i + 1} billing term`} disabled={disabled || !!l.parentLineId} className="h-7 w-32 py-0 text-xs" value={l.billingTerm}
+                        <Select aria-label={`Line ${i + 1} billing term`} disabled={locked || !!l.parentLineId} className="h-7 w-32 py-0 text-xs" value={l.billingTerm}
                           onChange={(e) => {
                             const term = e.target.value as Term;
                             set(i, { billingTerm: term, unitPrice: termPrice(l.product, term) ?? l.unitPrice, serviceEnd: null, termEnd: null });
@@ -127,7 +130,7 @@ export function LineItemsEditor({
                       </label>
                     ) : (
                       <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                        <input type="checkbox" className="accent-brand-600" disabled={disabled} checked={!l.isService} onChange={(e) => set(i, { isService: !e.target.checked })} /> Goods
+                        <input type="checkbox" className="accent-brand-600" disabled={locked} checked={!l.isService} onChange={(e) => set(i, { isService: !e.target.checked })} /> Goods
                       </label>
                     )}
                     {l.parentLineId && <span className="text-xs text-slate-500">Add-on, billed pro rata</span>}
@@ -139,14 +142,14 @@ export function LineItemsEditor({
                     )}
                   </div>
                 </td>
-                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} HSN or SAC`} disabled={disabled} inputMode="numeric" maxLength={8} value={l.hsnSac ?? ''} onChange={(e) => set(i, { hsnSac: e.target.value.replace(/\D/g, '') })} /></td>
+                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} HSN or SAC`} disabled={locked} inputMode="numeric" maxLength={8} value={l.hsnSac ?? ''} onChange={(e) => set(i, { hsnSac: e.target.value.replace(/\D/g, '') })} /></td>
                 <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} quantity`} disabled={disabled} className="text-right" inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: dec(e.target.value) })} /></td>
                 <td className="px-2 py-1.5">
-                  <Input aria-label={`Line ${i + 1} price`} disabled={disabled || l.subscriptionAction === 'ADD_SEATS' || l.snapshot?.kind === 'CO_TERM'} className="text-right" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: dec(e.target.value) })} />
+                  <Input aria-label={`Line ${i + 1} price`} disabled={locked || l.subscriptionAction === 'ADD_SEATS' || l.snapshot?.kind === 'CO_TERM'} className="text-right" inputMode="decimal" value={l.unitPrice} onChange={(e) => set(i, { unitPrice: dec(e.target.value) })} />
                   {l.billingTerm && <p className="mt-1 text-right text-[11px] text-slate-500">per {periodWord(l.billingTerm)}</p>}
                 </td>
-                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} discount`} disabled={disabled} className="text-right" inputMode="decimal" value={l.discountPercent} onChange={(e) => set(i, { discountPercent: dec(e.target.value) })} /></td>
-                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} GST rate`} disabled={disabled} className="text-right" inputMode="decimal" value={l.taxRate} onChange={(e) => set(i, { taxRate: dec(e.target.value) })} /></td>
+                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} discount`} disabled={locked} className="text-right" inputMode="decimal" value={l.discountPercent} onChange={(e) => set(i, { discountPercent: dec(e.target.value) })} /></td>
+                <td className="px-2 py-1.5"><Input aria-label={`Line ${i + 1} GST rate`} disabled={locked} className="text-right" inputMode="decimal" value={l.taxRate} onChange={(e) => set(i, { taxRate: dec(e.target.value) })} /></td>
                 <td className="px-2 py-2 text-right whitespace-nowrap text-slate-900">{inr(est.taxes[i]!.tax.total.toFixed(2))}</td>
                 <td className="px-1 py-1.5">
                   {!disabled && (
@@ -162,7 +165,8 @@ export function LineItemsEditor({
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
       <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-        {!disabled ? <Button variant="outline" size="sm" onClick={() => onChange([...lines, emptyLine()])}><Plus className="size-4" /> Add line</Button> : <span />}
+        {!locked ? <Button variant="outline" size="sm" onClick={() => onChange([...lines, emptyLine()])}><Plus className="size-4" /> Add line</Button>
+          : fromOrder && !disabled ? <p className="text-xs text-slate-500">Lines, prices and tax come from the sales order. Change a quantity to bill part of it.</p> : <span />}
         <dl className="w-72 space-y-1 text-sm">
           <Row label="Sub total" value={est.subTotal.toFixed(2)} />
           <Row label="Discount" value={est.subTotal.minus(est.totals.taxable).toFixed(2)} />

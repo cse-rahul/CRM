@@ -450,7 +450,7 @@ export class SubscriptionsService implements OnModuleInit {
     if (changes.some((c) => !c.invoiceId)) return true;
     const ids = changes.map((c) => c.invoiceId!);
     if (!ids.length) return false;
-    return (await tx.invoice.count({ where: { id: { in: ids }, status: { not: 'Cancelled' } } })) > 0;
+    return (await tx.invoice.count({ where: { id: { in: ids }, invoiceType: 'Tax invoice', status: { not: 'Cancelled' } } })) > 0;
   }
 
   /**
