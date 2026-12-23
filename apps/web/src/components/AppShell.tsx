@@ -3,7 +3,7 @@ import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
   ChartColumn, Lock, Warehouse, X, type LucideIcon,
-  ShieldCheck,
+  ShieldCheck, Trophy,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -27,7 +27,13 @@ export const MODULE_ICONS: Record<string, LucideIcon> = {
 /** Sidebar sections. `page` entries are app pages that are not record modules. */
 type NavEntry = { module: string } | { page: string; label: string; icon: LucideIcon; to: string; requires?: string | string[] };
 const GROUPS: { label: string; items: NavEntry[] }[] = [
-  { label: 'Sales', items: [{ module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' }] },
+  {
+    label: 'Sales',
+    items: [
+      { module: 'LEAD' }, { module: 'CONTACT' }, { module: 'ACCOUNT' }, { module: 'DEAL' },
+      { page: 'targets', label: 'Sales targets', icon: Trophy, to: '/targets' },
+    ],
+  },
   {
     label: 'Activities',
     items: [

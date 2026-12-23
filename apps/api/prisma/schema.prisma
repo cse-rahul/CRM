@@ -76,6 +76,8 @@ model OrgSettings {
   seatApplyOn           String   @default("INVOICE_ISSUED")
   /// When goods leave stock: DELIVERY (a delivery challan from the sales order) or INVOICE (when the invoice is issued).
   stockOutOn            String   @default("DELIVERY")
+  /// What sales targets are measured on: TAXABLE (before GST) or GRAND_TOTAL.
+  targetBasis           String   @default("TAXABLE")
   updatedAt             DateTime @updatedAt
 }
 
@@ -116,6 +118,7 @@ model User {
   updatedAt         DateTime       @updatedAt
 
   sessions            UserSession[]
+  salesTargets        SalesTarget[]
   identities          UserIdentity[]
   passwordHistory     PasswordHistory[]
   teams               TeamMember[]
@@ -2236,4 +2239,22 @@ model CloudTenant {
   @@unique([tenantId, directoryId])
   @@unique([tenantId, primaryDomain])
   @@index([tenantId, accountId])
+}
+
+/// A user's sales target for a month or an April–March quarter.
+model SalesTarget {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Month or Quarter.
+  periodType  String
+  periodStart DateTime @db.Date
+  amount      Decimal  @db.Decimal(16, 2)
+  updatedById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, userId, periodType, periodStart])
+  @@index([tenantId, periodStart])
 }

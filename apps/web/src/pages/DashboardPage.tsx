@@ -15,6 +15,7 @@ import { formatCalendarDate, inr, inrCompact, unitName } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { VendorReport } from '@/pages/VendorReportPage';
 import type { CoverageReport } from '@/pages/CoverageReportPage';
+import { basisWord, TargetBar, type MyTarget } from '@/pages/TargetsPage';
 import { CoverageBadge } from '@/components/records/coverage';
 
 interface Dashboard {
@@ -119,6 +120,7 @@ export function DashboardPage() {
     queryFn: ({ signal }) => api<VendorReport>('/reports/vendors?period=thisMonth', { signal }),
     enabled: can('PURCHASE_ORDER', 'view') || can('INVOICE', 'view'),
   });
+  const target = useQuery({ queryKey: ['targets', 'me'], queryFn: ({ signal }) => api<MyTarget>('/targets/me', { signal }) });
   const renewals = useQuery({
     queryKey: ['coverage', 'due', '', '60', ''],
     queryFn: ({ signal }) => api<CoverageReport>('/reports/coverage?status=due&within=60', { signal }),
@@ -292,6 +294,24 @@ export function DashboardPage() {
                 ))}
               </ul>
             )}
+          </Card>
+        )}
+        {target.data && (target.data.month.target || target.data.quarter.target) && (
+          <Card>
+            <CardHeader title="My target" description={`On ${basisWord(target.data.basis)}`} icon={<Trophy />}
+              actions={<Link to="/targets" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">All targets <ArrowUpRight className="size-3" /></Link>} />
+            <div className="space-y-4 px-5 pb-5">
+              {[{ name: 'This month', c: target.data.month }, { name: 'This quarter', c: target.data.quarter }].map(({ name, c }) => (
+                <div key={name}>
+                  <div className="flex items-baseline justify-between text-sm">
+                    <span className="text-slate-600">{name} <span className="text-xs text-slate-400">{c.label}</span></span>
+                    <span className="tabular-nums text-slate-900">{inr(c.achieved)}{c.target && <span className="text-xs text-slate-500"> of {inr(c.target)}</span>}</span>
+                  </div>
+                  {c.target ? <TargetBar percent={c.percent} className="mt-1.5" /> : <p className="text-xs text-slate-400">No target set</p>}
+                  {c.percent !== null && <p className="mt-0.5 text-right text-xs font-medium text-slate-700">{c.percent}%</p>}
+                </div>
+              ))}
+            </div>
           </Card>
         )}
         {renewals.data && renewals.data.summary.due + renewals.data.summary.expired > 0 && (
