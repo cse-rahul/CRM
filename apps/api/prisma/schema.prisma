@@ -78,6 +78,8 @@ model OrgSettings {
   stockOutOn            String   @default("DELIVERY")
   /// What sales targets are measured on: TAXABLE (before GST) or GRAND_TOTAL.
   targetBasis           String   @default("TAXABLE")
+  /// A field visit check-in within this many metres of the customer counts as on site.
+  geofenceMeters        Int      @default(300)
   updatedAt             DateTime @updatedAt
 }
 
@@ -118,6 +120,9 @@ model User {
   updatedAt         DateTime       @updatedAt
 
   sessions            UserSession[]
+  fieldDays           FieldDay[]
+  /// When the person agreed to share their location for field visits (DPDP notice).
+  locationConsentAt   DateTime?
   salesTargets        SalesTarget[]
   identities          UserIdentity[]
   passwordHistory     PasswordHistory[]
@@ -698,6 +703,9 @@ model Account {
   employees        Int?
   description      String?
   website          String?
+  /// The customer's location (for field visit check-ins), saved from a check-in on site.
+  geoLat           Float?
+  geoLng           Float?
   phone            String?
   billingStateCode String?
   billingAddress   Json?
@@ -2041,6 +2049,26 @@ model Meeting {
   vendorId        String?              @db.Uuid
   vendor          Vendor?              @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   description     String?
+  /// Meeting, Field visit or Online.
+  meetingType     String               @default("Meeting")
+  /// Field visits: why (Demo / POC, Payment follow-up…), what came of it, the next step and when.
+  visitPurpose    String?
+  outcome         String?
+  nextAction      String?
+  followUpDate    DateTime?            @db.Date
+  /// Check-in and check-out on site: the phone's location and accuracy (metres), the server's time, and the
+  /// distance (metres) from the customer's saved location; onSite when within the organisation's geofence.
+  checkInAt       DateTime?
+  checkInLat      Float?
+  checkInLng      Float?
+  checkInAccuracy Int?
+  checkInDistance Int?
+  onSite          Boolean?
+  checkOutAt      DateTime?
+  checkOutLat     Float?
+  checkOutLng     Float?
+  fieldDayId      String?              @db.Uuid
+  fieldDay        FieldDay?            @relation(fields: [fieldDayId], references: [id], onDelete: SetNull)
   ownerId         String               @db.Uuid
   owner           User                 @relation("MeetingOwner", fields: [ownerId], references: [id])
   customFields    Json                 @default("{}")
@@ -2257,4 +2285,39 @@ model SalesTarget {
 
   @@unique([tenantId, userId, periodType, periodStart])
   @@index([tenantId, periodStart])
+}
+
+/// One person's working day in the field: where it started (office or home) and ended, and the road kilometres.
+model FieldDay {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  userId        String    @db.Uuid
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day           DateTime  @db.Date
+  /// Office, Home or Other.
+  startFrom     String
+  /// Two-wheeler, Four-wheeler, Public transport or Company vehicle.
+  vehicle       String
+  startAt       DateTime
+  startLat      Float
+  startLng      Float
+  startAccuracy Int?
+  endAt         DateTime?
+  endLat        Float?
+  endLng        Float?
+  endAccuracy   Int?
+  legs          Json      @default("[]")
+  routeKm       Decimal?  @db.Decimal(8, 2)
+  /// ROAD (routed on OpenStreetMap roads) or ESTIMATE (straight line × 1.3, when routing was unavailable).
+  routeSource   String?
+  manualKm      Decimal?  @db.Decimal(8, 2)
+  manualReason  String?
+  notes         String?
+  claimId       String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  visits        Meeting[]
+
+  @@unique([tenantId, userId, day])
+  @@index([tenantId, day])
 }

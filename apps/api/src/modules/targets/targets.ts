@@ -42,6 +42,26 @@ export const TargetsBody = z.object({ targets: z.array(TargetItem).min(1).max(20
 export const SettingsBody = z.object({ basis: z.enum(['TAXABLE', 'GRAND_TOTAL']) }).strict();
 const FyQuery = z.object({ fy: z.coerce.number().int().min(2000).max(2100).optional() }).strict();
 
+/**
+ * The people whose work the caller may follow: everyone for admins (wide) and for the module's scope ALL; else
+ * themselves, everyone in the roles below theirs, and those the module's sharing shows.
+ */
+export async function teamUsers(db: DatabaseService, access: AccessService, module: 'INVOICE' | 'MEETING', wide: boolean) {
+  const p = RequestContext.principal();
+  const spec = await access.scopeSpec(module, 'view', false);
+  const all = spec.all || wide;
+  const rolesOr: Prisma.UserWhereInput[] = [{ role: { path: { startsWith: `${p.rolePath}/` } } }];
+  if (!all) {
+    for (const path of spec.ownerRolesBelow) rolesOr.push({ role: { path: { startsWith: `${path}/` } } });
+    for (const path of spec.ownerRoleSubtrees) rolesOr.push({ role: { OR: [{ path }, { path: { startsWith: `${path}/` } }] } });
+  }
+  return db.tx((tx) => tx.user.findMany({
+    where: { status: 'ACTIVE', ...(all ? {} : { OR: [{ id: { in: [p.userId, ...spec.ownerIds] } }, ...rolesOr] }) },
+    select: { id: true, name: true, role: { select: { name: true } } },
+    orderBy: { name: 'asc' },
+  }));
+}
+
 interface Cell { start: string; label: string; target: string | null; achieved: string; percent: number | null }
 
 const pct = (achieved: Decimal, target: Decimal | null) => (target && target.greaterThan(0) ? Math.round(achieved.div(target).times(1000).toNumber()) / 10 : null);
@@ -60,21 +80,8 @@ export class TargetsService {
   }
 
   /** People whose targets the caller sees: everyone for admins and the invoice scope ALL; else oneself, the roles below, and whom invoice sharing shows. */
-  private async visibleUsers() {
-    const p = RequestContext.principal();
-    const spec = await this.access.scopeSpec('INVOICE', 'view', false);
-    const all = spec.all || this.canManage();
-    // Managers always follow their team: everyone in the roles below theirs.
-    const rolesOr: Prisma.UserWhereInput[] = [{ role: { path: { startsWith: `${p.rolePath}/` } } }];
-    if (!all) {
-      for (const path of spec.ownerRolesBelow) rolesOr.push({ role: { path: { startsWith: `${path}/` } } });
-      for (const path of spec.ownerRoleSubtrees) rolesOr.push({ role: { OR: [{ path }, { path: { startsWith: `${path}/` } }] } });
-    }
-    return this.db.tx((tx) => tx.user.findMany({
-      where: { status: 'ACTIVE', ...(all ? {} : { OR: [{ id: { in: [p.userId, ...spec.ownerIds] } }, ...rolesOr] }) },
-      select: { id: true, name: true, role: { select: { name: true } } },
-      orderBy: { name: 'asc' },
-    }));
+  private visibleUsers() {
+    return teamUsers(this.db, this.access, 'INVOICE', this.canManage());
   }
 
   private async basis(): Promise<'TAXABLE' | 'GRAND_TOTAL'> {

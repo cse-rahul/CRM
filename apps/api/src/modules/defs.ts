@@ -50,6 +50,12 @@ export const ASSET_STATUSES = ['In stock', 'Delivered', 'Returned', 'Damaged'] a
 export const TASK_STATUSES = ['Not Started', 'In Progress', 'Waiting for input', 'Deferred', 'Completed'] as const;
 export const TASK_PRIORITIES = ['Highest', 'High', 'Normal', 'Low', 'Lowest'] as const;
 export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
+export const MEETING_TYPES = ['Meeting', 'Field visit', 'Online'] as const;
+/** Why a field visit is made (the organisation can add its own). */
+export const VISIT_PURPOSES = [
+  'Demo / POC', 'General meeting', 'Future requirement', 'Payment follow-up', 'Contract renewal discussion', 'Training / user adoption',
+  'Product demo / presentation', 'Customer support / issue resolution', 'Sales negotiation / deal closure',
+] as const;
 export const PARTICIPANT_KINDS = ['USER', 'CONTACT', 'LEAD'] as const;
 export const CALL_TYPES = ['Outbound', 'Inbound', 'Missed'] as const;
 export const CALL_STATUSES = ['Scheduled', 'Completed', 'Cancelled'] as const;
@@ -614,7 +620,7 @@ const TASK: ModuleDef = {
 const MEETING: ModuleDef = {
   module: 'MEETING', path: 'meetings', label: 'Meeting', plural: 'Meetings', delegate: 'meeting',
   titleFields: ['title'], searchFields: ['title', 'location'], defaultSort: '-startsAt',
-  territory: false, sections: ['Meeting information', 'Related to', 'Reminder and repeat', 'Description', 'System'],
+  territory: false, sections: ['Meeting information', 'Field visit', 'Related to', 'Reminder and repeat', 'Description', 'System'],
   extraInput: {
     participants: z.array(z.object({ kind: z.enum(PARTICIPANT_KINDS), id: zUuid }).strict()).max(100).optional(),
   },
@@ -625,7 +631,20 @@ const MEETING: ModuleDef = {
     { name: 'allDay', label: 'All day', type: 'boolean', section: 'Meeting information', defaultValue: false },
     { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: 'An address, a room, or a video call link.' },
     { name: 'status', label: 'Status', type: 'picklist', options: MEETING_STATUSES, section: 'Meeting information', list: true, defaultValue: 'Planned' },
+    { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting',
+      hint: 'A field visit is checked in and out at the customer, and counts in the daily sales report (DSR).' },
     { ...owner('Meeting information'), label: 'Host' },
+    { name: 'visitPurpose', label: 'Purpose', type: 'picklist', options: VISIT_PURPOSES, editableOptions: { set: 'visitPurpose' }, section: 'Field visit', list: true,
+      visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'outcome', label: 'Outcome', type: 'textarea', section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] },
+      hint: 'What was discussed and agreed.' },
+    { name: 'nextAction', label: 'Next action', type: 'text', maxLength: 300, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'followUpDate', label: 'Follow-up date', type: 'date', section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'checkInAt', label: 'Checked in', type: 'datetime', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'onSite', label: 'On site', type: 'boolean', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] },
+      hint: "Checked in within the geofence of the customer's saved location." },
+    { name: 'checkInDistance', label: 'Distance from customer (m)', type: 'integer', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'checkOutAt', label: 'Checked out', type: 'datetime', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
     ...activityLinks('Related to'),
     ...reminderRepeat('before'),
     { name: 'description', label: 'Agenda', type: 'textarea', section: 'Description' },

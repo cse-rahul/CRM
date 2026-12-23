@@ -11,6 +11,8 @@ import { InventoryPage } from '@/pages/InventoryPage';
 import { VendorReportPage } from '@/pages/VendorReportPage';
 import { CoverageReportPage } from '@/pages/CoverageReportPage';
 import { TargetsPage } from '@/pages/TargetsPage';
+import { FieldDayPage } from '@/pages/FieldDayPage';
+import { FieldVisitsReportPage } from '@/pages/FieldVisitsReportPage';
 import { SignupPage } from '@/pages/auth/SignupPage';
 import { ForgotPasswordPage, OAuthCallbackPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/PasswordPages';
 import { WarehousesPage } from '@/pages/settings/WarehousesPage';
@@ -75,6 +77,8 @@ export function AppRoutes() {
         <Route path="/reports/vendors" element={<VendorReportPage />} />
         <Route path="/reports/coverage" element={<CoverageReportPage />} />
         <Route path="/targets" element={<TargetsPage />} />
+        <Route path="/field" element={<FieldDayPage />} />
+        <Route path="/reports/field-visits" element={<FieldVisitsReportPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/settings" element={<SettingsLayout />}>
           <Route path="organisation" element={<RequireSystem permission="settings.manage"><OrganisationPage /></RequireSystem>} />
