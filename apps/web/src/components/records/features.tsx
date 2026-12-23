@@ -15,6 +15,7 @@ import type { ModuleMeta, RecordRow } from '@/lib/types';
 import { periodWord } from '@/lib/billing';
 import { cn } from '@/lib/utils';
 import { PriceBookPanel } from './PriceBook';
+import { PurchaseOrderDialog } from './PurchaseOrderDialog';
 import { SerialEntry, serialsReady } from './SerialEntry';
 import { ConfirmPaymentButton, QuoteVersionsPanel, useDealSubscriptionFeatures } from './subscriptions';
 
@@ -617,10 +618,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
   openDialog: (d: 'receive') => void;
 } {
   const { can } = useAuth();
-  const navigate = useNavigate();
-  const toast = useToast();
-  const refresh = useRefresh();
-  const [dialog, setDialog] = useState<null | 'licences' | 'receive' | 'deliver' | 'adjust'>(null);
+  const [dialog, setDialog] = useState<null | 'licences' | 'receive' | 'deliver' | 'adjust' | 'po'>(null);
   const actionSet = useMemo(() => new Set(meta.features.actions ?? []), [meta.features.actions]);
   const m = meta.module;
   const lines = (row.lines as DocLineRow[] | undefined) ?? [];
@@ -635,11 +633,6 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
     queryKey: ['feature', 'deliveries', row.id],
     queryFn: ({ signal }) => api<Receipt[]>(`/sales-orders/${row.id}/deliveries`, { signal }),
     enabled: m === 'SALES_ORDER',
-  });
-  const createPo = useMutation({
-    mutationFn: () => api<RecordRow>(`/sales-orders/${row.id}/purchase-order`, { method: 'POST', body: {} }),
-    onSuccess: async (po) => { await refresh(); toast('Draft purchase order created'); navigate(`/purchase-orders/${po.id}`); },
-    onError: (e) => toast(e instanceof Error ? e.message : 'Could not create the purchase order', 'error'),
   });
 
   const invoiceStock = useInvoiceStock(row.id, m === 'INVOICE' && row.status !== 'Cancelled');
@@ -688,7 +681,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
       btns.push(<Button key="del" variant="outline" onClick={() => setDialog('deliver')}><Truck className="size-4" /> Deliver</Button>);
     }
     if (actionSet.has('createPurchaseOrder') && can('PURCHASE_ORDER', 'create') && lines.some((l) => l.productId)) {
-      btns.push(<Button key="po" variant="outline" loading={createPo.isPending} onClick={() => createPo.mutate()}><ShoppingCart className="size-4" /> Purchase order</Button>);
+      btns.push(<Button key="po" variant="outline" onClick={() => setDialog('po')}><ShoppingCart className="size-4" /> Purchase order</Button>);
     }
     if (row.orderType === 'Add-on' && row.parentOrderId) {
       banner = (
@@ -702,6 +695,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
     if (deliveries.data?.length) panels.push(<DocumentsPanel key="dc" title="Deliveries" icon={<Truck />} items={deliveries.data} dateKey="deliveryDate" empty="" />);
     if (dialog === 'licences') panels.push(<AddLicencesDialog key="d-lic" open onClose={close} orderId={lic?.order.id ?? row.id} positions={lic?.lines ?? []} />);
     if (dialog === 'deliver') panels.push(<DeliverDialog key="d-del" open onClose={close} row={row} />);
+    if (dialog === 'po') panels.push(<PurchaseOrderDialog key="d-po" open onClose={close} salesOrderId={row.id} />);
   }
 
   if (m === 'PURCHASE_ORDER') {

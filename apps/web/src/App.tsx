@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 import { LoginPage } from '@/pages/LoginPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { InventoryPage } from '@/pages/InventoryPage';
+import { VendorReportPage } from '@/pages/VendorReportPage';
 import { SignupPage } from '@/pages/auth/SignupPage';
 import { ForgotPasswordPage, OAuthCallbackPage, ResetPasswordPage, VerifyEmailPage } from '@/pages/auth/PasswordPages';
 import { WarehousesPage } from '@/pages/settings/WarehousesPage';
@@ -69,6 +70,7 @@ export function AppRoutes() {
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<DashboardPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
+        <Route path="/reports/vendors" element={<VendorReportPage />} />
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/settings" element={<SettingsLayout />}>
           <Route path="organisation" element={<RequireSystem permission="settings.manage"><OrganisationPage /></RequireSystem>} />

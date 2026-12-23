@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
-  Lock, Warehouse, X, type LucideIcon,
+  ChartColumn, Lock, Warehouse, X, type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -40,7 +40,9 @@ const GROUPS: { label: string; items: NavEntry[] }[] = [
     items: [
       { module: 'PRODUCT' },
       { page: 'inventory', label: 'Stock', icon: Boxes, to: '/inventory', requires: 'INVENTORY' },
-      { module: 'PURCHASE_ORDER' }, { module: 'VENDOR' }, { module: 'ASSET' },
+      { module: 'PURCHASE_ORDER' }, { module: 'VENDOR' },
+      { page: 'vendor-report', label: 'Vendor performance', icon: ChartColumn, to: '/reports/vendors', requires: ['PURCHASE_ORDER', 'INVOICE'] },
+      { module: 'ASSET' },
     ],
   },
 ];

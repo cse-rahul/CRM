@@ -256,7 +256,7 @@ export class DocumentsService implements OnModuleInit {
         id: r.id as string, productId: r.productId as string | null, description: r.description as string, hsnSac: r.hsnSac as string | null,
         isService: r.isService as boolean, quantity: String(r.quantity), unit: r.unit as string | null, unitPrice: String(r.unitPrice),
         discountPercent: String(r.discountPercent), taxRate: String(r.taxRate),
-        ...(m === 'PURCHASE_ORDER' ? {} : {
+        ...(m === 'PURCHASE_ORDER' ? { salesOrderLineId: r.salesOrderLineId as string | null } : {
           ...(m === 'QUOTE' ? {} : { parentLineId: r.parentLineId as string | null }), billingTerm: r.billingTerm as LineInput['billingTerm'], serviceStart: ymd(r.serviceStart), termEnd: ymd(r.termEnd),
           subscriptionId: r.subscriptionId as string | null, subscriptionAction: r.subscriptionAction as LineInput['subscriptionAction'],
           snapshot: (r.snapshot as LineSnapshot | null) ?? null, ...(m === 'INVOICE' ? { orderLineId: r.orderLineId as string | null } : {}),
@@ -267,6 +267,14 @@ export class DocumentsService implements OnModuleInit {
     }
 
     taxInput.hasGoods = lines.some((l) => !l.isService);
+    if (m === 'PURCHASE_ORDER' && lines.some((l) => l.salesOrderLineId)) {
+      // A line buys for its own purchase order's sales order only.
+      const soId = merged('salesOrderId') as string | null | undefined;
+      const ids = soId ? new Set((await tx.salesOrderLine.findMany({ where: { salesOrderId: soId }, select: { id: true } })).map((r) => r.id)) : new Set<string>();
+      for (const [i, l] of lines.entries()) {
+        if (l.salesOrderLineId && !ids.has(l.salesOrderLineId)) throw lineError(i, 'salesOrderLineId', 'Not a line of this purchase order’s sales order');
+      }
+    }
     if (m === 'PURCHASE_ORDER' && !taxInput.entityStateCode && lines.length) {
       throw AppError.unprocessable('TAX_UNDETERMINED', 'Set the vendor state or GSTIN so GST can be worked out');
     }
@@ -342,6 +350,7 @@ export class DocumentsService implements OnModuleInit {
         continue;
       }
       if (l.orderLineId && m !== 'INVOICE') throw lineError(i, 'orderLineId', 'Only invoice lines point at an order line');
+      if (l.salesOrderLineId) throw lineError(i, 'salesOrderLineId', 'Only purchase order lines buy for an order line');
       if (l.subscriptionId || l.subscriptionAction) {
         out.push(await this.priceSubscriptionLine(tx, i, l, date, accountId));
         continue;
@@ -435,7 +444,8 @@ export class DocumentsService implements OnModuleInit {
         taxRate: new Prisma.Decimal(l.taxRate), taxable: D(l.tax.taxable), cgst: D(l.tax.cgst), sgst: D(l.tax.sgst),
         igst: D(l.tax.igst), total: D(l.tax.total),
       };
-      if (m !== 'PURCHASE_ORDER') {
+      if (m === 'PURCHASE_ORDER') data.salesOrderLineId = l.salesOrderLineId ?? null;
+      else {
         Object.assign(data, {
           ...(m === 'QUOTE' ? {} : { parentLineId: l.parentLineId ?? null }), billingTerm: l.billingTerm ?? null, serviceStart: asDate(l.serviceStart), serviceEnd: asDate(l.serviceEnd),
           termEnd: asDate(l.termEnd), prorata: l.prorata ? (l.prorata as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
@@ -531,7 +541,7 @@ export class DocumentsService implements OnModuleInit {
         return {
           productId: l.productId ?? null, description: l.description, hsnSac: l.hsnSac ?? null, isService: l.isService,
           quantity: l.quantity, unit: l.unit ?? null, unitPrice: p?.purchasePrice?.toFixed(2) ?? '0.00', discountPercent: '0',
-          taxRate: l.taxRate,
+          taxRate: l.taxRate, salesOrderLineId: l.id,
         };
       }),
     }, { ownerFrom: so.ownerId as string | null });

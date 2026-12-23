@@ -375,6 +375,8 @@ export const LineInput = z.object({
   snapshot: LineSnapshot.nullable().optional(),
   /** Invoice lines: the sales order line this line bills. */
   orderLineId: zUuid.nullable().optional(),
+  /** Purchase order lines: the line of the order's sales order this line buys for. */
+  salesOrderLineId: zUuid.nullable().optional(),
 }).strict();
 export type LineInput = z.infer<typeof LineInput>;
 
