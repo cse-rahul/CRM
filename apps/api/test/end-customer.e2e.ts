@@ -80,3 +80,34 @@ describe('end customer and Microsoft tenant', () => {
     await post(admin, '/deals', { name: 'y', accountId: endCo, cloudTenantId: tenantId }).expect(400);
   });
 });
+
+describe('bill to and ship to the end customer', () => {
+  it("fills the end customer's address when billing or shipping to them, and carries the choice along", async () => {
+    const reseller = (await post(admin, '/accounts', {
+      name: 'Pune Reseller', billingStateCode: '27', billingAddress: { line1: '1 FC Road', city: 'Pune', stateCode: '27', pincode: '411004' },
+    }).expect(201)).body.id;
+    const blr = (await post(admin, '/accounts', {
+      name: 'Bengaluru End Co', billingStateCode: '29',
+      billingAddress: { line1: '5 MG Road', city: 'Bengaluru', stateCode: '29', pincode: '560001' },
+      shippingAddress: { line1: 'Plot 9 Whitefield', city: 'Bengaluru', stateCode: '29', pincode: '560066' },
+    }).expect(201)).body.id;
+    const base = {
+      subject: 'Laptops', entityId, accountId: reseller, quoteDate: '2026-12-20',
+      lines: [{ description: 'Laptop', quantity: '1', unitPrice: '50000.00', taxRate: '18' }],
+    };
+    expect((await post(admin, '/quotes', { ...base, shipTo: 'End customer' }).expect(400)).body.details[0].path).toBe('shipTo');
+
+    const q = (await post(admin, '/quotes', { ...base, endCustomerId: blr, shipTo: 'End customer' }).expect(201)).body;
+    expect(q).toMatchObject({ billTo: 'Account', shipTo: 'End customer', billingStateCode: '27', shippingStateCode: '29' });
+    expect(q.billingAddress).toMatchObject({ city: 'Pune' });
+    expect(q.shippingAddress).toMatchObject({ line1: 'Plot 9 Whitefield' });
+
+    const billed = (await patchRaw(admin, `/quotes/${q.id}`, { billTo: 'End customer' }).set('If-Match', `"${q.version}"`).expect(200)).body;
+    expect(billed).toMatchObject({ billTo: 'End customer', billingStateCode: '29' });
+    expect(billed.billingAddress).toMatchObject({ line1: '5 MG Road' });
+
+    const so = (await post(admin, `/quotes/${q.id}/convert`, { to: 'SALES_ORDER' }).expect(201)).body;
+    expect(so).toMatchObject({ billTo: 'End customer', shipTo: 'End customer' });
+    expect(so.shippingAddress).toMatchObject({ line1: 'Plot 9 Whitefield' });
+  });
+});

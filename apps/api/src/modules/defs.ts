@@ -50,6 +50,8 @@ export const ASSET_STATUSES = ['In stock', 'Delivered', 'Returned', 'Damaged'] a
 export const TASK_STATUSES = ['Not Started', 'In Progress', 'Waiting for input', 'Deferred', 'Completed'] as const;
 export const TASK_PRIORITIES = ['Highest', 'High', 'Normal', 'Low', 'Lowest'] as const;
 export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
+/** Whose address a sales document is billed or shipped to. */
+export const ADDRESS_PARTIES = ['Account', 'End customer'] as const;
 export const MEETING_TYPES = ['Meeting', 'Field visit', 'Online'] as const;
 /** Why a salesperson meets a customer (the organisation can add its own). */
 export const VISIT_PURPOSES = [
@@ -330,7 +332,10 @@ const docTax: FieldDef[] = [
   { name: 'placeOfSupply', label: 'Place of supply', type: 'state', readOnly: true, section: 'Tax and addresses' },
   { name: 'taxMode', label: 'Tax mode', type: 'text', readOnly: true, section: 'Tax and addresses' },
   { name: 'supplyType', label: 'Supply type', type: 'text', readOnly: true, section: 'Tax and addresses' },
+  { name: 'billTo', label: 'Bill to', type: 'picklist', options: ADDRESS_PARTIES, section: 'Tax and addresses', defaultValue: 'Account',
+    hint: "Whose name and address the document is billed to. The end customer's fills its address, GSTIN and state." },
   { name: 'billingAddress', label: 'Billing address', type: 'address', section: 'Tax and addresses' },
+  { name: 'shipTo', label: 'Ship to', type: 'picklist', options: ADDRESS_PARTIES, section: 'Tax and addresses', defaultValue: 'Account' },
   { name: 'shippingAddress', label: 'Shipping address', type: 'address', section: 'Tax and addresses' },
 ];
 const docTotals: FieldDef[] = [

@@ -61,7 +61,7 @@ const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === '
 
 /** Standard fields the layout arranges: outside the app's own sections. */
 const editableFields = (def: ModuleDef): FieldDef[] => def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
-const DOCUMENT_SYSTEM = ['status', 'contactId', 'dealId', 'customerGstin', 'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'subscriptionStart', 'subscriptionEnd'];
+const DOCUMENT_SYSTEM = ['status', 'contactId', 'dealId', 'customerGstin', 'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'billTo', 'shipTo', 'subscriptionStart', 'subscriptionEnd'];
 /**
  * Standard fields the app's own logic reads, beyond each module's mandatory, computed and lookup fields: lead
  * conversion, GST (GSTIN, state, addresses), pipelines and forecasts, pricing, stock and serials, document status.

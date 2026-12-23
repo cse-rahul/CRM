@@ -147,6 +147,19 @@ function diff(next: Values, prev: Values): Values {
   return out;
 }
 
+/** The document fields one side (bill to or ship to) takes from a company. */
+export function partyFields(kind: 'billTo' | 'shipTo', a: RecordRow, v: Values): Values {
+  const billing = (a.billingAddress as Address | null) ?? null;
+  const shipping = (a.shippingAddress as Address | null) ?? billing;
+  return kind === 'billTo' ? {
+    ...('customerGstin' in v ? { customerGstin: (a.gstin as string | null) ?? null } : {}),
+    ...('billingStateCode' in v ? { billingStateCode: (a.billingStateCode as string | null) ?? billing?.stateCode ?? null } : {}),
+    ...('billingAddress' in v ? { billingAddress: addressToForm(billing) } : {}),
+  } : {
+    ...('shippingStateCode' in v ? { shippingStateCode: shipping?.stateCode ?? (a.billingStateCode as string | null) ?? null } : {}),
+    ...('shippingAddress' in v ? { shippingAddress: addressToForm(shipping) } : {}),
+  };
+}
 export function RecordFormPage() {
   const { modulePath, id } = useParams();
   const summary = useModuleByPath(modulePath);
@@ -295,17 +308,21 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
     const a = account.data;
     if (!fillFromAccount.current || !a || a.id !== accountId) return;
     fillFromAccount.current = false;
-    const billing = (a.billingAddress as Address | null) ?? null;
-    const shipping = (a.shippingAddress as Address | null) ?? billing;
+    // Billing or shipping to the end customer keeps that side as it is.
     setValues((v) => ({
       ...v,
-      ...('customerGstin' in v ? { customerGstin: (a.gstin as string | null) ?? null } : {}),
-      ...('billingStateCode' in v ? { billingStateCode: (a.billingStateCode as string | null) ?? billing?.stateCode ?? null } : {}),
-      ...('shippingStateCode' in v ? { shippingStateCode: shipping?.stateCode ?? (a.billingStateCode as string | null) ?? null } : {}),
-      ...('billingAddress' in v ? { billingAddress: addressToForm(billing) } : {}),
-      ...('shippingAddress' in v ? { shippingAddress: addressToForm(shipping) } : {}),
+      ...(v.billTo === 'End customer' ? {} : partyFields('billTo', a, v)),
+      ...(v.shipTo === 'End customer' ? {} : partyFields('shipTo', a, v)),
     }));
   }, [account.data, accountId]);
+
+  /** Bill to or ship to the account or the end customer: copy that company's address (and, billing, its GSTIN and state). */
+  const fillParty = async (kind: 'billTo' | 'shipTo', party: unknown, v: Values) => {
+    const id = (party === 'End customer' ? v.endCustomerId : v.accountId) as string | null | undefined;
+    if (!id) return;
+    const a = await queryClient.fetchQuery({ queryKey: ['records', 'ACCOUNT', id], queryFn: ({ signal }) => api<RecordRow>(`/accounts/${id}`, { signal }) });
+    setValues((s) => (s[kind] === party ? { ...s, ...partyFields(kind, a, s) } : s));
+  };
   useEffect(() => {
     if (!isEdit && meta.features.lines && !values.entityId && entities.data?.length === 1) setValues((v) => ({ ...v, entityId: entities.data![0]!.id }));
   }, [entities.data, isEdit, meta.features.lines, values.entityId]);
@@ -476,7 +493,17 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                               if (f.type === 'gstin') return onGstin(f, v);
                               if (f.name === 'pipelineId') return setValues((s) => ({ ...s, pipelineId: v, stageId: null }));
                               if (f.name === 'accountId' && meta.features.lines && v !== values.accountId) fillFromAccount.current = !!v;
-                              change({ ...values, [f.name]: v }, custom);
+                              const next = { ...values, [f.name]: v };
+                              if (meta.features.lines && (f.name === 'billTo' || f.name === 'shipTo')) void fillParty(f.name, v, next);
+                              if (meta.features.lines && f.name === 'endCustomerId' && v !== values.endCustomerId) {
+                                // A new end customer refills the side billed or shipped to it; none puts that side back on the account.
+                                for (const k of ['billTo', 'shipTo'] as const) {
+                                  if (next[k] !== 'End customer') continue;
+                                  if (!v) next[k] = 'Account';
+                                  void fillParty(k, next[k], next);
+                                }
+                              }
+                              change(next, custom);
                             }}
                           />
                         )}

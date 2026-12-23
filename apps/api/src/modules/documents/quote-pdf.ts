@@ -11,6 +11,8 @@ export interface QuoteSnapshot {
     category: string | null; subscriptionStart: string | null; subscriptionEnd: string | null;
     customerGstin: string | null; placeOfSupply: string | null; taxMode: string | null;
     billingAddress: Address | null; shippingAddress: Address | null;
+    /** Whose name goes with each address: Account (default) or End customer. */
+    billTo?: string | null; shipTo?: string | null;
     subTotal: string; discountTotal: string; taxableTotal: string; cgstTotal: string; sgstTotal: string; igstTotal: string; grandTotal: string;
     terms: string | null; notes: string | null;
   };
@@ -110,12 +112,21 @@ function renderDocumentPdf(s: QuoteSnapshot, o: PdfOptions): Promise<Buffer> {
     doc.moveTo(left, y).lineTo(left + width, y).strokeColor('#e2e8f0').stroke();
     y += 10;
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('BILL TO', left, y);
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text(s.account?.name ?? '', left, y + 12);
+    const partyName = (who: string | null | undefined) => (who === 'End customer' && s.endCustomer ? s.endCustomer.name : s.account?.name ?? '');
+    doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text(partyName(q.billTo), left, y + 12);
     doc.font('Helvetica').fontSize(9).fillColor('#334155');
     if (q.customerGstin) doc.text(`GSTIN ${q.customerGstin}`);
     if (q.billingAddress) doc.text(addressText(q.billingAddress), { width: width * 0.6 });
     if (o.taxInvoice && q.placeOfSupply) doc.text(`Place of supply: ${q.placeOfSupply}`);
-    if (s.endCustomer) doc.text(`End customer: ${s.endCustomer.name}`, { width: width * 0.6 });
+    if (s.endCustomer && q.billTo !== 'End customer') doc.text(`End customer: ${s.endCustomer.name}`, { width: width * 0.6 });
+    // Ship to, when it is another party or another address than the bill-to.
+    const shipName = partyName(q.shipTo);
+    const sameAddress = JSON.stringify(q.shippingAddress ?? null) === JSON.stringify(q.billingAddress ?? null);
+    if (q.shippingAddress && (shipName !== partyName(q.billTo) || !sameAddress)) {
+      doc.moveDown(0.5).font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SHIP TO', { width: width * 0.6 });
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text(shipName, { width: width * 0.6 });
+      doc.font('Helvetica').fontSize(9).fillColor('#334155').text(addressText(q.shippingAddress), { width: width * 0.6 });
+    }
     if (s.cloudTenant) doc.text(`Microsoft tenant: ${s.cloudTenant.primaryDomain}${s.cloudTenant.directoryId ? ` (${s.cloudTenant.directoryId})` : ''}`, { width: width * 0.6 });
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SUBJECT', left + width * 0.62, y);
     doc.font('Helvetica').fontSize(10).fillColor('#0f172a').text(q.subject, left + width * 0.62, y + 12, { width: width * 0.38 });

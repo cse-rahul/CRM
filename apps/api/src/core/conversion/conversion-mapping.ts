@@ -35,7 +35,7 @@ export interface SystemCopy { from: string; to: string; derived?: string }
 export const DOCUMENT_CARRIED_FIELDS = [
   'subject', 'category', 'subscriptionStart', 'subscriptionEnd', 'entityId', 'accountId', 'contactId', 'customerGstin',
   'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'terms', 'notes', 'territoryId',
-  'endCustomerId', 'cloudTenantId',
+  'endCustomerId', 'cloudTenantId', 'billTo', 'shipTo',
 ] as const;
 const docCopies = (extra: SystemCopy[]): SystemCopy[] => [
   ...DOCUMENT_CARRIED_FIELDS.map((f) => ({ from: f, to: f })), { from: 'dealId', to: 'dealId' }, ...extra,

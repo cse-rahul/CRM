@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '@/components/Toast';
 import { setAccessToken } from '@/lib/api';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { applyDraft, RecordFormPage } from './RecordFormPage';
+import { applyDraft, partyFields, RecordFormPage } from './RecordFormPage';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const ME = {
@@ -133,5 +133,26 @@ describe('RecordFormPage field errors', () => {
     expect(await screen.findByText('Another record already has this Email')).toBeInTheDocument();
     expect(sent).toMatchObject({ lastName: 'Shah', website: 'www.shah.in', email: 'a@shah.in' });
     await waitFor(() => expect(screen.getByLabelText('Email')).toHaveFocus());
+  });
+});
+
+describe('partyFields (bill to or ship to a company)', () => {
+  const endCo = {
+    id: 'a2', version: 1, gstin: '29AAPFU0939F1ZV', billingStateCode: '29',
+    billingAddress: { line1: '5 MG Road', city: 'Bengaluru', stateCode: '29', pincode: '560001', country: 'IN' },
+    shippingAddress: null,
+  };
+  const form = { customerGstin: null, billingStateCode: '27', shippingStateCode: '27', billingAddress: {}, shippingAddress: {} };
+
+  it("takes the company's GSTIN, state and address for billing", () => {
+    const out = partyFields('billTo', endCo, form);
+    expect(out).toMatchObject({ customerGstin: '29AAPFU0939F1ZV', billingStateCode: '29', billingAddress: { line1: '5 MG Road', city: 'Bengaluru' } });
+    expect(out).not.toHaveProperty('shippingAddress');
+  });
+
+  it('ships to its billing address when it has no shipping address, and leaves the GSTIN alone', () => {
+    const out = partyFields('shipTo', endCo, form);
+    expect(out).toMatchObject({ shippingStateCode: '29', shippingAddress: { line1: '5 MG Road' } });
+    expect(out).not.toHaveProperty('customerGstin');
   });
 });

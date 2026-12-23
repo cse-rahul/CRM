@@ -128,6 +128,7 @@ export async function documentSnapshot(tx: Tx, quote: Row, revision: number): Pr
       customerGstin: str(quote.customerGstin), placeOfSupply: str(quote.placeOfSupply), taxMode: str(quote.taxMode),
       billingAddress: (quote.billingAddress as QuoteSnapshot['quote']['billingAddress']) ?? null,
       shippingAddress: (quote.shippingAddress as QuoteSnapshot['quote']['shippingAddress']) ?? null,
+      billTo: str(quote.billTo), shipTo: str(quote.shipTo),
       subTotal: String(quote.subTotal ?? '0.00'), discountTotal: String(quote.discountTotal ?? '0.00'), taxableTotal: String(quote.taxableTotal ?? '0.00'),
       cgstTotal: String(quote.cgstTotal ?? '0.00'), sgstTotal: String(quote.sgstTotal ?? '0.00'), igstTotal: String(quote.igstTotal ?? '0.00'),
       grandTotal: String(quote.grandTotal ?? '0.00'), terms: str(quote.terms), notes: str(quote.notes),

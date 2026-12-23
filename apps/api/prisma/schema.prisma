@@ -1058,6 +1058,9 @@ model Quote {
   customerGstin     String?
   billingAddress    Json?
   shippingAddress   Json?
+  /// Whose address and name the document is billed or shipped to: Account or End customer.
+  billTo            String        @default("Account")
+  shipTo            String        @default("Account")
   billingStateCode  String?
   shippingStateCode String?
   /// Set from determineTax() whenever lines or tax inputs change.
@@ -1179,6 +1182,9 @@ model SalesOrder {
   customerGstin     String?
   billingAddress    Json?
   shippingAddress   Json?
+  /// Whose address and name the document is billed or shipped to: Account or End customer.
+  billTo            String        @default("Account")
+  shipTo            String        @default("Account")
   billingStateCode  String?
   shippingStateCode String?
   /// Set from determineTax() whenever lines or tax inputs change.
@@ -1313,6 +1319,9 @@ model Invoice {
   customerGstin     String?
   billingAddress    Json?
   shippingAddress   Json?
+  /// Whose address and name the document is billed or shipped to: Account or End customer.
+  billTo            String        @default("Account")
+  shipTo            String        @default("Account")
   billingStateCode  String?
   shippingStateCode String?
   /// Set from determineTax() whenever lines or tax inputs change.

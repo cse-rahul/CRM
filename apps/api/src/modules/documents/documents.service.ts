@@ -141,6 +141,38 @@ export class DocumentsService implements OnModuleInit {
     });
   }
 
+  /**
+   * Bill or ship to the end customer: there must be one, and choosing it (or another end customer) copies that
+   * company's address, and for billing its GSTIN and state, unless the change brought its own.
+   */
+  private async fillFromEndCustomer(ctx: WriteContext, merged: (k: string) => unknown) {
+    const { tx, input, existing, data } = ctx;
+    const billTo = (merged('billTo') as string | null) ?? 'Account';
+    const shipTo = (merged('shipTo') as string | null) ?? 'Account';
+    const endId = merged('endCustomerId') as string | null;
+    if (!endId) {
+      const bad = (['billTo', 'shipTo'] as const).filter((k) => (k === 'billTo' ? billTo : shipTo) === 'End customer');
+      if (bad.length) throw AppError.badRequest('VALIDATION_FAILED', 'Choose the end customer first', bad.map((path) => ({ path, message: 'There is no end customer on this document' })));
+      return;
+    }
+    const changed = (k: string) => (k in data && data[k] !== existing?.[k]) || ('endCustomerId' in data && data.endCustomerId !== existing?.endCustomerId);
+    const bill = billTo === 'End customer' && changed('billTo');
+    const ship = shipTo === 'End customer' && changed('shipTo');
+    if (!bill && !ship) return;
+    const ec = await tx.account.findUnique({ where: { id: endId }, select: { gstin: true, billingStateCode: true, billingAddress: true, shippingAddress: true } });
+    if (!ec) return;
+    if (bill) {
+      if (input.billingAddress == null) data.billingAddress = ec.billingAddress ?? Prisma.DbNull;
+      if (input.billingStateCode == null) data.billingStateCode = ec.billingStateCode ?? (ec.billingAddress as { stateCode?: string } | null)?.stateCode ?? null;
+      if (input.customerGstin == null) data.customerGstin = ec.gstin;
+    }
+    if (ship) {
+      const to = (ec.shippingAddress ?? ec.billingAddress) as { stateCode?: string } | null;
+      if (input.shippingAddress == null) data.shippingAddress = (to as Prisma.InputJsonValue | null) ?? Prisma.DbNull;
+      if (input.shippingStateCode == null) data.shippingStateCode = to?.stateCode ?? ec.billingStateCode;
+    }
+  }
+
   /** Copy party details, work out GST and the totals, and number new quotes, orders and purchase orders. */
   private async prepare(m: DocModule, ctx: WriteContext, opts: { dryRun?: boolean } = {}): Promise<void> {
     const { tx, input, existing, data } = ctx;
@@ -219,6 +251,7 @@ export class DocumentsService implements OnModuleInit {
         };
         for (const [k, v] of Object.entries(defaults)) if (input[k] == null) data[k] = v;
       }
+      await this.fillFromEndCustomer(ctx, merged);
       const lutActive = !!(entity.lutNumber && entity.lutValidFrom && entity.lutValidTo
         && ymd(entity.lutValidFrom)! <= date && date <= ymd(entity.lutValidTo)!);
       taxInput = {
