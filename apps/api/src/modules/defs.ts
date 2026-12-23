@@ -59,7 +59,7 @@ export const ONLINE_PLATFORMS = ['Microsoft Teams', 'Zoom', 'Google Meet', 'Othe
 export const MEETING_TYPE_FIELDS: Record<string, readonly (typeof MEETING_TYPES)[number][]> = {
   location: ['Meeting', 'Field visit'],
   onlinePlatform: ['Online'], meetingLink: ['Online'],
-  visitPurpose: ['Field visit'], outcome: ['Field visit'], nextAction: ['Field visit'], followUpDate: ['Field visit'],
+  visitPurpose: ['Field visit', 'Online'], outcome: ['Field visit', 'Online'], nextAction: ['Field visit', 'Online'], followUpDate: ['Field visit', 'Online'],
 };
 const forTypes = (name: string) => ({ visibleWhen: { field: 'meetingType', in: MEETING_TYPE_FIELDS[name]! } });
 /** Why a salesperson meets a customer (the organisation can add its own). */
@@ -647,7 +647,7 @@ const MEETING: ModuleDef = {
     { name: 'endsAt', label: 'To', type: 'datetime', required: true, section: 'Meeting information', list: true },
     { name: 'allDay', label: 'All day', type: 'boolean', section: 'Meeting information', defaultValue: false },
     { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting',
-      hint: 'Online asks for the platform and link; a field visit for the place and the visit details.' },
+      hint: 'Online asks for the platform and link, a field visit for the place; both record the purpose and outcome.' },
     { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: "The customer's address or a room.", ...forTypes('location') },
     { name: 'onlinePlatform', label: 'Platform', type: 'picklist', options: ONLINE_PLATFORMS, editableOptions: { set: 'onlinePlatform' }, section: 'Meeting information', ...forTypes('onlinePlatform') },
     { name: 'meetingLink', label: 'Meeting link', type: 'url', section: 'Meeting information', hint: 'The Teams, Zoom or Meet link to join.', ...forTypes('meetingLink') },
