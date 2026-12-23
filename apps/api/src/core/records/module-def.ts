@@ -82,6 +82,7 @@ export const SYSTEM_LOOKUP_DISPLAY: Record<string, readonly string[]> = {
   PIPELINE_STAGE: ['name', 'kind', 'probability'],
   ISSUING_ENTITY: ['code', 'legalName', 'stateCode'],
   WAREHOUSE: ['name', 'code'],
+  CLOUD_TENANT: ['primaryDomain', 'name', 'directoryId', 'accountId'],
 };
 
 export function lookupDisplay(module: string): readonly string[] {

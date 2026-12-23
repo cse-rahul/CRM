@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CloudTenantsCard } from '@/components/records/cloudTenants';
 import {
   Boxes, FileClock, Hash, PackageCheck, Plus, Repeat, ShoppingCart, SlidersHorizontal, Truck,
 } from 'lucide-react';
@@ -642,6 +643,8 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
   const btns: ReactNode[] = [];
   const panels: ReactNode[] = [];
   let banner: ReactNode;
+
+  if (m === 'ACCOUNT') panels.push(<CloudTenantsCard key="tenants" accountId={row.id} canEdit={can('ACCOUNT', 'edit')} />);
 
   if (m === 'DEAL') {
     btns.push(...dealSubs.buttons);

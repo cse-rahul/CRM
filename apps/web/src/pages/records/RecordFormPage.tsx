@@ -468,6 +468,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                             field={f}
                             control={p}
                             value={values[f.name]}
+                            values={values}
                             record={lookupRecord}
                             errors={errorsFor(f.name)}
                             pipelineId={values.pipelineId as string | null}

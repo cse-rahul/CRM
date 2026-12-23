@@ -215,6 +215,7 @@ const DEAL: ModuleDef = {
     { name: 'name', label: 'Deal name', type: 'text', maxLength: 200, required: true, section: 'Deal information', list: true },
     { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section: 'Deal information', list: true },
     { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section: 'Deal information' },
+    ...endCustomer('Deal information'),
     { name: 'amount', label: 'Amount', type: 'currency', section: 'Deal information', list: true },
     { name: 'closingDate', label: 'Closing date', type: 'date', section: 'Deal information', list: true },
     { name: 'pipelineId', label: 'Pipeline', type: 'lookup', lookup: { module: 'PIPELINE', relation: 'pipeline' }, section: 'Deal information' },
@@ -300,10 +301,21 @@ const docCategory = (section: string): FieldDef[] => [
     visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Every licence and AMC line ends here; add-ons later end on the same date. Defaults to one year.' },
 ];
 
+/** Who a deal or document is for when billed to another account, and the cloud tenant its licences go on. */
+function endCustomer(section: string): FieldDef[] {
+  return [
+  { name: 'endCustomerId', label: 'End customer', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'endCustomer' }, section,
+    hint: 'When billed to a partner, parent or sister company: the company the goods or licences are for.' },
+  { name: 'cloudTenantId', label: 'Microsoft tenant', type: 'lookup', lookup: { module: 'CLOUD_TENANT', relation: 'cloudTenant' }, section,
+    hint: "The tenant (domain) Microsoft licences are sold on: one of the end customer's tenants, else the account's." },
+  ];
+}
+
 const docParty = (section: string): FieldDef[] => [
   { name: 'entityId', label: 'Issuing GSTIN', type: 'lookup', lookup: { module: 'ISSUING_ENTITY', relation: 'entity' }, required: true, section },
   { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, required: true, section, list: true },
   { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section },
+  ...endCustomer(section),
 ];
 const docTax: FieldDef[] = [
   { name: 'customerGstin', label: 'Customer GSTIN', type: 'gstin', section: 'Tax and addresses', hint: 'Copied from the account when left empty.' },

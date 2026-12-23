@@ -18,6 +18,14 @@ import {
   addOnListPrice, addSeatsSnapshot, coTermSnapshot, cycleOf, effectiveStatus, latestListPrice, lineDescription, ProrateError, renewalSnapshot, termOf, todayIst, ymd,
 } from './pricing';
 
+const CLOUD_TENANT_SELECT = { id: true, primaryDomain: true, name: true, directoryId: true } as const;
+/** Microsoft generates the subscription id: letters, digits and dashes (a GUID for CSP). */
+export const OemBody = z.object({
+  oemSubscriptionId: z.string().trim().max(100).regex(/^[A-Za-z0-9-]*$/, 'Use letters, digits and dashes').nullable().optional(),
+  cloudTenantId: z.string().uuid().nullable().optional(),
+  version: z.number().int().min(1),
+}).strict();
+
 type Row = Record<string, unknown>;
 const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD');
 const zRequestKey = z.string().trim().min(8).max(100).regex(/^[\w-]+$/, 'Letters, digits, - and _ only');
@@ -72,6 +80,33 @@ export class SubscriptionsService implements OnModuleInit {
     private readonly inventory: InventoryService,
   ) {}
 
+  /** Microsoft's subscription id and the tenant a subscription runs on, typed in once Microsoft has provisioned it. */
+  async setOem(id: string, body: z.infer<typeof OemBody>) {
+    await this.access.assertCan('INVOICE', 'edit');
+    const sub = await this.db.tx((tx) => tx.subscription.findUnique({ where: { id } }));
+    if (!sub || !(await this.records.isVisible('ACCOUNT', sub.accountId))) throw AppError.notFound('Subscription not found');
+    const oem = body.oemSubscriptionId === undefined ? sub.oemSubscriptionId : body.oemSubscriptionId?.trim() || null;
+    return this.db.tx(async (tx) => {
+      if (body.cloudTenantId) {
+        const t = await tx.cloudTenant.findUnique({ where: { id: body.cloudTenantId }, select: { accountId: true } });
+        if (!t || !(await this.records.isVisible('ACCOUNT', t.accountId))) throw AppError.badRequest('VALIDATION_FAILED', 'Unknown tenant', [{ path: 'cloudTenantId', message: 'Choose a tenant you can see' }]);
+      }
+      if (oem) {
+        const other = await tx.subscription.findFirst({ where: { oemSubscriptionId: oem, id: { not: id } }, select: { name: true } });
+        if (other) throw AppError.conflict('DUPLICATE', `Subscription id ${oem} is already on "${other.name}"`, { fields: ['oemSubscriptionId'] });
+      }
+      const { count } = await tx.subscription.updateMany({
+        where: { id, version: body.version },
+        data: { oemSubscriptionId: oem, ...(body.cloudTenantId !== undefined ? { cloudTenantId: body.cloudTenantId } : {}), version: { increment: 1 } },
+      });
+      if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this subscription. Reload and try again');
+      const s = await tx.subscription.findUniqueOrThrow({
+        where: { id }, include: { product: { select: { id: true, name: true } }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
+      });
+      return this.present(s, s.changes);
+    });
+  }
+
   onModuleInit(): void {
     this.documents.onIssue((tx, invoiceId) => this.onInvoiceIssued(tx, invoiceId));
   }
@@ -86,7 +121,7 @@ export class SubscriptionsService implements OnModuleInit {
       const meta = await tx.deal.findUnique({ where: { id: dealId }, select: { subscriptionId: true } });
       const subs = await tx.subscription.findMany({
         where: { OR: [{ dealId }, ...(meta?.subscriptionId ? [{ id: meta.subscriptionId }] : [])] },
-        include: { product: { select: { id: true, name: true } }, changes: { orderBy: { createdAt: 'desc' } } },
+        include: { product: { select: { id: true, name: true } }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
         orderBy: { createdAt: 'asc' },
       });
       const won = stage?.kind === 'WON';
@@ -95,12 +130,13 @@ export class SubscriptionsService implements OnModuleInit {
     });
   }
 
-  private present(s: Subscription & { product?: { id: string; name: string } | null }, changes: SubscriptionChange[]) {
+  private present(s: Subscription & { product?: { id: string; name: string } | null; cloudTenant?: { id: string; primaryDomain: string; name: string | null; directoryId: string | null } | null }, changes: SubscriptionChange[]) {
     const pending = changes.filter((c) => !c.appliedAt && !c.voidedAt).reduce((n, c) => n + c.seatsDelta, 0);
     return {
       id: s.id, name: s.name, product: s.product ?? null, accountId: s.accountId, dealId: s.dealId, billingCycle: s.billingCycle,
       unitPrice: s.unitPrice.toFixed(2), discountPercent: s.discountPercent.toFixed(2), taxRate: s.taxRate.toFixed(2),
       seats: s.seats, pendingSeats: pending, startDate: ymd(s.startDate), endDate: ymd(s.endDate), status: effectiveStatus(s),
+      oemSubscriptionId: s.oemSubscriptionId, cloudTenant: s.cloudTenant ?? null, version: s.version,
       changes: changes.map((c) => ({
         id: c.id, type: c.type, seatsDelta: c.seatsDelta, seatsAfter: c.seatsAfter, effectiveDate: ymd(c.effectiveDate),
         endDateAfter: c.endDateAfter ? ymd(c.endDateAfter) : null, prorationDays: c.prorationDays, cycleDays: c.cycleDays,
@@ -362,7 +398,7 @@ export class SubscriptionsService implements OnModuleInit {
 
   /** The ledger row for one invoice line, or null when the line does not change licences. Idempotent per line. */
   private async recordChange(
-    tx: Tx, invoice: { id: string; accountId: string; invoiceDate: Date }, line: InvoiceLine, dealId: string | null,
+    tx: Tx, invoice: { id: string; accountId: string; invoiceDate: Date; cloudTenantId?: string | null }, line: InvoiceLine, dealId: string | null,
   ): Promise<SubscriptionChange | null> {
     const existing = await tx.subscriptionChange.findUnique({ where: { invoiceLineId: line.id } });
     if (existing) return existing;
@@ -404,11 +440,12 @@ export class SubscriptionsService implements OnModuleInit {
         where: { id: earlier.id },
         data: {
           status: 'ACTIVE', seats: 0, startDate: line.serviceStart, endDate: line.termEnd, dealId: dealId ?? earlier.dealId, version: { increment: 1 },
+          cloudTenantId: invoice.cloudTenantId ?? earlier.cloudTenantId,
           unitPrice: new Prisma.Decimal(snap?.listPrice ?? line.unitPrice.toFixed(2)), discountPercent: line.discountPercent, taxRate: line.taxRate,
         },
       }) : await tx.subscription.create({
         data: {
-          tenantId: base.tenantId, accountId: invoice.accountId, productId: line.productId, dealId, salesOrderLineId: line.orderLineId,
+          tenantId: base.tenantId, accountId: invoice.accountId, productId: line.productId, dealId, salesOrderLineId: line.orderLineId, cloudTenantId: invoice.cloudTenantId,
           name: product?.name ?? line.description.slice(0, 200), billingCycle: cycleOf(line.billingTerm),
           unitPrice: new Prisma.Decimal(snap?.listPrice ?? line.unitPrice.toFixed(2)), discountPercent: line.discountPercent, taxRate: line.taxRate,
           hsnSac: line.hsnSac, seats: 0, startDate: line.serviceStart, endDate: line.termEnd,
@@ -596,6 +633,11 @@ export class SubscriptionsController {
   @HttpCode(201)
   @RequirePermission('DEAL', 'create')
   crossSell(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(CrossSellBody)) body: CrossSellBody) { return this.subs.crossSell(id, body); }
+
+  @Patch('subscriptions/:id/oem')
+  setOem(@Param('id', ParseUUIDPipe) id: string, @Body(new ZodPipe(OemBody)) body: z.infer<typeof OemBody>) {
+    return this.subs.setOem(id, body);
+  }
 
   @Post('subscriptions/:id/renewal')
   @HttpCode(201)

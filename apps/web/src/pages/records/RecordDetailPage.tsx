@@ -283,7 +283,7 @@ function highlightFields(meta: ModuleMeta, statusName?: string): FieldMeta[] {
 /** Invoice fields that can still change after issue (the API and the invoice_lock trigger allow the same). */
 /** Where custom fields sit until an admin places them (Settings → Layouts). */
 const CUSTOM_SECTION = 'Additional information';
-const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'ownerId', 'dealId']);
+const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'ownerId', 'dealId', 'endCustomerId', 'cloudTenantId']);
 
 /** Where an invoice can go from each status. Each move runs its own flow (issue numbers it, Paid applies waiting licences, Cancelled takes licences back). */
 const INVOICE_NEXT: Record<string, { to: string; label: string }[]> = {

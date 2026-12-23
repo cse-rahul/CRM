@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkEndCustomer } from '../cloud-tenants/cloud-tenants';
 import { Body, Controller, HttpCode, Injectable, Param, ParseUUIDPipe, Post, type OnModuleInit } from '@nestjs/common';
 import { computeLineTax, determineTax, totalDocument, type LineTax } from '@crm/gst';
 import { Decimal, percentOf, round, sum } from '@crm/money';
@@ -40,7 +41,7 @@ const DOCS: Record<DocModule, { lines: string; parentKey: string; dateField: str
 };
 
 /** Fields an issued invoice may still change: nothing that affects tax, amounts or the parties. */
-const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'customFields', 'ownerId', 'territoryId', 'dealId']);
+const ISSUED_EDITABLE = new Set(['dueDate', 'notes', 'terms', 'customFields', 'ownerId', 'territoryId', 'dealId', 'endCustomerId', 'cloudTenantId']);
 
 const LINE_FIELDS: FieldDef[] = [
   ...['quantity', 'deliveredQty', 'receivedQty'].map((name): FieldDef => ({ name, label: name, type: 'quantity', section: '' })),
@@ -145,6 +146,7 @@ export class DocumentsService implements OnModuleInit {
     const { tx, input, existing, data } = ctx;
     const cfg = DOCS[m];
     const merged = (k: string) => (k in data ? data[k] : existing?.[k]);
+    if (m !== 'PURCHASE_ORDER') await checkEndCustomer(tx, merged, (k) => k in data);
 
     if (m === 'INVOICE' && existing && existing.status !== 'Draft') {
       const blocked = Object.keys(input).filter((k) => !ISSUED_EDITABLE.has(k));

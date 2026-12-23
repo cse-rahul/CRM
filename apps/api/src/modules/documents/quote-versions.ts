@@ -133,6 +133,10 @@ export async function documentSnapshot(tx: Tx, quote: Row, revision: number): Pr
       grandTotal: String(quote.grandTotal ?? '0.00'), terms: str(quote.terms), notes: str(quote.notes),
     },
     account: account ? { id: account.id, name: account.name } : null,
+    endCustomer: (quote.endCustomer as { id: string; name: string } | null) ? { id: (quote.endCustomer as { id: string }).id, name: (quote.endCustomer as { name: string }).name } : null,
+    cloudTenant: (quote.cloudTenant as { primaryDomain?: string } | null)?.primaryDomain
+      ? { primaryDomain: (quote.cloudTenant as { primaryDomain: string }).primaryDomain, directoryId: str((quote.cloudTenant as { directoryId?: string | null }).directoryId) }
+      : null,
     entity: entity ? {
       legalName: entity.legalName, gstin: entity.gstin,
       address: [entity.addressLine1, entity.addressLine2, `${entity.city} ${entity.pincode}`].filter(Boolean).join(', '),

@@ -113,7 +113,7 @@ export class LeadConversionController {
 // ─────────────── Deal → quote ───────────────
 
 /** Relations a quote draft carries for display: the lookup pickers show their names. */
-const DRAFT_RELATIONS = ['deal', 'account', 'contact'] as const;
+const DRAFT_RELATIONS = ['deal', 'account', 'contact', 'endCustomer', 'cloudTenant'] as const;
 
 @Injectable()
 export class DealQuoteService {

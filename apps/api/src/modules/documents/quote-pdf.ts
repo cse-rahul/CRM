@@ -15,6 +15,9 @@ export interface QuoteSnapshot {
     terms: string | null; notes: string | null;
   };
   account: { id: string; name: string } | null;
+  /** Who the goods or licences are for, when billed to another company; the Microsoft tenant they go on. */
+  endCustomer?: { id: string; name: string } | null;
+  cloudTenant?: { primaryDomain: string; directoryId: string | null } | null;
   entity: { legalName: string; gstin: string; address: string } | null;
   lines: {
     description: string; hsnSac: string | null; quantity: string; unit: string | null; unitPrice: string; discountPercent: string;
@@ -112,6 +115,8 @@ function renderDocumentPdf(s: QuoteSnapshot, o: PdfOptions): Promise<Buffer> {
     if (q.customerGstin) doc.text(`GSTIN ${q.customerGstin}`);
     if (q.billingAddress) doc.text(addressText(q.billingAddress), { width: width * 0.6 });
     if (o.taxInvoice && q.placeOfSupply) doc.text(`Place of supply: ${q.placeOfSupply}`);
+    if (s.endCustomer) doc.text(`End customer: ${s.endCustomer.name}`, { width: width * 0.6 });
+    if (s.cloudTenant) doc.text(`Microsoft tenant: ${s.cloudTenant.primaryDomain}${s.cloudTenant.directoryId ? ` (${s.cloudTenant.directoryId})` : ''}`, { width: width * 0.6 });
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SUBJECT', left + width * 0.62, y);
     doc.font('Helvetica').fontSize(10).fillColor('#0f172a').text(q.subject, left + width * 0.62, y + 12, { width: width * 0.38 });
 

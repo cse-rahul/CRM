@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { checkEndCustomer } from '../cloud-tenants/cloud-tenants';
 import { AppError } from '../../core/errors/app-error';
 import { moduleDef, type WriteContext } from '../../core/records/module-def';
 
@@ -36,6 +37,7 @@ export class CrmHooks implements OnModuleInit {
     moduleDef('DEAL')!.hooks = {
       beforeWrite: async (ctx) => {
         const { tx } = ctx;
+        await checkEndCustomer(tx, (k) => merged(ctx, k), (k) => k in ctx.data);
         // Pipeline: the given one, the deal's own, or the organisation's default.
         let pipelineId = merged(ctx, 'pipelineId') as string | undefined;
         if (!pipelineId) {

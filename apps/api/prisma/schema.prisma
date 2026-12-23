@@ -720,6 +720,11 @@ model Account {
   invoices      Invoice[]
   assets        Asset[]
   subscriptions Subscription[]
+  cloudTenants  CloudTenant[]
+  endCustomerDeals    Deal[]       @relation("DealEndCustomer")
+  endCustomerQuotes   Quote[]      @relation("QuoteEndCustomer")
+  endCustomerOrders   SalesOrder[] @relation("SalesOrderEndCustomer")
+  endCustomerInvoices Invoice[]    @relation("InvoiceEndCustomer")
 
   @@unique([tenantId, recordNo])
   @@index([tenantId, ownerId])
@@ -888,6 +893,12 @@ model Deal {
   name         String
   accountId    String?       @db.Uuid
   account      Account?      @relation(fields: [accountId], references: [id])
+  /// Who the deal or document is for, when billed to another account (a partner, a parent or a sister company).
+  endCustomerId     String?       @db.Uuid
+  endCustomer       Account?      @relation("DealEndCustomer", fields: [endCustomerId], references: [id], onDelete: SetNull)
+  /// The Microsoft (or other cloud) tenant licences are sold on: the end customer's, else the account's.
+  cloudTenantId     String?       @db.Uuid
+  cloudTenant       CloudTenant?  @relation(fields: [cloudTenantId], references: [id], onDelete: SetNull)
   contactId    String?       @db.Uuid
   contact      Contact?      @relation(fields: [contactId], references: [id])
   pipelineId   String        @db.Uuid
@@ -1026,6 +1037,12 @@ model Quote {
   entity            IssuingEntity @relation(fields: [entityId], references: [id])
   accountId         String        @db.Uuid
   account           Account       @relation(fields: [accountId], references: [id])
+  /// Who the deal or document is for, when billed to another account (a partner, a parent or a sister company).
+  endCustomerId     String?       @db.Uuid
+  endCustomer       Account?      @relation("QuoteEndCustomer", fields: [endCustomerId], references: [id], onDelete: SetNull)
+  /// The Microsoft (or other cloud) tenant licences are sold on: the end customer's, else the account's.
+  cloudTenantId     String?       @db.Uuid
+  cloudTenant       CloudTenant?  @relation(fields: [cloudTenantId], references: [id], onDelete: SetNull)
   contactId         String?       @db.Uuid
   contact           Contact?      @relation(fields: [contactId], references: [id])
   dealId            String?       @db.Uuid
@@ -1134,6 +1151,12 @@ model SalesOrder {
   entity            IssuingEntity @relation(fields: [entityId], references: [id])
   accountId         String        @db.Uuid
   account           Account       @relation(fields: [accountId], references: [id])
+  /// Who the deal or document is for, when billed to another account (a partner, a parent or a sister company).
+  endCustomerId     String?       @db.Uuid
+  endCustomer       Account?      @relation("SalesOrderEndCustomer", fields: [endCustomerId], references: [id], onDelete: SetNull)
+  /// The Microsoft (or other cloud) tenant licences are sold on: the end customer's, else the account's.
+  cloudTenantId     String?       @db.Uuid
+  cloudTenant       CloudTenant?  @relation(fields: [cloudTenantId], references: [id], onDelete: SetNull)
   contactId         String?       @db.Uuid
   contact           Contact?      @relation(fields: [contactId], references: [id])
   dealId            String?       @db.Uuid
@@ -1262,6 +1285,12 @@ model Invoice {
   entity            IssuingEntity @relation(fields: [entityId], references: [id])
   accountId         String        @db.Uuid
   account           Account       @relation(fields: [accountId], references: [id])
+  /// Who the deal or document is for, when billed to another account (a partner, a parent or a sister company).
+  endCustomerId     String?       @db.Uuid
+  endCustomer       Account?      @relation("InvoiceEndCustomer", fields: [endCustomerId], references: [id], onDelete: SetNull)
+  /// The Microsoft (or other cloud) tenant licences are sold on: the end customer's, else the account's.
+  cloudTenantId     String?       @db.Uuid
+  cloudTenant       CloudTenant?  @relation(fields: [cloudTenantId], references: [id], onDelete: SetNull)
   contactId         String?       @db.Uuid
   contact           Contact?      @relation(fields: [contactId], references: [id])
   dealId            String?       @db.Uuid
@@ -1738,6 +1767,10 @@ model Subscription {
   tenantId         String          @db.Uuid
   accountId        String          @db.Uuid
   account          Account         @relation(fields: [accountId], references: [id])
+  /// The cloud tenant the licences run on, and the provider's own subscription id (Microsoft generates it).
+  cloudTenantId    String?         @db.Uuid
+  cloudTenant      CloudTenant?    @relation(fields: [cloudTenantId], references: [id], onDelete: SetNull)
+  oemSubscriptionId String?
   productId        String?         @db.Uuid
   product          Product?        @relation(fields: [productId], references: [id])
   /// The deal that sold it (deal kind NEW or CROSS_SELL).
@@ -1772,6 +1805,8 @@ model Subscription {
   @@index([tenantId, accountId])
   @@index([dealId])
   @@index([tenantId, endDate])
+  @@unique([tenantId, oemSubscriptionId])
+  @@index([cloudTenantId])
 }
 
 /// Append-only ledger of seat and term changes. A row is applied once (appliedAt), inside a transaction that holds a
@@ -2172,4 +2207,33 @@ model EmailMessage {
   sentAt        DateTime @default(now())
 
   @@index([tenantId, module, recordId, sentAt])
+}
+
+/// A customer's cloud tenant (a Microsoft 365 / Azure tenant): its directory (tenant) id and domains. Licences are
+/// sold on it; deals, documents and subscriptions point at it. Belongs to the end customer's account.
+model CloudTenant {
+  id            String         @id @default(uuid()) @db.Uuid
+  tenantId      String         @db.Uuid
+  accountId     String         @db.Uuid
+  account       Account        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  provider      String         @default("Microsoft")
+  name          String?
+  /// Microsoft's tenant id (directory id), a GUID.
+  directoryId   String?        @db.Uuid
+  /// e.g. contoso.onmicrosoft.com (lower case).
+  primaryDomain String
+  customDomains String[]       @default([])
+  notes         String?
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  deals         Deal[]
+  quotes        Quote[]
+  salesOrders   SalesOrder[]
+  invoices      Invoice[]
+  subscriptions Subscription[]
+
+  @@unique([tenantId, directoryId])
+  @@unique([tenantId, primaryDomain])
+  @@index([tenantId, accountId])
 }

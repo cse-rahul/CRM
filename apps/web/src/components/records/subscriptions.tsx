@@ -3,6 +3,7 @@ import { CalendarClock, FileDown, History, Plus, RefreshCw, Repeat, UserPlus } f
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LookupInput } from '@/components/records/LookupInput';
+import { CloudTenantSelect } from '@/components/records/cloudTenants';
 import { useToast } from '@/components/Toast';
 import { Badge, Button, Card, CardHeader, Checkbox, Dialog, ErrorAlert, Field, Input, Notice, Select, Spinner } from '@/components/ui';
 import { api, ApiError, downloadFile } from '@/lib/api';
@@ -21,6 +22,8 @@ export interface SubscriptionChange {
 export interface Subscription {
   id: string; name: string; product: { id: string; name: string } | null; billingCycle: BillingCycle; unitPrice: string; discountPercent: string;
   seats: number; pendingSeats: number; startDate: string; endDate: string; status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED'; changes: SubscriptionChange[];
+  accountId?: string; version?: number; oemSubscriptionId?: string | null;
+  cloudTenant?: { id: string; primaryDomain: string; name: string | null; directoryId: string | null } | null;
 }
 interface DealSubscriptions { won: boolean; kind: string; canUpsell: boolean; subscriptions: Subscription[] }
 export interface Preview {
@@ -71,7 +74,7 @@ export function useDealSubscriptionFeatures(row: RecordRow, enabled: boolean): {
   }
   if (data.isPending) panels.push(<Card key="subs"><div className="p-6 text-center"><Spinner /></div></Card>);
   else if (data.error) panels.push(<ErrorAlert key="subs" error={data.error} />);
-  else if (d?.subscriptions.length) panels.push(<SubscriptionsPanel key="subs" items={d.subscriptions} canRenew={canSell} />);
+  else if (d?.subscriptions.length) panels.push(<SubscriptionsPanel key="subs" items={d.subscriptions} canRenew={canSell} canEdit={can('INVOICE', 'edit')} endCustomerId={(row.endCustomerId as string | null) ?? null} />);
 
   const active = (d?.subscriptions ?? []).filter((s) => s.status === 'ACTIVE' && s.seats > 0);
   if (open === 'upsell') panels.push(<UpsellDialog key="d-up" dealId={row.id} subscriptions={active} onClose={() => setOpen(null)} />);
@@ -93,9 +96,34 @@ export function useDealSubscriptionFeatures(row: RecordRow, enabled: boolean): {
   return { buttons, panels, banner };
 }
 
-function SubscriptionsPanel({ items, canRenew }: { items: Subscription[]; canRenew: boolean }) {
+/** Microsoft's subscription id and the tenant, typed in once Microsoft has provisioned the licences. */
+function OemDialog({ sub, endCustomerId, onClose }: { sub: Subscription | null; endCustomerId: string | null; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [oemId, setOemId] = useState('');
+  const [tenant, setTenant] = useState<string | null>(null);
+  useEffect(() => { if (sub) { setOemId(sub.oemSubscriptionId ?? ''); setTenant(sub.cloudTenant?.id ?? null); } }, [sub]);
+  const save = useMutation({
+    mutationFn: () => api<Subscription>(`/subscriptions/${sub!.id}/oem`, { method: 'PATCH', body: { oemSubscriptionId: oemId.trim() || null, cloudTenantId: tenant, version: sub!.version } }),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['feature'] }); toast('Subscription saved'); onClose(); },
+  });
+  return (
+    <Dialog open={!!sub} onClose={onClose} title="Microsoft subscription"
+      footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Save</Button></>}>
+      <div className="space-y-4 px-5 py-4">
+        <p className="text-sm text-slate-600">{sub?.name}. Copy the subscription id from Partner Center (or the customer&apos;s Microsoft 365 admin centre) once the licences are provisioned.</p>
+        <Field label="Microsoft subscription id">{(p) => <Input {...p} className="font-mono text-xs" value={oemId} onChange={(e) => setOemId(e.target.value)} placeholder="3f2c9a8e-1b4d-4c5e-9f6a-7b8c9d0e1f2a" />}</Field>
+        <Field label="Tenant">{(p) => <CloudTenantSelect control={p} value={tenant} onChange={setTenant} accountId={sub?.accountId ?? null} endCustomerId={endCustomerId} />}</Field>
+        <ErrorAlert error={save.error} />
+      </div>
+    </Dialog>
+  );
+}
+
+function SubscriptionsPanel({ items, canRenew, canEdit, endCustomerId }: { items: Subscription[]; canRenew: boolean; canEdit?: boolean; endCustomerId?: string | null }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const [oem, setOem] = useState<Subscription | null>(null);
   const renew = useMutation({
     mutationFn: (id: string) => api<Created>(`/subscriptions/${id}/renewal`, { method: 'POST', body: { requestKey: newKey() } }),
     onSuccess: (r) => { toast('Renewal deal and quote created'); if (r.quote) navigate(`/quotes/${String(r.quote.id)}`); },
@@ -117,6 +145,11 @@ function SubscriptionsPanel({ items, canRenew }: { items: Subscription[]; canRen
                   {inr(s.unitPrice)} per user per {cycleWord(s.billingCycle)}{Number(s.discountPercent) ? ` · ${Number(s.discountPercent)}% off` : ''}
                   {' · '}{formatCalendarDate(s.startDate)} to {formatCalendarDate(s.endDate)}
                 </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
+                  <span>Tenant {s.cloudTenant ? <strong className="font-medium text-slate-700">{s.cloudTenant.primaryDomain}</strong> : '—'}</span>
+                  <span>Subscription id {s.oemSubscriptionId ? <span className="font-mono text-slate-700">{s.oemSubscriptionId}</span> : '—'}</span>
+                  {canEdit && <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setOem(s)}>{s.oemSubscriptionId ? 'Edit' : 'Add Microsoft subscription id'}</button>}
+                </p>
               </div>
               <div className="flex items-center gap-3">
                 <p className="text-right">
@@ -134,6 +167,7 @@ function SubscriptionsPanel({ items, canRenew }: { items: Subscription[]; canRen
           </li>
         ))}
       </ul>
+      <OemDialog sub={oem} endCustomerId={endCustomerId ?? null} onClose={() => setOem(null)} />
     </Card>
   );
 }

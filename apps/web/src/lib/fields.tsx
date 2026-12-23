@@ -20,6 +20,7 @@ export function isFieldVisible(field: Pick<FieldMeta, 'visibleWhen' | 'defaultVa
 export function lookupText(target: unknown): string {
   if (!target || typeof target !== 'object') return '';
   const t = target as Record<string, unknown>;
+  if (typeof t.primaryDomain === 'string') return t.primaryDomain;
   if (typeof t.name === 'string') return t.name;
   return ['number', 'subject', 'title', 'code', 'legalName'].map((k) => t[k]).filter((v) => typeof v === 'string' && v).join(' · ');
 }

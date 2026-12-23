@@ -1,4 +1,5 @@
 import { Checkbox, Input, Select, Textarea } from '@/components/ui';
+import { CloudTenantSelect } from '@/components/records/cloudTenants';
 import { toLocalInput } from '@/components/CustomFieldInput';
 import { LookupInput } from '@/components/records/LookupInput';
 import { STATE_OPTIONS } from '@/lib/format';
@@ -58,8 +59,10 @@ function AddressInput({ value, onChange, disabled, errors, idBase }: {
  * rounded on the way; the server validates and converts.
  */
 export function FieldInput({
-  field, value, onChange, control, record, errors = {}, onLookupPicked, pipelineId,
+  field, value, onChange, control, record, errors = {}, onLookupPicked, pipelineId, values,
 }: {
+  /** The form's current values, for fields that depend on others (a tenant follows the end customer). */
+  values?: Record<string, unknown>;
   field: FieldMeta;
   value: unknown;
   onChange: (v: unknown) => void;
@@ -149,6 +152,13 @@ export function FieldInput({
             <option value="">Choose…</option>
             {(entities.data ?? []).map((en) => <option key={en.id} value={en.id}>{en.code} · {en.gstin} · {en.legalName}</option>)}
           </Select>
+        );
+      }
+      if (lk.module === 'CLOUD_TENANT') {
+        const v = values ?? record ?? {};
+        return (
+          <CloudTenantSelect control={control} disabled={disabled} value={text || null} onChange={(id) => onChange(id)}
+            accountId={(v.accountId as string | null) ?? null} endCustomerId={(v.endCustomerId as string | null) ?? null} />
         );
       }
       if (lk.module === 'WAREHOUSE') {

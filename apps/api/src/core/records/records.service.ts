@@ -261,6 +261,10 @@ export class RecordsService {
         case 'TERRITORY': return (await tx.territory.count({ where: { id } })) > 0;
         case 'PIPELINE': return (await tx.pipeline.count({ where: { id } })) > 0;
         case 'WAREHOUSE': return (await tx.warehouse.count({ where: { id, isActive: true } })) > 0;
+        case 'CLOUD_TENANT': {
+          const t = await tx.cloudTenant.findUnique({ where: { id }, select: { accountId: true, isActive: true } });
+          return !!t?.isActive && this.isVisible('ACCOUNT', t.accountId);
+        }
         case 'PIPELINE_STAGE': return (await tx.pipelineStage.count({ where: { id } })) > 0;
         case 'ISSUING_ENTITY':
           return (await this.access.grantedEntityIds()).includes(id) && (await tx.issuingEntity.count({ where: { id, isActive: true } })) > 0;

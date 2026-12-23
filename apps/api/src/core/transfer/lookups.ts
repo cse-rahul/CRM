@@ -66,6 +66,13 @@ export class LookupResolver {
           const rows = await tx.warehouse.findMany({ where: { isActive: true, OR: [{ name: ci }, { code: ci }] }, select: { id: true }, take: 3 });
           return this.one(rows.map((r) => r.id), label, value, 'warehouse');
         }
+        case 'CLOUD_TENANT': {
+          const v = value.trim().toLowerCase();
+          const rows = await tx.cloudTenant.findMany({
+            where: { isActive: true, OR: [{ primaryDomain: v }, { customDomains: { has: v } }, ...(/^[0-9a-f-]{36}$/.test(v) ? [{ directoryId: v }] : [])] }, select: { id: true }, take: 3,
+          });
+          return this.one(rows.map((r) => r.id), label, value, 'Microsoft tenant');
+        }
         case 'ISSUING_ENTITY': {
           const granted = await this.access.grantedEntityIds();
           const rows = await tx.issuingEntity.findMany({

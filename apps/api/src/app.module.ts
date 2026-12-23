@@ -42,6 +42,7 @@ import { DocumentsController, DocumentsService } from './modules/documents/docum
 import { BackToBackController, BackToBackService } from './modules/documents/back-to-back';
 import { VendorPerformanceController, VendorPerformanceService } from './modules/dashboard/vendor-performance';
 import { CoverageController, CoverageService } from './modules/documents/coverage';
+import { CloudTenantsController, CloudTenantsService } from './modules/cloud-tenants/cloud-tenants';
 import { QuoteVersionsController, QuoteVersionsService } from './modules/documents/quote-versions';
 import { DocumentEmailService, InvoiceEmailController, QuoteEmailController } from './modules/documents/document-email';
 import { SubscriptionsController, SubscriptionsService } from './modules/subscriptions/subscriptions.service';
@@ -71,11 +72,11 @@ export class CoreModule {}
     RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, DealQuoteController, NotesController, NotificationsController, DocumentsController, BackToBackController, VendorPerformanceController, CoverageController, QuoteVersionsController, QuoteEmailController, InvoiceEmailController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
+    LeadConversionController, DealQuoteController, NotesController, NotificationsController, DocumentsController, BackToBackController, VendorPerformanceController, CoverageController, CloudTenantsController, QuoteVersionsController, QuoteEmailController, InvoiceEmailController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, BackToBackService, VendorPerformanceService, CoverageService, QuoteVersionsService, DocumentEmailService, SubscriptionsService, LeadConversionService, DealQuoteService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
+    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, BackToBackService, VendorPerformanceService, CoverageService, CloudTenantsService, QuoteVersionsService, DocumentEmailService, SubscriptionsService, LeadConversionService, DealQuoteService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.
