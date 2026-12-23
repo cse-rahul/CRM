@@ -28,7 +28,7 @@ function views(meta: ModuleMeta, userId: string | undefined) {
     { id: 'modified', label: 'Modified this week', filter: [{ field: 'updatedAt', op: 'period', value: 'thisWeek' }] },
   ];
   if (meta.module === 'LEAD') list.splice(2, 0, { id: 'open', label: 'Open leads', filter: [{ field: 'leadStatus', op: 'in', value: ['New', 'Attempted to Contact', 'Contacted', 'Contact in Future', 'Pre-Qualified'] }] });
-  if (meta.module === 'INVOICE') list.splice(2, 0, { id: 'drafts', label: 'Draft invoices', filter: [{ field: 'status', op: 'eq', value: 'Draft' }] });
+  if (meta.module === 'INVOICE') list.splice(2, 0, { id: 'drafts', label: 'Draft proforma invoices', filter: [{ field: 'status', op: 'eq', value: 'Draft' }] });
   return list;
 }
 

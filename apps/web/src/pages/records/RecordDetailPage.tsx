@@ -56,7 +56,7 @@ function eventVerb(action: string, meta: Record<string, unknown>): { text: strin
     case 'RENEWAL_CREATED': return { text: `Renewal deal created for ${n('seats')} users`, link: deal };
     case 'SEATS_APPLIED': return { text: `Licences applied to the subscription (${n('changes')} line${n('changes') === 1 ? '' : 's'})` };
     case 'SEATS_PENDING': return { text: 'Licences recorded; they reach the subscription when payment is confirmed' };
-    case 'INVOICE_CANCELLED': return { text: `Invoice cancelled${typeof meta.reason === 'string' && meta.reason ? `: ${meta.reason}` : ''}${n('reversed') ? '; licences taken back' : ''}` };
+    case 'INVOICE_CANCELLED': return { text: `Proforma invoice cancelled${typeof meta.reason === 'string' && meta.reason ? `: ${meta.reason}` : ''}${n('reversed') ? '; licences taken back' : ''}` };
     case 'PAYMENT_REVERSED': return { text: 'Marked unpaid' };
     case 'COVERAGE_CHANGED': {
       const to = (meta.to ?? {}) as { type?: string | null; start?: string | null; end?: string | null };
@@ -344,7 +344,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
     mutationFn: (to: 'SALES_ORDER' | 'INVOICE' | 'PROFORMA') => api<RecordRow>(`/${meta.path}/${row.id}/convert`, { method: 'POST', body: { to } }),
     onSuccess: async (doc, to) => {
       await refresh();
-      toast(to === 'INVOICE' ? 'Draft invoice created' : to === 'PROFORMA' ? 'Draft proforma invoice created' : 'Sales order created');
+      toast(to === 'INVOICE' ? 'Draft proforma invoice created' : to === 'PROFORMA' ? 'Draft proforma invoice created' : 'Sales order created');
       navigate(`/${to === 'SALES_ORDER' ? 'sales-orders' : 'invoices'}/${doc.id}`);
     },
     onError: (err) => toast(err instanceof Error ? err.message : 'Conversion failed', 'error'),
@@ -357,7 +357,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       queryClient.setQueryData(['records', meta.module, row.id], inv);
       await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['feature'] }), queryClient.invalidateQueries({ queryKey: ['inventory'] })]);
       setIssuing(false); setShip({ warehouseId: '', serials: {} });
-      toast(proforma ? `Proforma ${String(inv.number)} finalised` : `Invoice ${String(inv.number)} issued`);
+      toast(proforma ? `Proforma ${String(inv.number)} finalised` : `Proforma invoice ${String(inv.number)} issued`);
     },
   });
   const toTaxInvoice = useMutation({
@@ -568,16 +568,11 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               )}
               {actions.has('convertToInvoice') && (
                 <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'INVOICE'} onClick={() => convertDoc.mutate('INVOICE')}>
-                  <FileOutput className="size-4" /> Convert to invoice
-                </Button>
-              )}
-              {actions.has('convertToInvoice') && (
-                <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'PROFORMA'} onClick={() => convertDoc.mutate('PROFORMA')}>
                   <FileOutput className="size-4" /> Proforma invoice
                 </Button>
               )}
               {actions.has('issue') && !issued && meta.can.edit && (
-                <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> {proforma ? 'Finalise proforma' : 'Issue invoice'}</Button>
+                <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> {proforma ? 'Finalise proforma' : 'Issue proforma invoice'}</Button>
               )}
               {proforma && statusValue === 'Sent' && meta.can.edit && (
                 <Button loading={toTaxInvoice.isPending} onClick={() => toTaxInvoice.mutate()}><FileOutput className="size-4" /> Convert to tax invoice</Button>
@@ -660,15 +655,15 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
       {converting && <LeadConvertDialog lead={row} open={converting} onClose={() => setConverting(false)} />}
       {patcher.dialog}
 
-      <Dialog open={issuing} onClose={() => setIssuing(false)} title={proforma ? 'Finalise proforma?' : 'Issue invoice?'} className={issueStock.data?.toShip.length ? 'max-w-3xl' : undefined}
+      <Dialog open={issuing} onClose={() => setIssuing(false)} title={proforma ? 'Finalise proforma?' : 'Issue proforma invoice?'} className={issueStock.data?.toShip.length ? 'max-w-3xl' : undefined}
         footer={<><Button variant="outline" onClick={() => setIssuing(false)}>Cancel</Button><Button loading={issue.isPending} disabled={!proforma && (issueStock.isLoading || !shipReady(issueStock.data, ship))} onClick={() => issue.mutate()}>{proforma ? 'Finalise' : 'Issue'}</Button></>}>
         <div className="space-y-4 px-5 py-4">
           <p className="text-sm text-slate-600">
             {proforma
               ? 'Finalising gives the proforma its PI number, so it can be emailed or printed. It is not a tax invoice: no revenue, stock or licences move until it is converted to one.'
-              : 'Issuing gives the invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change; corrections go through a credit or debit note.'}
+              : 'Issuing gives the proforma invoice its number from the GSTIN’s series. After that its amounts, tax and customer cannot change; corrections go through a credit or debit note.'}
           </p>
-          <Field label={proforma ? 'Proforma date' : 'Invoice date'}>{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
+          <Field label={proforma ? 'Proforma date' : 'Proforma invoice date'}>{(p) => <Input {...p} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />}</Field>
           {!proforma && issueStock.data && <InvoiceShipFields stock={issueStock.data} value={ship} onChange={setShip} />}
           <ErrorAlert error={issueStock.error ?? issue.error} />
         </div>

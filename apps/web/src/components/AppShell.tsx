@@ -2,8 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import {
   Boxes, Building2, CalendarDays, CalendarRange, Phone, ChevronDown, CircleCheckBig, ClipboardList, Crown, FileText, Handshake, LayoutDashboard, LogOut, MailWarning, Menu as MenuIcon, Package,
   PanelLeftClose, PanelLeftOpen, Plus, Receipt, ScanBarcode, Search, Settings, ShoppingCart, Target, Truck, UserRound,
-  ChartColumn, Lock, Warehouse, X, type LucideIcon,
-  ShieldCheck, Trophy, MapPin, MapPinned, Bike,
+  Lock, Warehouse, X, type LucideIcon,
+  ShieldCheck, Trophy, MapPin,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -39,9 +39,7 @@ const GROUPS: { label: string; items: NavEntry[] }[] = [
     items: [
       { page: 'calendar', label: 'Calendar', icon: CalendarRange, to: '/calendar', requires: ['TASK', 'MEETING', 'CALL'] },
       { module: 'TASK' }, { module: 'MEETING' }, { module: 'CALL' },
-      { page: 'field-day', label: 'My day', icon: MapPin, to: '/field', requires: 'MEETING' },
-      { page: 'field-report', label: 'Field visits', icon: MapPinned, to: '/reports/field-visits', requires: 'MEETING' },
-      { page: 'conveyance', label: 'Conveyance', icon: Bike, to: '/conveyance', requires: 'MEETING' },
+      { page: 'visits-report', label: 'Customer visits', icon: MapPin, to: '/reports/visits', requires: 'MEETING' },
     ],
   },
   {
@@ -57,7 +55,6 @@ const GROUPS: { label: string; items: NavEntry[] }[] = [
       { module: 'PRODUCT' },
       { page: 'inventory', label: 'Stock', icon: Boxes, to: '/inventory', requires: 'INVENTORY' },
       { module: 'PURCHASE_ORDER' }, { module: 'VENDOR' },
-      { page: 'vendor-report', label: 'Vendor performance', icon: ChartColumn, to: '/reports/vendors', requires: ['PURCHASE_ORDER', 'INVOICE'] },
       { module: 'ASSET' },
     ],
   },

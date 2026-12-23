@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight, Boxes, CalendarClock, CheckCircle2, Circle, FileText, Handshake, PackageOpen, Phone, Plus, Receipt, Repeat, Rocket,
-  ShoppingCart, Sparkles, Table2, Target, Trophy, Truck, BarChart3,
+  ShoppingCart, Sparkles, Table2, Target, Trophy, BarChart3,
   ShieldCheck,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -13,7 +13,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatCalendarDate, inr, inrCompact, unitName } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { VendorReport } from '@/pages/VendorReportPage';
+import { VendorDashboard } from '@/components/VendorDashboard';
 import type { CoverageReport } from '@/pages/CoverageReportPage';
 import { basisWord, TargetBar, type MyTarget } from '@/pages/TargetsPage';
 import { CoverageBadge } from '@/components/records/coverage';
@@ -115,11 +115,6 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: ({ signal }) => api<Dashboard>('/dashboard', { signal }) });
-  const vendors = useQuery({
-    queryKey: ['reports', 'vendors', 'thisMonth'],
-    queryFn: ({ signal }) => api<VendorReport>('/reports/vendors?period=thisMonth', { signal }),
-    enabled: can('PURCHASE_ORDER', 'view') || can('INVOICE', 'view'),
-  });
   const target = useQuery({ queryKey: ['targets', 'me'], queryFn: ({ signal }) => api<MyTarget>('/targets/me', { signal }) });
   const renewals = useQuery({
     queryKey: ['coverage', 'due', '', '60', ''],
@@ -146,7 +141,7 @@ export function DashboardPage() {
     { module: 'MEETING', label: 'Meeting', to: '/meetings/new', icon: CalendarClock },
     { module: 'CALL', label: 'Call', to: '/calls/new', icon: Phone },
     { module: 'QUOTE', label: 'Quote', to: '/quotes/new', icon: FileText },
-    { module: 'INVOICE', label: 'Invoice', to: '/invoices/new', icon: Receipt },
+    { module: 'INVOICE', label: 'Proforma invoice', to: '/invoices/new', icon: Receipt },
   ].filter((x) => can(x.module, 'create'));
 
   return (
@@ -331,23 +326,8 @@ export function DashboardPage() {
             </ul>
           </Card>
         )}
-        {vendors.data && vendors.data.vendors.some((v) => v.vendorId) && (
-          <Card>
-            <CardHeader title="Top vendors this month" description="Sales of each vendor's goods, before GST" icon={<Truck />}
-              actions={<Link to="/reports/vendors" className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">All vendors <ArrowUpRight className="size-3" /></Link>} />
-            <ul className="divide-y divide-slate-100">
-              {vendors.data.vendors.filter((v) => v.vendorId).slice(0, 5).map((v) => (
-                <li key={v.vendorId}>
-                  <Link to={`/vendors/${v.vendorId}`} className="flex items-center justify-between gap-3 px-5 py-2 text-sm hover:bg-slate-50">
-                    <span className="truncate text-slate-700">{v.name}</span>
-                    <span className="tabular-nums text-slate-900">{inr(vendors.data.sees.sales ? v.sales : v.purchases)}{v.marginPercent !== null && <span className="ml-2 text-xs text-slate-500">{v.marginPercent}% margin</span>}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
       </div>
+      {(can('PURCHASE_ORDER', 'view') || can('INVOICE', 'view')) && <VendorDashboard />}
     </div>
   );
 }

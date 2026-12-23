@@ -118,5 +118,10 @@ describe('purchase orders from a sales order', () => {
     expect(by['No vendor']).toMatchObject({ vendorId: null, sales: '400.00', cost: '0.00' });
     expect((await get(admin, '/reports/vendors?period=yesterday').expect(200)).body.vendors.find((v: { name: string }) => v.name === 'HP India')).toBeUndefined();
     await get(admin, '/reports/vendors?from=2026-02-01&to=2026-01-01').expect(400);
+    // One vendor, month by month, for its dashboard: this month holds today's buying and selling.
+    const trend = (await get(admin, `/reports/vendors/trend?vendorId=${by['HP India'].vendorId}&months=3`).expect(200)).body;
+    expect(trend.months).toHaveLength(3);
+    expect(trend.months[2]).toMatchObject({ purchases: '28000.00', sales: '52000.00', margin: '16000.00' });
+    expect(trend.months[0]).toMatchObject({ purchases: '0.00', sales: '0.00' });
   });
 });

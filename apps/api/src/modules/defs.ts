@@ -51,10 +51,10 @@ export const TASK_STATUSES = ['Not Started', 'In Progress', 'Waiting for input',
 export const TASK_PRIORITIES = ['Highest', 'High', 'Normal', 'Low', 'Lowest'] as const;
 export const MEETING_STATUSES = ['Planned', 'Held', 'Cancelled'] as const;
 export const MEETING_TYPES = ['Meeting', 'Field visit', 'Online'] as const;
-/** Why a field visit is made (the organisation can add its own). */
+/** Why a salesperson meets a customer (the organisation can add its own). */
 export const VISIT_PURPOSES = [
-  'Demo / POC', 'General meeting', 'Future requirement', 'Payment follow-up', 'Contract renewal discussion', 'Training / user adoption',
-  'Product demo / presentation', 'Customer support / issue resolution', 'Sales negotiation / deal closure',
+  'Demo / POC', 'General Meeting', 'Future Requirement', 'Payment Follow-up', 'Contract Renewal Discussion', 'Training / User Adoption',
+  'Product Demo / Presentation', 'Customer Support / Issue Resolution', 'Sales Negotiation / Deal Closure',
 ] as const;
 export const PARTICIPANT_KINDS = ['USER', 'CONTACT', 'LEAD'] as const;
 export const CALL_TYPES = ['Outbound', 'Inbound', 'Missed'] as const;
@@ -143,7 +143,7 @@ const ACCOUNT: ModuleDef = {
     { module: 'DEAL', field: 'accountId', label: 'Deals' },
     { module: 'QUOTE', field: 'accountId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'accountId', label: 'Sales orders' },
-    { module: 'INVOICE', field: 'accountId', label: 'Invoices' },
+    { module: 'INVOICE', field: 'accountId', label: 'Proforma invoices' },
     { module: 'ASSET', field: 'accountId', label: 'Serial numbers' },
   ],
   fields: [
@@ -181,7 +181,7 @@ const CONTACT: ModuleDef = {
   related: [
     { module: 'DEAL', field: 'contactId', label: 'Deals' },
     { module: 'QUOTE', field: 'contactId', label: 'Quotes' },
-    { module: 'INVOICE', field: 'contactId', label: 'Invoices' },
+    { module: 'INVOICE', field: 'contactId', label: 'Proforma invoices' },
   ],
   fields: [
     { name: 'salutation', label: 'Salutation', type: 'picklist', options: SALUTATIONS, editableOptions: { set: 'salutation' }, section: 'Contact information' },
@@ -213,7 +213,7 @@ const DEAL: ModuleDef = {
   related: [
     { module: 'QUOTE', field: 'dealId', label: 'Quotes' },
     { module: 'SALES_ORDER', field: 'dealId', label: 'Sales orders' },
-    { module: 'INVOICE', field: 'dealId', label: 'Invoices' },
+    { module: 'INVOICE', field: 'dealId', label: 'Proforma invoices' },
     { module: 'DEAL', field: 'parentDealId', label: 'Upsell, cross-sell and renewal deals' },
   ],
   features: { kanban: 'stageId', activities: 'dealId' },
@@ -418,7 +418,7 @@ const QUOTE: ModuleDef = {
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
   related: [
     { module: 'SALES_ORDER', field: 'quoteId', label: 'Sales orders' },
-    { module: 'INVOICE', field: 'quoteId', label: 'Invoices' },
+    { module: 'INVOICE', field: 'quoteId', label: 'Proforma invoices' },
   ],
   features: { lines: true, kanban: 'status', actions: ['convertToSalesOrder', 'convertToInvoice'], activities: 'quoteId' },
   fields: [
@@ -441,7 +441,7 @@ const SALES_ORDER: ModuleDef = {
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number', 'customerPoNumber'],
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
   related: [
-    { module: 'INVOICE', field: 'salesOrderId', label: 'Invoices' },
+    { module: 'INVOICE', field: 'salesOrderId', label: 'Proforma invoices' },
     { module: 'SALES_ORDER', field: 'parentOrderId', label: 'Add-on orders' },
     { module: 'PURCHASE_ORDER', field: 'salesOrderId', label: 'Purchase orders' },
     { module: 'ASSET', field: 'salesOrderId', label: 'Serial numbers' },
@@ -467,18 +467,21 @@ const SALES_ORDER: ModuleDef = {
 };
 
 const INVOICE: ModuleDef = {
-  module: 'INVOICE', path: 'invoices', label: 'Invoice', plural: 'Invoices', delegate: 'invoice',
+  module: 'INVOICE', path: 'invoices', label: 'Proforma Invoice', plural: 'Proforma Invoices', delegate: 'invoice',
   titleFields: ['number', 'subject'], searchFields: ['subject', 'number'],
   territory: true, sections: DOC_SECTIONS, extraInput: lines,
   features: { lines: true, kanban: 'status', actions: ['issue'], activities: 'invoiceId' },
   fields: [
-    { name: 'number', label: 'Invoice number', type: 'text', readOnly: true, section: 'Details', list: true,
-      hint: 'Allocated when the invoice is issued.' },
+    { name: 'number', label: 'Proforma invoice number', type: 'text', readOnly: true, section: 'Details', list: true,
+      hint: 'Allocated when the proforma invoice is issued.' },
     { name: 'subject', label: 'Subject', type: 'text', maxLength: 200, required: true, section: 'Details', list: true },
     { name: 'status', label: 'Status', type: 'picklist', options: INVOICE_STATUSES, readOnly: true, section: 'Details', list: true },
-    { name: 'invoiceType', label: 'Invoice type', type: 'picklist', options: INVOICE_TYPES, section: 'Details', list: true, defaultValue: 'Tax invoice',
-      hint: 'A proforma is numbered from its own series and is not a tax invoice. Convert it to bill.' },
-    { name: 'proformaId', label: 'From proforma', type: 'lookup', lookup: { module: 'INVOICE', relation: 'proforma' }, readOnly: true, section: 'Details' },
+    // Every invoice the CRM makes is shown as a proforma invoice (tax invoices are made in the accounts software). The older
+    // proforma-to-tax-invoice type stays in the data and shows only on records that used it.
+    { name: 'invoiceType', label: 'Invoice type', type: 'picklist', options: INVOICE_TYPES, section: 'Details', defaultValue: 'Tax invoice',
+      visibleWhen: { field: 'invoiceType', in: ['Proforma'] } },
+    { name: 'proformaId', label: 'From proforma', type: 'lookup', lookup: { module: 'INVOICE', relation: 'proforma' }, readOnly: true, section: 'Details',
+      visibleWhen: { field: 'invoiceType', in: ['Proforma'] } },
     ...docCategory('Details'),
     ...docParty('Details'),
     { name: 'dealId', label: 'Deal', type: 'lookup', lookup: { module: 'DEAL', relation: 'deal' }, section: 'Details' },
@@ -620,7 +623,7 @@ const TASK: ModuleDef = {
 const MEETING: ModuleDef = {
   module: 'MEETING', path: 'meetings', label: 'Meeting', plural: 'Meetings', delegate: 'meeting',
   titleFields: ['title'], searchFields: ['title', 'location'], defaultSort: '-startsAt',
-  territory: false, sections: ['Meeting information', 'Field visit', 'Related to', 'Reminder and repeat', 'Description', 'System'],
+  territory: false, sections: ['Meeting information', 'Visit details', 'Related to', 'Reminder and repeat', 'Description', 'System'],
   extraInput: {
     participants: z.array(z.object({ kind: z.enum(PARTICIPANT_KINDS), id: zUuid }).strict()).max(100).optional(),
   },
@@ -631,20 +634,13 @@ const MEETING: ModuleDef = {
     { name: 'allDay', label: 'All day', type: 'boolean', section: 'Meeting information', defaultValue: false },
     { name: 'location', label: 'Location', type: 'text', maxLength: 300, section: 'Meeting information', list: true, hint: 'An address, a room, or a video call link.' },
     { name: 'status', label: 'Status', type: 'picklist', options: MEETING_STATUSES, section: 'Meeting information', list: true, defaultValue: 'Planned' },
-    { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting',
-      hint: 'A field visit is checked in and out at the customer, and counts in the daily sales report (DSR).' },
+    { name: 'meetingType', label: 'Type', type: 'picklist', options: MEETING_TYPES, section: 'Meeting information', list: true, defaultValue: 'Meeting' },
     { ...owner('Meeting information'), label: 'Host' },
-    { name: 'visitPurpose', label: 'Purpose', type: 'picklist', options: VISIT_PURPOSES, editableOptions: { set: 'visitPurpose' }, section: 'Field visit', list: true,
-      visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
-    { name: 'outcome', label: 'Outcome', type: 'textarea', section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] },
+    { name: 'visitPurpose', label: 'Purpose', type: 'picklist', options: VISIT_PURPOSES, editableOptions: { set: 'visitPurpose' }, section: 'Visit details', list: true },
+    { name: 'outcome', label: 'Outcome', type: 'textarea', section: 'Visit details',
       hint: 'What was discussed and agreed.' },
-    { name: 'nextAction', label: 'Next action', type: 'text', maxLength: 300, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
-    { name: 'followUpDate', label: 'Follow-up date', type: 'date', section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
-    { name: 'checkInAt', label: 'Checked in', type: 'datetime', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
-    { name: 'onSite', label: 'On site', type: 'boolean', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] },
-      hint: "Checked in within the geofence of the customer's saved location." },
-    { name: 'checkInDistance', label: 'Distance from customer (m)', type: 'integer', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
-    { name: 'checkOutAt', label: 'Checked out', type: 'datetime', readOnly: true, section: 'Field visit', visibleWhen: { field: 'meetingType', in: ['Field visit'] } },
+    { name: 'nextAction', label: 'Next action', type: 'text', maxLength: 300, section: 'Visit details' },
+    { name: 'followUpDate', label: 'Follow-up date', type: 'date', section: 'Visit details' },
     ...activityLinks('Related to'),
     ...reminderRepeat('before'),
     { name: 'description', label: 'Agenda', type: 'textarea', section: 'Description' },

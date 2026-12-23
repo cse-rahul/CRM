@@ -69,14 +69,14 @@ export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
  * An issued invoice as a GST tax invoice. The snapshot uses the quote's shape: quoteDate holds the invoice date and
  * validUntil the due date.
  */
-/** A tax invoice, or (proforma) the same layout titled PROFORMA INVOICE and marked as not a tax invoice. */
-export function renderInvoicePdf(s: QuoteSnapshot, o: { proforma?: boolean } = {}): Promise<Buffer> {
+/** Every invoice prints as a PROFORMA INVOICE, marked as not a tax invoice (tax invoices come from the accounts software). */
+export function renderInvoicePdf(s: QuoteSnapshot, _o: { proforma?: boolean } = {}): Promise<Buffer> {
   const q = s.quote;
   return renderDocumentPdf(s, {
-    title: o.proforma ? 'PROFORMA INVOICE' : 'TAX INVOICE',
+    title: 'PROFORMA INVOICE',
     headerLines: [
-      `${o.proforma ? 'Proforma' : 'Invoice'} ${q.number ?? 'Draft'}`,
-      ...(o.proforma ? ['Not a tax invoice'] : []),
+      `Proforma invoice ${q.number ?? 'Draft'}`,
+      'Not a tax invoice',
       `Date ${day(q.quoteDate)}${q.validUntil ? ` · due ${day(q.validUntil)}` : ''}`,
       ...(q.subscriptionStart && q.subscriptionEnd ? [`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`] : []),
     ],

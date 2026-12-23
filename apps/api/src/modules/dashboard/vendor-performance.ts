@@ -17,6 +17,8 @@ export const VendorQuery = z.object({
   to: z.string().optional(),
 }).strict();
 export type VendorQuery = z.infer<typeof VendorQuery>;
+/** One vendor month by month; vendorId 'none' is the goods with no vendor. */
+export const TrendQuery = z.object({ vendorId: z.union([z.string().uuid(), z.literal('none')]), months: z.coerce.number().int().min(1).max(12).default(6) }).strict();
 
 export interface VendorRow {
   vendorId: string | null;
@@ -152,6 +154,24 @@ export class VendorPerformanceService {
       vendors,
     };
   }
+
+  /** The vendor's purchases, sales and margin for each of the last few calendar months (this month last). */
+  async trend(q: z.infer<typeof TrendQuery>) {
+    const now = new Date(Date.now() + 5.5 * 3600_000);
+    const months: { start: string; label: string; purchases: string; sales: string; margin: string; marginPercent: string | null }[] = [];
+    for (let i = q.months - 1; i >= 0; i--) {
+      const a = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+      const b = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 0));
+      const day = (d: Date) => d.toISOString().slice(0, 10);
+      const rep = await this.report({ from: day(a), to: day(b) });
+      const v = rep.vendors.find((x) => (x.vendorId ?? 'none') === q.vendorId);
+      months.push({
+        start: day(a), label: a.toLocaleDateString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
+        purchases: v?.purchases ?? '0.00', sales: v?.sales ?? '0.00', margin: v?.margin ?? '0.00', marginPercent: v?.marginPercent ?? null,
+      });
+    }
+    return { vendorId: q.vendorId, months };
+  }
 }
 
 @Controller('reports/vendors')
@@ -161,5 +181,10 @@ export class VendorPerformanceController {
   @Get()
   report(@Query(new ZodPipe(VendorQuery)) q: VendorQuery) {
     return this.svc.report(q);
+  }
+
+  @Get('trend')
+  trend(@Query(new ZodPipe(TrendQuery)) q: z.infer<typeof TrendQuery>) {
+    return this.svc.trend(q);
   }
 }

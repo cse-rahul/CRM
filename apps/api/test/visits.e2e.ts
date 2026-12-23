@@ -1,0 +1,45 @@
+import { bearer, createWorld, type TestUser, type TestWorld } from './helpers';
+
+let w: TestWorld;
+let manager: TestUser;
+let exec: TestUser;
+let other: TestUser;
+
+const api = (path: string) => `/api/v1${path}`;
+const post = (u: TestUser, path: string, body: object) => w.http().post(api(path)).set(bearer(u)).send(body);
+const get = (u: TestUser, path: string) => w.http().get(api(path)).set(bearer(u));
+const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+// Noon in India today, so the meeting falls on today's India date whatever the server's clock zone.
+const at = (h: number) => new Date(Date.parse(`${today}T${String(h).padStart(2, '0')}:00:00+05:30`)).toISOString();
+
+beforeAll(async () => {
+  w = await createWorld();
+  manager = await w.user({ role: 'ceo/sales', profile: 'Sales Manager', name: 'Mona Manager' });
+  exec = await w.user({ role: 'ceo/sales/exec', profile: 'Sales Executive', name: 'Esha Exec' });
+  other = await w.user({ role: 'ceo/sales/exec', profile: 'Sales Executive', name: 'Om Other' });
+});
+afterAll(async () => { await w.close(); });
+
+describe('customer visits', () => {
+  it('records whom a salesperson met and why, and shows it to their manager', async () => {
+    const accountId = (await post(exec, '/accounts', { name: 'Pune Traders', billingStateCode: '27' }).expect(201)).body.id;
+    const meta = (await get(exec, '/meta/modules/MEETING').expect(200)).body;
+    const purpose = meta.fields.find((f: { name: string }) => f.name === 'visitPurpose');
+    expect(purpose.options).toContain('Payment Follow-up');
+    expect(meta.fields.some((f: { name: string }) => f.name === 'checkInAt')).toBe(false);
+    await post(exec, '/meetings', {
+      title: 'Payment', startsAt: at(11), endsAt: at(12), meetingType: 'Field visit', visitPurpose: 'Payment Follow-up', accountId,
+      outcome: 'Cheque on Friday', nextAction: 'Collect cheque',
+    }).expect(201);
+    await post(exec, '/meetings', { title: 'Demo', startsAt: at(15), endsAt: at(16), meetingType: 'Online', visitPurpose: 'Demo / POC', accountId }).expect(201);
+
+    const r = (await get(manager, `/reports/visits?from=${today}&to=${today}`).expect(200)).body;
+    expect(r.visits.map((v: { title: string; purpose: string; customer: { name: string }; user: { name: string } }) => [v.user.name, v.customer.name, v.purpose, v.title]))
+      .toEqual([['Esha Exec', 'Pune Traders', 'Payment Follow-up', 'Payment'], ['Esha Exec', 'Pune Traders', 'Demo / POC', 'Demo']]);
+    expect(r.visits[0]).toMatchObject({ day: today, type: 'Field visit', outcome: 'Cheque on Friday', nextAction: 'Collect cheque' });
+    expect(r.people).toEqual([expect.objectContaining({ user: expect.objectContaining({ name: 'Esha Exec' }), visits: 2, customers: 1 })]);
+    expect((await get(manager, `/reports/visits?from=${today}&to=${today}&type=Field%20visit`).expect(200)).body.visits).toHaveLength(1);
+    // A peer does not see another executive's visits.
+    expect((await get(other, `/reports/visits?from=${today}&to=${today}`).expect(200)).body.visits).toEqual([]);
+  });
+});
