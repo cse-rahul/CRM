@@ -18,7 +18,7 @@ import { moduleDef, type WriteContext } from '../../core/records/module-def';
 import { delegateOf, RecordsService } from '../../core/records/records.service';
 import { zUuid, ZodPipe } from '../../core/validation/zod';
 import { RECURRING_CATEGORIES, type LineInput, type LineSnapshot } from '../defs';
-import { addSeatsSnapshot, latestListPrice, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
+import { addOnListPrice, addSeatsSnapshot, latestListPrice, ProrateError, renewalSnapshot, termOf } from '../subscriptions/pricing';
 import { LicencesService, LineProblem } from '../licences/licences.service';
 import { BILLING_TERMS, billLine, PRICE_FIELDS, termEndFor, wholeTermMonths, type BillingTerm, type ProrataBreakdown } from '../licences/schedule';
 
@@ -402,7 +402,8 @@ export class DocumentsService implements OnModuleInit {
   /**
    * A line that adds users to a customer subscription (ADD_SEATS) or renews it (RENEWAL). The price comes from the
    * subscription, frozen in the line's snapshot: a line converted from a quote keeps its snapshot, a new line is
-   * priced now. Added users are charged per user for the days left in the period; renewals at the full price.
+   * priced now. Added users are charged the contracted rate per user for the days left in the period; renewals the
+   * price book's full price.
    */
   private async priceSubscriptionLine(tx: Tx, i: number, l: LineInput, date: string, accountId: string | null) {
     if (!l.subscriptionId || !l.subscriptionAction) throw lineError(i, 'subscriptionId', 'Choose the subscription and whether the line adds users or renews it');
@@ -416,8 +417,10 @@ export class DocumentsService implements OnModuleInit {
     if (!snap) {
       if (sub.status !== 'ACTIVE') throw lineError(i, 'subscriptionId', 'That subscription is not active');
       try {
-        const listPrice = await latestListPrice(tx, sub);
-        snap = kind === 'ADD_SEATS' ? addSeatsSnapshot(sub, l.serviceStart ?? date, listPrice) : renewalSnapshot(sub, listPrice);
+        if (kind === 'ADD_SEATS') {
+          const { listPrice, priceSource } = await addOnListPrice(tx, sub);
+          snap = addSeatsSnapshot(sub, l.serviceStart ?? date, listPrice, priceSource);
+        } else snap = { ...renewalSnapshot(sub, await latestListPrice(tx, sub)), priceSource: 'PRICE_BOOK' };
       } catch (e) {
         if (e instanceof ProrateError) throw lineError(i, 'serviceStart', e.message);
         throw e;

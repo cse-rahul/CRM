@@ -15,7 +15,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { QuoteVersionsService } from '../documents/quote-versions';
 import { recordEvent } from './events';
 import {
-  addSeatsSnapshot, coTermSnapshot, cycleOf, effectiveStatus, latestListPrice, lineDescription, ProrateError, renewalSnapshot, termOf, todayIst, ymd,
+  addOnListPrice, addSeatsSnapshot, coTermSnapshot, cycleOf, effectiveStatus, latestListPrice, lineDescription, ProrateError, renewalSnapshot, termOf, todayIst, ymd,
 } from './pricing';
 
 type Row = Record<string, unknown>;
@@ -171,8 +171,8 @@ export class SubscriptionsService implements OnModuleInit {
 
   private async upsellPlan(dealId: string, body: z.infer<typeof UpsellPreviewBody>): Promise<Plan & { snapshot: LineSnapshot }> {
     const { parent, sub } = await this.parentAndSubscription(dealId, body.subscriptionId, body.effectiveDate);
-    const listPrice = await this.db.tx((tx) => latestListPrice(tx, sub));
-    const snapshot = this.snap(() => addSeatsSnapshot(sub, body.effectiveDate, listPrice));
+    const { listPrice, priceSource } = await this.db.tx((tx) => addOnListPrice(tx, sub));
+    const snapshot = this.snap(() => addSeatsSnapshot(sub, body.effectiveDate, listPrice, priceSource));
     const entityId = await this.entityFor(sub, dealId, body.entityId);
     const users = `${body.seats} user${body.seats === 1 ? '' : 's'}`;
     const quote = {
@@ -227,7 +227,7 @@ export class SubscriptionsService implements OnModuleInit {
     if (!sub || !(await this.records.isVisible('ACCOUNT', sub.accountId))) throw AppError.notFound('Subscription not found');
     if (sub.status !== 'ACTIVE' || sub.seats < 1) throw AppError.unprocessable('SUBSCRIPTION_NOT_ACTIVE', 'The subscription is not active');
     const parent = sub.dealId && (await this.records.isVisible('DEAL', sub.dealId)) ? await this.records.get('DEAL', sub.dealId) : null;
-    const snapshot = renewalSnapshot(sub, await this.db.tx((tx) => latestListPrice(tx, sub)));
+    const snapshot: LineSnapshot = { ...renewalSnapshot(sub, await this.db.tx((tx) => latestListPrice(tx, sub))), priceSource: 'PRICE_BOOK' };
     const entity = await this.entityFor(sub, sub.dealId, entityId);
     const quote = {
       ...this.quoteHeader(parent, sub.accountId, entity, `Renewal · ${sub.name}`, snapshot.periodStart, snapshot.endDate),
@@ -249,7 +249,7 @@ export class SubscriptionsService implements OnModuleInit {
     return {
       seats, billingCycle: s?.billingCycle ?? cycleOf(line.billingTerm), listPrice: s?.listPrice ?? line.unitPrice,
       perUserPrice: line.unitPrice, effectiveDate: line.serviceStart, periodStart: s?.periodStart ?? line.serviceStart, periodEnd: s?.periodEnd ?? line.serviceEnd,
-      endDate: line.termEnd, remainingDays: s?.remainingDays ?? null, cycleDays: s?.cycleDays ?? null,
+      endDate: line.termEnd, remainingDays: s?.remainingDays ?? null, cycleDays: s?.cycleDays ?? null, priceSource: s?.priceSource ?? 'PRICE_BOOK',
       description: line.description, discountPercent: line.discountPercent ?? '0',
       subtotal: money(data.subTotal), discount: money(data.discountTotal), taxable: money(data.taxableTotal),
       cgst: money(data.cgstTotal), sgst: money(data.sgstTotal), igst: money(data.igstTotal), taxMode: data.taxMode,

@@ -25,7 +25,7 @@ export interface Subscription {
 interface DealSubscriptions { won: boolean; kind: string; canUpsell: boolean; subscriptions: Subscription[] }
 export interface Preview {
   seats: number; billingCycle: BillingCycle; listPrice: string; perUserPrice: string; effectiveDate: string; periodStart: string; periodEnd: string;
-  endDate: string; remainingDays: number | null; cycleDays: number | null; description: string; discountPercent: string;
+  endDate: string; remainingDays: number | null; cycleDays: number | null; description: string; discountPercent: string; priceSource?: 'CONTRACT' | 'PRICE_BOOK';
   subtotal: string; discount: string; taxable: string; cgst: string; sgst: string; igst: string; gst: string; total: string; taxMode: string | null;
   subscription: { id: string; name: string; seats: number; endDate: string; newSeats: number | null } | null;
 }
@@ -180,6 +180,9 @@ export function PreviewBreakdown({ p, kind }: { p: Preview; kind: 'upsell' | 'cr
     <div className="space-y-3 rounded-xl border border-brand-200/70 bg-brand-50/50 p-4 text-sm">
       <p className="text-xs font-semibold tracking-wide text-brand-700 uppercase">Pro-rata preview</p>
       <p className="text-slate-700">{p.description}</p>
+      {p.priceSource === 'CONTRACT' && p.subscription && (
+        <p className="text-xs text-slate-500">At the contracted rate: {inr(p.listPrice)} per user per {cycleWord(p.billingCycle)}, on the same billing term as the customer&apos;s invoice — not the price book.</p>
+      )}
       {p.remainingDays && p.cycleDays ? (
         <p className="text-slate-600">
           {inr(p.listPrice)} per user per {cycleWord(p.billingCycle)} × {p.remainingDays}/{p.cycleDays} days = <strong className="text-slate-900">{inr(p.perUserPrice)}</strong> per user
@@ -264,8 +267,8 @@ export function UpsellDialog({ dealId, subscriptions, onClose }: { dealId: strin
             {(p) => <Input {...p} type="date" value={effectiveDate} min={sub?.startDate} max={sub?.endDate} onChange={(e) => setEffectiveDate(e.target.value)} />}
           </Field>
         </div>
-        {sub && preview.data && Number(preview.data.listPrice) !== Number(sub.unitPrice) && (
-          <Notice tone="amber">New users are priced at today&apos;s rate, {inr(preview.data.listPrice)} per user per {cycleWord(sub.billingCycle)}. The {sub.seats} existing users stay at {inr(sub.unitPrice)}.</Notice>
+        {sub && preview.data && preview.data.priceSource === 'PRICE_BOOK' && (
+          <Notice tone="amber">This subscription has no contracted rate, so new users are priced from the price book: {inr(preview.data.listPrice)} per user per {cycleWord(sub.billingCycle)}.</Notice>
         )}
         <PreviewArea ready={ready} loading={preview.isFetching && !preview.data} error={preview.error} data={preview.data} kind="upsell" dim={stale || preview.isFetching} />
         <ErrorAlert error={create.error} />

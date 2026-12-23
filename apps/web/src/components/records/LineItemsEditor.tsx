@@ -135,7 +135,7 @@ export function LineItemsEditor({
                     )}
                     {l.parentLineId && <span className="text-xs text-slate-500">Add-on, billed pro rata</span>}
                     {l.snapshot?.remainingDays && l.snapshot.cycleDays && (
-                      <span className="text-xs text-slate-500">{inr(l.snapshot.listPrice)} × {l.snapshot.remainingDays}/{l.snapshot.cycleDays} days, until {formatCalendarDate(l.snapshot.endDate)}</span>
+                      <span className="text-xs text-slate-500">{l.snapshot.priceSource === 'CONTRACT' ? 'Contract rate ' : ''}{inr(l.snapshot.listPrice)} × {l.snapshot.remainingDays}/{l.snapshot.cycleDays} days, until {formatCalendarDate(l.snapshot.endDate)}</span>
                     )}
                     {l.billingTerm && !l.parentLineId && !l.snapshot && period?.end && (
                       <span className="text-xs text-slate-500">{period.start ? `${formatCalendarDate(period.start)} to ` : 'Until '}{formatCalendarDate(period.end)}</span>

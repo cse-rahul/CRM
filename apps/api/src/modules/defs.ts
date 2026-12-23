@@ -346,6 +346,8 @@ export const LineSnapshot = z.object({
   remainingDays: z.number().int().min(1).max(366).optional(),
   cycleDays: z.number().int().min(28).max(366).optional(),
   seatsBefore: z.number().int().min(0).optional(),
+  /** Where the list price came from: the customer's contracted rate on the subscription, or the price book. */
+  priceSource: z.enum(['CONTRACT', 'PRICE_BOOK']).optional(),
 }).strict();
 export type LineSnapshot = z.infer<typeof LineSnapshot>;
 

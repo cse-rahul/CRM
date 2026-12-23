@@ -212,12 +212,14 @@ describe('cross-sell and renewal', () => {
     expect(r.body.quote.lines[0]).toMatchObject({ unitPrice: '550.00', billingTerm: 'Monthly', serviceStart: '2027-01-01', termEnd: '2027-12-31' });
   });
 
-  it('sells new users at the latest price-book rate, while existing users and quotes keep theirs', async () => {
+  it('sells new users at the contracted rate even after the price book changes', async () => {
     const product = (await get(admin, `/products/${seatProduct}`).expect(200)).body;
     await patch(admin, `/products/${seatProduct}`, product.version, { priceAnnual: '1100' }).expect(200);
     const pv = (await post(exec, `/deals/${parentDeal.id}/upsell/preview`, { subscriptionId: sub.id, seats: 1, effectiveDate: '2027-01-10' }).expect(200)).body;
-    // ₹1,100 a month billed annually = ₹13,200 a year; 81 of 365 days left.
-    expect(pv).toMatchObject({ listPrice: '13200.00', perUserPrice: '2929.32', remainingDays: 81, cycleDays: 365 });
+    // The contract is ₹12,000 a user a year (the price book now says ₹13,200); 81 of 365 days left.
+    expect(pv).toMatchObject({ listPrice: '12000.00', perUserPrice: '2663.01', remainingDays: 81, cycleDays: 365, billingCycle: 'ANNUAL', priceSource: 'CONTRACT' });
+    const deal = (await post(exec, `/deals/${parentDeal.id}/upsell`, { subscriptionId: sub.id, seats: 1, effectiveDate: '2027-01-10' }).expect(201)).body;
+    expect(deal.quote.lines[0]).toMatchObject({ unitPrice: '2663.01', billingTerm: 'Annual', snapshot: { listPrice: '12000.00', priceSource: 'CONTRACT' } });
     expect((await subscriptions(parentDeal.id)).subscriptions[0]).toMatchObject({ unitPrice: '12000.00' });
     expect((await get(exec, `/quotes/${upsell.quote.id}`).expect(200)).body.lines[0]).toMatchObject({ unitPrice: '3419.18', snapshot: { listPrice: '12000.00' } });
   });

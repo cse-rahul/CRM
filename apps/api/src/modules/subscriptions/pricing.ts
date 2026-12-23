@@ -36,7 +36,9 @@ export function effectiveStatus(sub: Pick<Subscription, 'status' | 'endDate'>, t
  * Users added to a subscription from effectiveDate, co-terminous: price per user for the days left in the current
  * billing period (rounded to paise per user), same cycle, same end date.
  */
-export function addSeatsSnapshot(sub: SubscriptionRow, effectiveDate: string, listPrice = sub.unitPrice.toFixed(2)): LineSnapshot {
+export function addSeatsSnapshot(
+  sub: SubscriptionRow, effectiveDate: string, listPrice = sub.unitPrice.toFixed(2), priceSource: PriceSource = 'CONTRACT',
+): LineSnapshot {
   const r = prorate({
     unitPricePaise: toPaise(listPrice), seats: 1, cycle: sub.billingCycle as BillingCycle,
     termStart: ymd(sub.startDate), termEnd: ymd(sub.endDate), effectiveDate,
@@ -44,7 +46,7 @@ export function addSeatsSnapshot(sub: SubscriptionRow, effectiveDate: string, li
   return {
     kind: 'ADD_SEATS', billingCycle: sub.billingCycle as BillingCycle, listPrice, unitPrice: fromPaise(r.perUserPaise),
     effectiveDate, periodStart: r.periodStart, periodEnd: r.periodEnd, endDate: ymd(sub.endDate),
-    remainingDays: r.remainingDays, cycleDays: r.cycleDays, seatsBefore: sub.seats,
+    remainingDays: r.remainingDays, cycleDays: r.cycleDays, seatsBefore: sub.seats, priceSource,
   };
 }
 
@@ -98,6 +100,18 @@ export async function latestListPrice(tx: Tx, sub: Pick<Subscription, 'productId
   const term = termOfCycle(sub.billingCycle);
   const product = sub.productId ? await tx.product.findUnique({ where: { id: sub.productId }, select: { [PRICE_FIELDS[term]]: true } }) : null;
   return termPrice(product?.[PRICE_FIELDS[term]] as { toString(): string } | null | undefined, term) ?? sub.unitPrice.toFixed(2);
+}
+
+export type PriceSource = 'CONTRACT' | 'PRICE_BOOK';
+
+/**
+ * The price users added to a subscription are sold at: the customer's contracted rate — the per-user cycle price and
+ * billing term of the invoice that started or last renewed the subscription — so an add-on never reprices the
+ * contract. The price book is only the fallback, for a subscription with no rate of its own.
+ */
+export async function addOnListPrice(tx: Tx, sub: Pick<Subscription, 'productId' | 'billingCycle' | 'unitPrice'>): Promise<{ listPrice: string; priceSource: PriceSource }> {
+  if (sub.unitPrice.greaterThan(0)) return { listPrice: sub.unitPrice.toFixed(2), priceSource: 'CONTRACT' };
+  return { listPrice: await latestListPrice(tx, sub), priceSource: 'PRICE_BOOK' };
 }
 
 export { ProrateError };

@@ -232,6 +232,8 @@ export interface LineSnapshot {
   remainingDays?: number;
   cycleDays?: number;
   seatsBefore?: number;
+  /** CONTRACT: the customer's contracted rate on the subscription; PRICE_BOOK: today's price book. */
+  priceSource?: 'CONTRACT' | 'PRICE_BOOK';
 }
 
 export interface DocLine {
