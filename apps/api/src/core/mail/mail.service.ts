@@ -60,6 +60,10 @@ export class MailService {
       TEST_OUTBOX.push(mail);
       return { delivered: true };
     }
+    if (c.BREVO_API_KEY) {
+      await sendViaBrevo(c.BREVO_API_KEY, mail, c.MAIL_FROM);
+      return { delivered: true };
+    }
     if (!c.SMTP_HOST) {
       this.log.log(`(no SMTP_HOST) to ${[mail.to].flat().join(', ')}: ${mail.subject}\n${mail.text}`);
       return { delivered: false };
@@ -73,6 +77,37 @@ export class MailService {
     const { fromName, ...rest } = mail;
     await this.transport.sendMail({ ...rest, from: fromName ? withName(c.MAIL_FROM, fromName) : c.MAIL_FROM });
     return { delivered: true };
+  }
+}
+
+/** "Asha <a@x.in>" or "a@x.in" as Brevo's { name, email }. */
+function brevoParty(s: string): { name?: string; email: string } {
+  const m = /^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/.exec(s);
+  return m ? { ...(m[1] ? { name: m[1] } : {}), email: m[2].trim() } : { email: s.trim() };
+}
+
+/** Brevo's transactional email API (https://api.brevo.com/v3/smtp/email); throws with Brevo's message when refused. */
+async function sendViaBrevo(apiKey: string, mail: Mail, mailFrom: string): Promise<void> {
+  const from = brevoParty(mailFrom);
+  const sender = mail.fromName ? { email: from.email, name: withName(mailFrom, mail.fromName).name } : from;
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+    signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      sender,
+      to: [mail.to].flat().map((email) => ({ email })),
+      ...(mail.cc?.length ? { cc: mail.cc.map((email) => ({ email })) } : {}),
+      ...(mail.replyTo ? { replyTo: { email: mail.replyTo } } : {}),
+      subject: mail.subject,
+      htmlContent: mail.html,
+      textContent: mail.text,
+      ...(mail.attachments?.length ? { attachment: mail.attachments.map((a) => ({ name: a.filename, content: a.content.toString('base64') })) } : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    throw new Error(`Brevo answered ${res.status}: ${body.message ?? res.statusText}`);
   }
 }
 

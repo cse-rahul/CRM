@@ -42,6 +42,8 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** Brevo's HTTPS API key: sends over port 443 where a host blocks SMTP ports (Render's free plan). Wins over SMTP_HOST. */
+  BREVO_API_KEY: z.string().optional(),
   MAIL_FROM: z.string().default('Nimit360 <no-reply@localhost>'),
 });
 

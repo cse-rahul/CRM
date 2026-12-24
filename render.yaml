@@ -33,7 +33,10 @@ services:
         value: "true"
       - key: TRIAL_DAYS
         value: "14"
-      # Outgoing mail, e.g. Brevo's free SMTP relay. Without SMTP_HOST no email is sent.
+      # Outgoing mail. Render's free plan blocks SMTP ports, so use Brevo's API key (HTTPS);
+      # SMTP_* is for hosts that allow it. With neither, no email is sent.
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
