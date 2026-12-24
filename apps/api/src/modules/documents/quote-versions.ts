@@ -6,10 +6,14 @@ import { DatabaseService, type Tx } from '../../core/database/database.service';
 import { AppError } from '../../core/errors/app-error';
 import { RecordsService } from '../../core/records/records.service';
 import { recordEvent } from '../subscriptions/events';
-import { renderQuotePdf, type QuoteSnapshot } from './quote-pdf';
+import { documentSnapshot, sameDocument } from './document-snapshot';
+import { PrintTemplatesService } from './print-templates';
+import type { QuoteSnapshot } from './quote-pdf';
+
+export { documentSnapshot, sameDocument } from './document-snapshot';
 
 type Row = Record<string, unknown>;
-const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
+type Print = { merge: Record<string, string>; template: QuoteSnapshot['template']; logo: Awaited<ReturnType<PrintTemplatesService['logo']>> };
 
 /**
  * Quote versions: a frozen copy of the quote (header, lines, totals) with its PDF, numbered 1, 2, 3… per quote.
@@ -18,13 +22,14 @@ const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
  */
 @Injectable()
 export class QuoteVersionsService {
-  constructor(private readonly db: DatabaseService, private readonly records: RecordsService) {}
+  constructor(private readonly db: DatabaseService, private readonly records: RecordsService, private readonly templates: PrintTemplatesService) {}
 
-  async create(quoteId: string): Promise<{ id: string; revision: number; createdAt: Date; size: number }> {
+  async create(quoteId: string, templateId?: string | null): Promise<{ id: string; revision: number; createdAt: Date; size: number }> {
     const quote = await this.records.get('QUOTE', quoteId);
+    const print = await this.print(quote, templateId);
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.db.tx((tx) => this.save(tx, quote));
+        return await this.db.tx((tx) => this.save(tx, quote, print));
       } catch (e) {
         // Two saves at once: the second takes the next number.
         if (attempt < 2 && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
@@ -33,12 +38,19 @@ export class QuoteVersionsService {
     }
   }
 
-  private async save(tx: Tx, quote: Row, prebuilt?: QuoteSnapshot) {
+  /** The merge values, template and logo a version prints with: read before the version's transaction. */
+  private async print(quote: Row, templateId?: string | null): Promise<Print> {
+    const [merge, template, logo] = await Promise.all([this.templates.mergeValues('QUOTE', quote), this.templates.resolve('QUOTE', templateId), this.templates.logo()]);
+    return { merge, template, logo };
+  }
+
+  private async save(tx: Tx, quote: Row, print: Print, prebuilt?: QuoteSnapshot) {
     const id = quote.id as string;
     const last = await tx.quoteVersion.aggregate({ where: { quoteId: id }, _max: { revision: true } });
     const revision = (last._max.revision ?? 0) + 1;
-    const snapshot = prebuilt ? { ...prebuilt, revision } : await documentSnapshot(tx, quote, revision);
-    const pdf = await renderQuotePdf(snapshot);
+    const snapshot = prebuilt ? { ...prebuilt, revision } : { ...(await documentSnapshot(tx, quote, revision)), merge: print.merge, template: print.template };
+    snapshot.merge = { ...snapshot.merge, Version: String(revision) };
+    const pdf = await this.templates.render('QUOTE', snapshot, print.logo);
     const row = await tx.quoteVersion.create({
       data: {
         tenantId: RequestContext.principal().tenantId, quoteId: id, revision, snapshot: snapshot as unknown as Prisma.InputJsonValue,
@@ -54,16 +66,17 @@ export class QuoteVersionsService {
    * The version to send: the latest one when the quote has not changed since (same header, lines and totals),
    * otherwise a new version saved now. So the customer always gets a PDF the quote's history can show again.
    */
-  async current(quoteId: string): Promise<{ revision: number; pdf: Buffer; filename: string; created: boolean }> {
+  async current(quoteId: string, templateId?: string | null): Promise<{ revision: number; pdf: Buffer; filename: string; created: boolean }> {
     const quote = await this.records.get('QUOTE', quoteId);
     const name = String(quote.number ?? 'quote').replace(/[^\w.-]+/g, '-');
+    const print = await this.print(quote, templateId);
     const out = await this.db.tx(async (tx) => {
       const latest = await tx.quoteVersion.findFirst({ where: { quoteId }, orderBy: { revision: 'desc' } });
-      const fresh = await documentSnapshot(tx, quote, latest?.revision ?? 0);
+      const fresh: QuoteSnapshot = { ...(await documentSnapshot(tx, quote, latest?.revision ?? 0)), merge: print.merge, template: print.template };
       if (latest && sameDocument(latest.snapshot as unknown as QuoteSnapshot, fresh)) {
         return { revision: latest.revision, pdf: Buffer.from(latest.pdf), created: false };
       }
-      const row = await this.save(tx, quote, fresh);
+      const row = await this.save(tx, quote, print, fresh);
       const saved = await tx.quoteVersion.findUniqueOrThrow({ where: { id: row.id }, select: { pdf: true } });
       return { revision: row.revision, pdf: Buffer.from(saved.pdf), created: true };
     });
@@ -113,54 +126,3 @@ export class QuoteVersionsController {
   }
 }
 
-/** A quote, invoice or order as printed: header, customer, issuer, lines and totals, frozen. */
-export async function documentSnapshot(tx: Tx, quote: Row, revision: number): Promise<QuoteSnapshot> {
-  const id = quote.id as string;
-  const dateOf = (q: Row) => q.quoteDate ?? q.invoiceDate ?? q.orderDate;
-  const untilOf = (q: Row) => q.validUntil ?? q.dueDate ?? null;
-  const entity = quote.entityId ? await tx.issuingEntity.findUnique({ where: { id: quote.entityId as string } }) : null;
-  const account = quote.account as { id: string; name: string } | null;
-  const snapshot: QuoteSnapshot = {
-    revision, generatedAt: new Date().toISOString(),
-    quote: {
-      id, number: str(quote.number), subject: String(quote.subject ?? ''), quoteDate: str(dateOf(quote)), validUntil: str(untilOf(quote)),
-      status: str(quote.status), category: str(quote.category), subscriptionStart: str(quote.subscriptionStart), subscriptionEnd: str(quote.subscriptionEnd),
-      customerGstin: str(quote.customerGstin), placeOfSupply: str(quote.placeOfSupply), taxMode: str(quote.taxMode),
-      billingAddress: (quote.billingAddress as QuoteSnapshot['quote']['billingAddress']) ?? null,
-      shippingAddress: (quote.shippingAddress as QuoteSnapshot['quote']['shippingAddress']) ?? null,
-      billTo: str(quote.billTo), shipTo: str(quote.shipTo),
-      subTotal: String(quote.subTotal ?? '0.00'), discountTotal: String(quote.discountTotal ?? '0.00'), taxableTotal: String(quote.taxableTotal ?? '0.00'),
-      cgstTotal: String(quote.cgstTotal ?? '0.00'), sgstTotal: String(quote.sgstTotal ?? '0.00'), igstTotal: String(quote.igstTotal ?? '0.00'),
-      grandTotal: String(quote.grandTotal ?? '0.00'), terms: str(quote.terms), notes: str(quote.notes),
-    },
-    account: account ? { id: account.id, name: account.name } : null,
-    endCustomer: (quote.endCustomer as { id: string; name: string } | null) ? { id: (quote.endCustomer as { id: string }).id, name: (quote.endCustomer as { name: string }).name } : null,
-    cloudTenant: (quote.cloudTenant as { primaryDomain?: string } | null)?.primaryDomain
-      ? { primaryDomain: (quote.cloudTenant as { primaryDomain: string }).primaryDomain, directoryId: str((quote.cloudTenant as { directoryId?: string | null }).directoryId) }
-      : null,
-    entity: entity ? {
-      legalName: entity.legalName, gstin: entity.gstin,
-      address: [entity.addressLine1, entity.addressLine2, `${entity.city} ${entity.pincode}`].filter(Boolean).join(', '),
-    } : null,
-    lines: ((quote.lines as Row[]) ?? []).map((l) => ({
-      description: String(l.description), hsnSac: str(l.hsnSac), quantity: String(l.quantity), unit: str(l.unit), unitPrice: String(l.unitPrice),
-      discountPercent: String(l.discountPercent ?? '0'), taxRate: String(l.taxRate), taxable: String(l.taxable), total: String(l.total),
-      billingTerm: str(l.billingTerm), serviceStart: str(l.serviceStart), termEnd: str(l.termEnd), snapshot: (l.snapshot as Row | null) ?? null,
-      coverageType: str(l.coverageType), coverageStart: str(l.coverageStart), coverageEnd: str(l.coverageEnd),
-    })),
-  };
-  return snapshot;
-}
-
-/** Same document apart from when it was printed, its version number and its status (sending moves Draft to Sent). */
-export function sameDocument(a: QuoteSnapshot, b: QuoteSnapshot): boolean {
-  const strip = ({ revision: _r, generatedAt: _g, quote, ...rest }: QuoteSnapshot) => ({ ...rest, quote: { ...quote, status: null } });
-  return canonical(strip(a)) === canonical(strip(b));
-}
-
-/** JSON with object keys sorted: a snapshot read back from jsonb comes with its keys in another order. */
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
-  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
-  return JSON.stringify(v ?? null);
-}

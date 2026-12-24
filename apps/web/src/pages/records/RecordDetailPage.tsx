@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileDown, FileOutput, History, Mail, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleCheckBig, Clock, Copy, FileOutput, History, Mail, MoreHorizontal, Pencil, Repeat, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { MODULE_ICONS } from '@/components/AppShell';
@@ -10,13 +10,14 @@ import { LeadConvertDialog } from '@/components/records/LeadConvertDialog';
 import { CoverageDialog, coverageText } from '@/components/records/coverage';
 import { RelatedList } from '@/components/records/RelatedList';
 import { EmailsPanel, SendEmailDialog } from '@/components/records/DocumentEmail';
+import { PdfButton } from '@/components/records/PrintTemplates';
 import { InlineField, useRecordPatch, type Patch } from '@/components/records/InlineEdit';
 import { useToast } from '@/components/Toast';
 import {
   Avatar, Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Menu, MenuItem, Notice, PageSkeleton, Spinner, Tabs, Textarea,
 } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
-import { api, ApiError, downloadFile } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { formatCalendarDate, formatDateTime, inr, timeAgo, unitName } from '@/lib/format';
 import { buttonOn, isFieldVisible, renderCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
@@ -327,13 +328,6 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const emailPath = meta.module === 'QUOTE' ? 'quotes' as const : meta.module === 'INVOICE' ? 'invoices' as const : null;
   const canEmail = !!emailPath && meta.can.edit && (meta.module === 'QUOTE' || (issued && row.status !== 'Cancelled'));
   const [emailing, setEmailing] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const downloadPdf = async () => {
-    setDownloading(true);
-    try { await downloadFile(`/invoices/${row.id}/pdf`, `${String(row.number ?? 'invoice').replace(/[^\w.-]+/g, '-')}.pdf`); }
-    catch (e) { toast(e instanceof Error ? e.message : 'Could not download the PDF', 'error'); }
-    finally { setDownloading(false); }
-  };
   const features = useRecordFeatures(meta, row);
 
   const refresh = async () => { await queryClient.invalidateQueries({ queryKey: ['records'] }); };
@@ -579,8 +573,8 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
                 <Button loading={toTaxInvoice.isPending} onClick={() => toTaxInvoice.mutate()}><FileOutput className="size-4" /> Convert to tax invoice</Button>
               )}
               {canEmail && on('email') && <Button variant="outline" onClick={() => setEmailing(true)}><Mail className="size-4" /> Send email</Button>}
-              {meta.module === 'INVOICE' && issued && on('pdf') && (
-                <Button variant="outline" loading={downloading} onClick={() => void downloadPdf()}><FileDown className="size-4" /> PDF</Button>
+              {(meta.module === 'QUOTE' || meta.module === 'SALES_ORDER' || (meta.module === 'INVOICE' && issued)) && on('pdf') && (
+                <PdfButton module={meta.module} id={String(row.id)} number={row.number ? String(row.number) : null} />
               )}
               {meta.can.edit && on('edit') && !converted && (
                 <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>

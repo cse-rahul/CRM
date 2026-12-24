@@ -6,6 +6,7 @@ import { Badge, Button, Card, CardHeader, Dialog, ErrorAlert, Field, Input, Noti
 import { api, ApiError } from '@/lib/api';
 import { formatDateTime, timeAgo } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { TemplateSelect } from './PrintTemplates';
 
 interface Draft { to: string[]; cc: string[]; subject: string; message: string; replyTo: string; attachment: { filename: string }; missingEmail: boolean }
 interface SentEmail {
@@ -57,13 +58,14 @@ export function SendEmailDialog({ open, onClose, path, id, label }: { open: bool
   const [showCc, setShowCc] = useState(false);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [templateId, setTemplateId] = useState('');
   useEffect(() => {
     if (!draft.data) return;
     setTo(draft.data.to); setCc(draft.data.cc); setSubject(draft.data.subject); setMessage(draft.data.message);
   }, [draft.data]);
 
   const send = useMutation({
-    mutationFn: () => api<{ status: 'SENT' | 'LOGGED'; revision: number | null; markedSent: boolean }>(`/${path}/${id}/email`, { method: 'POST', body: { to, cc, subject, message } }),
+    mutationFn: () => api<{ status: 'SENT' | 'LOGGED'; revision: number | null; markedSent: boolean }>(`/${path}/${id}/email`, { method: 'POST', body: { to, cc, subject, message, ...(templateId ? { templateId } : {}) } }),
     onSuccess: (r) => {
       if (r.status === 'LOGGED') toast('Saved, but not delivered: no mail server (SMTP) is set up, so the email was only logged', 'error');
       else toast(`${label} sent to ${to.join(', ')}${r.revision ? ` (version ${r.revision})` : ''}`);
@@ -96,10 +98,11 @@ export function SendEmailDialog({ open, onClose, path, id, label }: { open: bool
             {showCc && <Field label="Cc" error={fieldErrors.cc}>{(p) => <RecipientInput id={p.id} value={cc} onChange={setCc} />}</Field>}
             <Field label="Subject" required error={fieldErrors.subject}>{(p) => <Input {...p} value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />}</Field>
             <Field label="Message" required error={fieldErrors.message}>{(p) => <Textarea {...p} rows={10} value={message} maxLength={10000} onChange={(e) => setMessage(e.target.value)} />}</Field>
+            <TemplateSelect module={path === 'quotes' ? 'QUOTE' : 'INVOICE'} value={templateId} onChange={setTemplateId} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-700"><Paperclip className="size-4 text-slate-500" aria-hidden />{draft.data.attachment.filename.replace(/\.pdf$/, '')}{path === 'quotes' ? '-v…' : ''}.pdf</span>
               <span className="text-xs text-slate-500">
-                {path === 'quotes' ? 'The latest version, or a new one if the quote changed since.' : 'Tax invoice PDF.'} Replies go to {draft.data.replyTo}.
+                {path === 'quotes' ? 'The latest version, or a new one if the quote or the template changed since.' : 'Proforma invoice PDF.'} Replies go to {draft.data.replyTo}.
               </span>
             </div>
           </>

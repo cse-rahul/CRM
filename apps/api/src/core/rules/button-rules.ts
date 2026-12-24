@@ -17,12 +17,13 @@ const LABELS: Record<string, string> = {
   receive: 'Receive goods', adjustStock: 'Adjust stock',
 };
 const EMAIL_MODULES = new Set(['QUOTE', 'INVOICE']);
+const PDF_MODULES = new Set(['QUOTE', 'SALES_ORDER', 'INVOICE']);
 
 /** The buttons a module shows, in the order they appear on its pages. */
 export function moduleButtons(def: ModuleDef): string[] {
   return [
     'new', 'edit', 'clone', 'delete', ...(def.features?.lines ? [] : ['import']), 'export',
-    ...(EMAIL_MODULES.has(def.module) ? ['email'] : []), ...(def.module === 'INVOICE' ? ['pdf'] : []),
+    ...(EMAIL_MODULES.has(def.module) ? ['email'] : []), ...(PDF_MODULES.has(def.module) ? ['pdf'] : []),
     ...(def.features?.actions ?? []),
   ];
 }

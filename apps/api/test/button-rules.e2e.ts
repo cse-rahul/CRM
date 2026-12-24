@@ -19,7 +19,7 @@ describe('button rules', () => {
   it('lists every module with its buttons, actions included', async () => {
     const list = (await get(admin, '/admin/button-rules').expect(200)).body;
     const quote = list.find((m: { module: string }) => m.module === 'QUOTE');
-    expect(quote.buttons.map((b: { button: string }) => b.button)).toEqual(['new', 'edit', 'clone', 'delete', 'export', 'email', 'convertToSalesOrder', 'convertToInvoice']);
+    expect(quote.buttons.map((b: { button: string }) => b.button)).toEqual(['new', 'edit', 'clone', 'delete', 'export', 'email', 'pdf', 'convertToSalesOrder', 'convertToInvoice']);
     expect(quote.buttons[0]).toEqual({ button: 'new', label: 'New / Create', everyone: false, profileIds: [] });
     await get(exec, '/admin/button-rules').expect(403);
   });

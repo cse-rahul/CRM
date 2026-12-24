@@ -44,6 +44,7 @@ model Tenant {
   logo               TenantLogo?
   fieldRules         FieldRule[]
   buttonRules        ButtonRule[]
+  printTemplates     PrintTemplate[]
   picklistSets       PicklistSet[]
   moduleLayouts      ModuleLayout[]
   listColumnDefaults ListColumnsDefault[]
@@ -538,6 +539,25 @@ model ButtonRule {
   updatedAt  DateTime @updatedAt
 
   @@unique([tenantId, module, button])
+}
+
+/// How a quote, sales order or proforma invoice prints: layout, colours, sections, columns and text with merge fields.
+/// Several per module; the default one prints unless another is picked. No template: the built-in standard layout.
+model PrintTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// QUOTE, SALES_ORDER or INVOICE.
+  module    String
+  name      String
+  isDefault Boolean  @default(false)
+  /// The design (see print-templates.ts TemplateConfig).
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, module, name])
+  @@index([tenantId, module])
 }
 
 model FieldRule {

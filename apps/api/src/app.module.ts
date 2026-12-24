@@ -47,7 +47,8 @@ import { CloudTenantsController, CloudTenantsService } from './modules/cloud-ten
 import { VisitReportController, VisitReportService } from './modules/activities/visit-report';
 import { TargetsController, TargetsService } from './modules/targets/targets';
 import { QuoteVersionsController, QuoteVersionsService } from './modules/documents/quote-versions';
-import { DocumentEmailService, InvoiceEmailController, QuoteEmailController } from './modules/documents/document-email';
+import { DocumentEmailService, InvoiceEmailController, QuoteEmailController, SalesOrderPdfController } from './modules/documents/document-email';
+import { PrintTemplatesController, PrintTemplatesService } from './modules/documents/print-templates';
 import { SubscriptionsController, SubscriptionsService } from './modules/subscriptions/subscriptions.service';
 import { InventoryController, InventoryService } from './modules/inventory/inventory.service';
 import { DashboardController, DashboardService } from './modules/dashboard/dashboard.service';
@@ -75,11 +76,11 @@ export class CoreModule {}
     RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.
-    LeadConversionController, DealQuoteController, NotesController, NotificationsController, DocumentsController, BackToBackController, VendorPerformanceController, CoverageController, CloudTenantsController, TargetsController, VisitReportController, QuoteVersionsController, QuoteEmailController, InvoiceEmailController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
+    LeadConversionController, DealQuoteController, NotesController, NotificationsController, DocumentsController, BackToBackController, VendorPerformanceController, CoverageController, CloudTenantsController, TargetsController, VisitReportController, QuoteVersionsController, QuoteEmailController, InvoiceEmailController, SalesOrderPdfController, PrintTemplatesController, SubscriptionsController, LicencesController, InventoryController, DashboardController, OrgController, BrandingAdminController, BrandingPublicController, PipelinesController, DirectoryController,
     ...MODULE_DEFS.map(recordController),
   ],
   providers: [
-    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, BackToBackService, VendorPerformanceService, CoverageService, CloudTenantsService, TargetsService, VisitReportService, VisitReportService, QuoteVersionsService, DocumentEmailService, SubscriptionsService, LeadConversionService, DealQuoteService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
+    CrmHooks, ActivityHooks, NotesService, NotificationsService, ActivityScheduler, DocumentsService, BackToBackService, VendorPerformanceService, CoverageService, CloudTenantsService, TargetsService, VisitReportService, VisitReportService, QuoteVersionsService, DocumentEmailService, PrintTemplatesService, SubscriptionsService, LeadConversionService, DealQuoteService, LicencesService, InventoryService, DashboardService, OrgService, BrandingService,
     CustomFieldsAdminService, MailService, AccountService,
     IssuingEntitiesService,
     // Guards run in this order: authenticate, then check module/system permissions.

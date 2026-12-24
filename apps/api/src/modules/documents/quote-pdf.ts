@@ -1,6 +1,7 @@
 import { amountInWords } from '@crm/money';
 import PDFDocument from 'pdfkit';
 import { periodWord } from '../licences/schedule';
+import { COLUMN_WIDTHS, fill, standardTemplate, type ColumnKey, type PrintModule, type TemplateConfig } from './print-template-config';
 
 /** What a quote looked like when a version was saved: enough to print it again without reading anything else. */
 export interface QuoteSnapshot {
@@ -27,11 +28,15 @@ export interface QuoteSnapshot {
     snapshot: Record<string, unknown> | null;
     coverageType?: string | null; coverageStart?: string | null; coverageEnd?: string | null;
   }[];
+  /** Merge field values when it was printed ({{Account.name}}, …), so a saved version prints the same again. */
+  merge?: Record<string, string>;
+  /** The template it was printed with; none: the standard layout. */
+  template?: { id: string | null; name: string; config: TemplateConfig } | null;
 }
 interface Address { line1?: string; line2?: string; city?: string; stateCode?: string; pincode?: string }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const day = (d: string | null) => (d ? `${d.slice(8, 10)}-${MONTHS[Number(d.slice(5, 7)) - 1]}-${d.slice(0, 4)}` : '');
+export const day = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${MONTHS[Number(d.slice(5, 7)) - 1]}-${d.slice(0, 4)}` : '');
 /** Indian digit grouping without relying on the runtime's locale data: 1,70,95,890.00 */
 export function rupees(v: string | number): string {
   const [int, dec = '00'] = Number(v).toFixed(2).split('.');
@@ -41,160 +46,215 @@ export function rupees(v: string | number): string {
   const rest = digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',');
   return `${neg ? '-' : ''}Rs. ${rest ? `${rest},${last3}` : last3}.${dec}`;
 }
-const addressText = (a: Address | null) => (a ? [a.line1, a.line2, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '');
+export const addressText = (a: Address | null | undefined) => (a ? [a.line1, a.line2, [a.city, a.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ') : '');
 
-/** How one kind of document prints: its title, the lines under the number, and what the foot says. */
-export interface PdfOptions {
-  title: string;
-  /** Under the title, right-aligned: number, dates, subscription. */
-  headerLines: string[];
-  footer: string;
-  /** Tax invoices: the total in words, place of supply and a signature block. */
-  taxInvoice?: boolean;
+/** What a render needs beyond the snapshot: the company logo (PNG or JPEG). */
+export interface RenderExtras { logo?: { data: Buffer; mimeType: string } | null }
+
+/** Render a quote version as an A4 PDF (pure JavaScript, built-in fonts). */
+export function renderQuotePdf(s: QuoteSnapshot, extras: RenderExtras = {}): Promise<Buffer> {
+  return renderDocumentPdf(s, 'QUOTE', extras);
 }
 
-/** Render a quote version as an A4 PDF (pure JavaScript, built-in Helvetica). */
-export function renderQuotePdf(s: QuoteSnapshot): Promise<Buffer> {
+/** Every invoice prints as a PROFORMA INVOICE by default, marked as not a tax invoice (tax invoices come from the accounts software). */
+export function renderInvoicePdf(s: QuoteSnapshot, extras: RenderExtras = {}): Promise<Buffer> {
+  return renderDocumentPdf(s, 'INVOICE', extras);
+}
+
+export function renderSalesOrderPdf(s: QuoteSnapshot, extras: RenderExtras = {}): Promise<Buffer> {
+  return renderDocumentPdf(s, 'SALES_ORDER', extras);
+}
+
+/** Merge values the snapshot itself knows: enough for versions saved before merge fields existed. */
+export function snapshotMerge(s: QuoteSnapshot, module: PrintModule): Record<string, string> {
   const q = s.quote;
-  return renderDocumentPdf(s, {
-    title: 'QUOTATION',
-    headerLines: [
-      `${q.number ?? 'Draft'} · version ${s.revision}`,
-      `Date ${day(q.quoteDate)}${q.validUntil ? ` · valid until ${day(q.validUntil)}` : ''}`,
-      ...(q.subscriptionStart && q.subscriptionEnd ? [`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`] : []),
-    ],
-    footer: `Version ${s.revision} saved ${s.generatedAt.slice(0, 16).replace('T', ' ')} UTC · Nimit360`,
-  });
+  const dateKey = module === 'QUOTE' ? 'quoteDate' : module === 'INVOICE' ? 'invoiceDate' : 'orderDate';
+  const untilKey = module === 'QUOTE' ? 'validUntil' : 'dueDate';
+  return {
+    'Document.number': q.number ?? 'Draft', 'Document.subject': q.subject, [`Document.${dateKey}`]: day(q.quoteDate), [`Document.${untilKey}`]: day(q.validUntil),
+    'Document.subscriptionStart': q.subscriptionStart && q.subscriptionEnd ? day(q.subscriptionStart) : '',
+    'Document.subscriptionEnd': q.subscriptionStart && q.subscriptionEnd ? day(q.subscriptionEnd) : '',
+    'Document.grandTotal': rupees(q.grandTotal), 'Document.terms': q.terms ?? '', 'Document.notes': q.notes ?? '',
+    'Totals.amountInWords': amountInWords(q.grandTotal),
+    'Account.name': s.account?.name ?? '', 'EndCustomer.name': s.endCustomer?.name ?? '',
+    'Company.legalName': s.entity?.legalName ?? '', 'Company.gstin': s.entity?.gstin ?? '', 'Company.address': s.entity?.address ?? '',
+    Version: String(s.revision), Today: day(s.generatedAt.slice(0, 10)),
+  };
 }
 
-/**
- * An issued invoice as a GST tax invoice. The snapshot uses the quote's shape: quoteDate holds the invoice date and
- * validUntil the due date.
- */
-/** Every invoice prints as a PROFORMA INVOICE, marked as not a tax invoice (tax invoices come from the accounts software). */
-export function renderInvoicePdf(s: QuoteSnapshot, _o: { proforma?: boolean } = {}): Promise<Buffer> {
-  const q = s.quote;
-  return renderDocumentPdf(s, {
-    title: 'PROFORMA INVOICE',
-    headerLines: [
-      `Proforma invoice ${q.number ?? 'Draft'}`,
-      'Not a tax invoice',
-      `Date ${day(q.quoteDate)}${q.validUntil ? ` · due ${day(q.validUntil)}` : ''}`,
-      ...(q.subscriptionStart && q.subscriptionEnd ? [`Subscription ${day(q.subscriptionStart)} to ${day(q.subscriptionEnd)}`] : []),
-    ],
-    footer: `Printed ${s.generatedAt.slice(0, 16).replace('T', ' ')} UTC · This is a computer-generated invoice · Nimit360`,
-    taxInvoice: true,
-  });
-}
+const BOLD: Record<TemplateConfig['font'], string> = { Helvetica: 'Helvetica-Bold', 'Times-Roman': 'Times-Bold', Courier: 'Courier-Bold' };
 
-function renderDocumentPdf(s: QuoteSnapshot, o: PdfOptions): Promise<Buffer> {
+function renderDocumentPdf(s: QuoteSnapshot, module: PrintModule, extras: RenderExtras): Promise<Buffer> {
+  const t = s.template?.config ?? standardTemplate(module);
+  const merge = { ...snapshotMerge(s, module), ...(s.merge ?? {}) };
+  const on = (k: keyof TemplateConfig['sections']) => t.sections[k] !== false;
+  const title = fill(t.title, merge) || module;
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: `${o.title} ${s.quote.number ?? ''}`.trim(), Producer: 'Nimit360' } });
+    const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `${title} ${s.quote.number ?? ''}`.trim(), Producer: 'Nimit360' } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
+    const regular = t.font;
+    const bold = BOLD[t.font];
+    const size = t.fontSize;
+    const accent = t.accentColor;
     const left = 40;
     const width = doc.page.width - 80;
     const q = s.quote;
+    const bottom = () => doc.page.height - 70;
+    const label = (txt: string, x: number, y?: number, w?: number) =>
+      doc.font(bold).fontSize(size).fillColor('#64748b').text(txt, x, y, w ? { width: w } : undefined);
 
-    // Header: who quotes, and the quote itself.
-    doc.font('Helvetica-Bold').fontSize(16).text(s.entity?.legalName ?? o.title, left, 40, { width: width * 0.6 });
-    doc.font('Helvetica').fontSize(9).fillColor('#475569');
-    if (s.entity) doc.text(`GSTIN ${s.entity.gstin}`).text(s.entity.address, { width: width * 0.6 });
-    doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(14).text(o.title, left + width * 0.6, 40, { width: width * 0.4, align: 'right' });
-    doc.font('Helvetica').fontSize(9);
-    for (const line of o.headerLines) doc.text(line, { width: width * 0.4, align: 'right' });
+    // Header: logo and who issues it (left), the document's title and numbers (right).
+    let top = 40;
+    const logo = on('logo') && extras.logo && /image\/(png|jpeg)/.test(extras.logo.mimeType) ? extras.logo.data : null;
+    if (logo) {
+      try { doc.image(logo, left, top, { fit: [140, 50] }); top += 58; } catch { /* an unreadable image prints without the logo */ }
+    }
+    doc.font(bold).fontSize(size + 7).fillColor('#0f172a').text(s.entity?.legalName ?? merge['Org.name'] ?? title, left, top, { width: width * 0.6 });
+    doc.font(regular).fontSize(size).fillColor('#475569');
+    if (on('companyAddress') && s.entity) doc.text(`GSTIN ${s.entity.gstin}`).text(s.entity.address, { width: width * 0.6 });
+    const headerText = fill(t.headerText, merge);
+    if (headerText) doc.text(headerText, { width: width * 0.6 });
+    const leftEnd = doc.y;
+    doc.fillColor(accent).font(bold).fontSize(size + 5).text(title, left + width * 0.6, 40, { width: width * 0.4, align: 'right' });
+    doc.font(regular).fontSize(size).fillColor('#0f172a');
+    const headerLines = fill(t.headerLines, merge);
+    if (headerLines) doc.text(headerLines, { width: width * 0.4, align: 'right' });
 
     // Customer.
-    let y = Math.max(doc.y, 110) + 14;
+    let y = Math.max(doc.y, leftEnd, 110) + 14;
     doc.moveTo(left, y).lineTo(left + width, y).strokeColor('#e2e8f0').stroke();
     y += 10;
-    doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('BILL TO', left, y);
     const partyName = (who: string | null | undefined) => (who === 'End customer' && s.endCustomer ? s.endCustomer.name : s.account?.name ?? '');
-    doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text(partyName(q.billTo), left, y + 12);
-    doc.font('Helvetica').fontSize(9).fillColor('#334155');
-    if (q.customerGstin) doc.text(`GSTIN ${q.customerGstin}`);
-    if (q.billingAddress) doc.text(addressText(q.billingAddress), { width: width * 0.6 });
-    if (o.taxInvoice && q.placeOfSupply) doc.text(`Place of supply: ${q.placeOfSupply}`);
-    if (s.endCustomer && q.billTo !== 'End customer') doc.text(`End customer: ${s.endCustomer.name}`, { width: width * 0.6 });
+    if (on('billTo')) {
+      label('BILL TO', left, y);
+      doc.font(bold).fontSize(size + 2).fillColor('#0f172a').text(partyName(q.billTo), left, y + size + 3, { width: width * 0.6 });
+      doc.font(regular).fontSize(size).fillColor('#334155');
+      if (q.customerGstin) doc.text(`GSTIN ${q.customerGstin}`);
+      if (q.billingAddress) doc.text(addressText(q.billingAddress), { width: width * 0.6 });
+    } else {
+      doc.text('', left, y);
+    }
+    doc.font(regular).fontSize(size).fillColor('#334155');
+    if (on('placeOfSupply') && q.placeOfSupply) doc.text(`Place of supply: ${q.placeOfSupply}`, { width: width * 0.6 });
+    if (on('endCustomer') && s.endCustomer && q.billTo !== 'End customer') doc.text(`End customer: ${s.endCustomer.name}`, { width: width * 0.6 });
     // Ship to, when it is another party or another address than the bill-to.
     const shipName = partyName(q.shipTo);
     const sameAddress = JSON.stringify(q.shippingAddress ?? null) === JSON.stringify(q.billingAddress ?? null);
-    if (q.shippingAddress && (shipName !== partyName(q.billTo) || !sameAddress)) {
-      doc.moveDown(0.5).font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SHIP TO', { width: width * 0.6 });
-      doc.font('Helvetica-Bold').fontSize(10).fillColor('#0f172a').text(shipName, { width: width * 0.6 });
-      doc.font('Helvetica').fontSize(9).fillColor('#334155').text(addressText(q.shippingAddress), { width: width * 0.6 });
+    if (on('shipTo') && q.shippingAddress && (shipName !== partyName(q.billTo) || !sameAddress)) {
+      doc.moveDown(0.5);
+      label('SHIP TO', left, undefined, width * 0.6);
+      doc.font(bold).fontSize(size + 1).fillColor('#0f172a').text(shipName, { width: width * 0.6 });
+      doc.font(regular).fontSize(size).fillColor('#334155').text(addressText(q.shippingAddress), { width: width * 0.6 });
     }
-    if (s.cloudTenant) doc.text(`Microsoft tenant: ${s.cloudTenant.primaryDomain}${s.cloudTenant.directoryId ? ` (${s.cloudTenant.directoryId})` : ''}`, { width: width * 0.6 });
-    doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('SUBJECT', left + width * 0.62, y);
-    doc.font('Helvetica').fontSize(10).fillColor('#0f172a').text(q.subject, left + width * 0.62, y + 12, { width: width * 0.38 });
+    if (on('microsoftTenant') && s.cloudTenant) doc.text(`Microsoft tenant: ${s.cloudTenant.primaryDomain}${s.cloudTenant.directoryId ? ` (${s.cloudTenant.directoryId})` : ''}`, { width: width * 0.6 });
+    const customerEnd = doc.y;
+    if (on('subject')) {
+      label('SUBJECT', left + width * 0.62, y);
+      doc.font(regular).fontSize(size + 1).fillColor('#0f172a').text(q.subject, left + width * 0.62, y + size + 3, { width: width * 0.38 });
+    }
+    y = Math.max(doc.y, customerEnd, y + 40) + 14;
 
-    // Lines.
-    y = Math.max(doc.y, y + 50) + 16;
-    const cols = [
-      { key: '#', w: 22, align: 'left' as const }, { key: 'Description', w: width - 22 - 52 - 40 - 70 - 36 - 70, align: 'left' as const },
-      { key: 'HSN/SAC', w: 52, align: 'left' as const }, { key: 'Qty', w: 40, align: 'right' as const }, { key: 'Rate', w: 70, align: 'right' as const },
-      { key: 'GST %', w: 36, align: 'right' as const }, { key: 'Taxable', w: 70, align: 'right' as const },
-    ];
-    const row = (cells: string[], bold = false, shade = false) => {
-      const heights = cells.map((c, i) => doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).heightOfString(c, { width: cols[i]!.w - 6 }));
+    const intro = fill(t.introText, merge);
+    if (intro) {
+      doc.font(regular).fontSize(size).fillColor('#334155').text(intro, left, y, { width });
+      y = doc.y + 10;
+    }
+
+    // Lines, in the template's columns. The description takes the width the others leave.
+    const fixed = t.columns.filter((c) => c.key !== 'description').reduce((n, c) => n + COLUMN_WIDTHS[c.key], 0);
+    const cols = t.columns.map((c) => ({
+      ...c, w: c.key === 'description' ? Math.max(120, width - fixed) : COLUMN_WIDTHS[c.key],
+      align: (['index', 'description', 'hsnSac', 'unit'] as ColumnKey[]).includes(c.key) ? 'left' as const : 'right' as const,
+    }));
+    const scale = Math.min(1, width / cols.reduce((n, c) => n + c.w, 0));
+    cols.forEach((c) => { c.w *= scale; });
+    const cellSize = size - 0.5;
+    const row = (cells: string[], header = false) => {
+      const font = header ? bold : regular;
+      const heights = cells.map((c, i) => doc.font(font).fontSize(cellSize).heightOfString(c, { width: cols[i]!.w - 6 }));
       const h = Math.max(...heights) + 8;
-      if (y + h > doc.page.height - 120) { doc.addPage(); y = 40; }
-      if (shade) doc.rect(left, y, width, h).fill('#f1f5f9');
+      if (y + h > bottom() - 40) { doc.addPage(); y = 40; }
+      if (header) doc.save().rect(left, y, width, h).fillOpacity(0.1).fill(accent).restore();
       let x = left;
       cells.forEach((c, i) => {
-        doc.fillColor('#0f172a').font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).text(c, x + 3, y + 4, { width: cols[i]!.w - 6, align: cols[i]!.align });
+        doc.fillColor(header ? accent : '#0f172a').font(font).fontSize(cellSize).text(c, x + 3, y + 4, { width: cols[i]!.w - 6, align: cols[i]!.align });
         x += cols[i]!.w;
       });
       y += h;
       doc.moveTo(left, y).lineTo(left + width, y).strokeColor('#e2e8f0').stroke();
     };
-    row(cols.map((c) => c.key), true, true);
+    const plain = (v: string) => rupees(v).replace('Rs. ', '');
+    row(cols.map((c) => c.label), true);
     s.lines.forEach((l, i) => {
-      const sn = l.snapshot as { listPrice?: string; remainingDays?: number; cycleDays?: number } | null;
-      const detail = sn?.remainingDays && sn.cycleDays
-        ? `\nList ${rupees(sn.listPrice ?? l.unitPrice)} per user per ${periodWord(l.billingTerm)} × ${sn.remainingDays}/${sn.cycleDays} days`
-        : l.billingTerm && l.serviceStart ? `\n${l.billingTerm}, ${day(l.serviceStart)}${l.termEnd ? ` to ${day(l.termEnd)}` : ''}` : '';
-      const disc = Number(l.discountPercent) ? `\nDiscount ${Number(l.discountPercent)}%` : '';
-      // Hardware warranty, AMC or support cover (a licence's term already shows above).
-      const cover = l.coverageType && l.coverageType !== 'Subscription' && (l.coverageStart || l.coverageEnd)
-        ? `\n${l.coverageType}: ${l.coverageStart ? day(l.coverageStart) : 'from delivery'}${l.coverageEnd ? ` to ${day(l.coverageEnd)}` : ''}` : '';
-      row([String(i + 1), `${l.description}${detail}${cover}${disc}`, l.hsnSac ?? '', String(Number(l.quantity)), rupees(l.unitPrice).replace('Rs. ', ''), String(Number(l.taxRate)), rupees(l.taxable).replace('Rs. ', '')]);
+      let description = l.description;
+      if (on('lineDetails')) {
+        const sn = l.snapshot as { listPrice?: string; remainingDays?: number; cycleDays?: number } | null;
+        const detail = sn?.remainingDays && sn.cycleDays
+          ? `\nList ${rupees(sn.listPrice ?? l.unitPrice)} per user per ${periodWord(l.billingTerm)} × ${sn.remainingDays}/${sn.cycleDays} days`
+          : l.billingTerm && l.serviceStart ? `\n${l.billingTerm}, ${day(l.serviceStart)}${l.termEnd ? ` to ${day(l.termEnd)}` : ''}` : '';
+        const disc = Number(l.discountPercent) && !t.columns.some((c) => c.key === 'discountPercent') ? `\nDiscount ${Number(l.discountPercent)}%` : '';
+        // Hardware warranty, AMC or support cover (a licence's term already shows above).
+        const cover = l.coverageType && l.coverageType !== 'Subscription' && (l.coverageStart || l.coverageEnd)
+          ? `\n${l.coverageType}: ${l.coverageStart ? day(l.coverageStart) : 'from delivery'}${l.coverageEnd ? ` to ${day(l.coverageEnd)}` : ''}` : '';
+        description += detail + cover + disc;
+      }
+      const value: Record<ColumnKey, string> = {
+        index: String(i + 1), description, hsnSac: l.hsnSac ?? '', quantity: String(Number(l.quantity)), unit: l.unit ?? '',
+        unitPrice: plain(l.unitPrice), discountPercent: Number(l.discountPercent) ? `${Number(l.discountPercent)}` : '', taxRate: String(Number(l.taxRate)),
+        taxable: plain(l.taxable), taxAmount: plain(String(Number(l.total) - Number(l.taxable))), total: plain(l.total),
+      };
+      row(cols.map((c) => value[c.key]));
     });
 
     // Totals.
     y += 10;
-    const total = (label: string, value: string, bold = false) => {
-      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 11 : 9).fillColor('#0f172a')
-        .text(label, left + width - 260, y, { width: 150, align: 'right' }).text(rupees(value), left + width - 105, y, { width: 105, align: 'right' });
-      y += bold ? 18 : 14;
+    const total = (name: string, v: string, strong = false) => {
+      if (y > bottom() - 20) { doc.addPage(); y = 40; }
+      doc.font(strong ? bold : regular).fontSize(strong ? size + 2 : size).fillColor(strong ? accent : '#0f172a')
+        .text(name, left + width - 260, y, { width: 150, align: 'right' }).text(rupees(v), left + width - 105, y, { width: 105, align: 'right' });
+      y += strong ? size + 9 : size + 5;
     };
     total('Sub total', q.subTotal);
     if (Number(q.discountTotal)) total('Discount', `-${q.discountTotal}`);
     total('Taxable value', q.taxableTotal);
-    if (Number(q.cgstTotal) || Number(q.sgstTotal)) { total('CGST', q.cgstTotal); total('SGST', q.sgstTotal); }
-    if (Number(q.igstTotal)) total('IGST', q.igstTotal);
+    if (on('taxBreakdown')) {
+      if (Number(q.cgstTotal) || Number(q.sgstTotal)) { total('CGST', q.cgstTotal); total('SGST', q.sgstTotal); }
+      if (Number(q.igstTotal)) total('IGST', q.igstTotal);
+    } else {
+      total('GST', String(Number(q.cgstTotal) + Number(q.sgstTotal) + Number(q.igstTotal)));
+    }
     total('Total', q.grandTotal, true);
-    if (o.taxInvoice) {
-      doc.font('Helvetica').fontSize(8.5).fillColor('#334155').text(`Amount in words: ${amountInWords(q.grandTotal)}`, left, y, { width });
-      y = doc.y + 4;
+    const paragraph = (heading: string | null, txt: string) => {
+      if (!txt) return;
+      y += 8;
+      if (y > bottom() - 30) { doc.addPage(); y = 40; }
+      if (heading) { label(heading, left, y); y = doc.y + 2; }
+      doc.font(regular).fontSize(cellSize).fillColor('#334155').text(txt, left, y, { width });
+      y = doc.y + 2;
+    };
+    if (on('amountInWords')) paragraph(null, `Amount in words: ${amountInWords(q.grandTotal)}`);
+    paragraph(null, fill(t.closingText, merge));
+    if (on('terms')) paragraph('TERMS', q.terms ?? '');
+    if (on('notes')) paragraph('NOTES', q.notes ?? '');
+    if (on('signature')) {
+      let sy = y + 24;
+      if (sy > bottom() - 50) { doc.addPage(); sy = 60; }
+      doc.font(regular).fontSize(size).fillColor('#0f172a').text(fill(t.signatureText, merge), left + width - 220, sy, { width: 220, align: 'right' })
+        .text('Authorised signatory', left + width - 220, sy + 36, { width: 220, align: 'right' });
     }
-
-    if (q.terms || q.notes) {
-      y += 10;
-      doc.font('Helvetica-Bold').fontSize(9).fillColor('#64748b').text('TERMS', left, y);
-      doc.font('Helvetica').fontSize(8.5).fillColor('#334155').text([q.terms, q.notes].filter(Boolean).join('\n\n'), left, y + 12, { width });
+    // The foot of every page, with page numbers once there is more than one.
+    const footer = fill(t.footerText, merge);
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      const page = range.count > 1 ? `Page ${i - range.start + 1} of ${range.count}` : '';
+      const foot = [footer, page].filter(Boolean).join(' · ');
+      if (foot) doc.font(regular).fontSize(7.5).fillColor('#94a3b8').text(foot, left, doc.page.height - 50, { width, align: 'center', lineBreak: false });
     }
-    if (o.taxInvoice && s.entity) {
-      const sy = Math.max(doc.y + 24, y + 24);
-      if (sy > doc.page.height - 110) doc.addPage();
-      const top = sy > doc.page.height - 110 ? 60 : sy;
-      doc.font('Helvetica').fontSize(9).fillColor('#0f172a').text(`For ${s.entity.legalName}`, left + width - 220, top, { width: 220, align: 'right' })
-        .text('Authorised signatory', left + width - 220, top + 36, { width: 220, align: 'right' });
-    }
-    doc.font('Helvetica').fontSize(7.5).fillColor('#94a3b8').text(o.footer, left, doc.page.height - 50, { width, align: 'center' });
     doc.end();
   });
 }

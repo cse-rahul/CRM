@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Injectable, Param, ParseUUIDPipe, Post, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Injectable, Param, ParseUUIDPipe, Post, Query, StreamableFile } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { RequirePermission } from '../../core/access/decorators';
@@ -9,10 +9,12 @@ import { escapeHtml, MailService } from '../../core/mail/mail.service';
 import { RecordsService } from '../../core/records/records.service';
 import { ZodPipe } from '../../core/validation/zod';
 import { recordEvent } from '../subscriptions/events';
-import { renderInvoicePdf, rupees } from './quote-pdf';
-import { documentSnapshot, QuoteVersionsService } from './quote-versions';
+import { PrintTemplatesService } from './print-templates';
+import { rupees } from './quote-pdf';
+import { QuoteVersionsService } from './quote-versions';
 
 type Row = Record<string, unknown>;
+const zTemplateId = z.string().uuid('Unknown template').optional();
 type DocModule = 'QUOTE' | 'INVOICE';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -25,6 +27,8 @@ export const SendBody = z.object({
   cc: z.array(address).max(10, 'At most 10 in Cc').default([]),
   subject: z.string().trim().min(1, 'Enter a subject').max(200),
   message: z.string().trim().min(1, 'Write a message').max(10_000),
+  /** The print template for the PDF; none: the module's default. */
+  templateId: z.string().uuid().nullable().optional(),
 }).strict();
 export type SendBody = z.infer<typeof SendBody>;
 
@@ -40,6 +44,7 @@ export class DocumentEmailService {
     private readonly records: RecordsService,
     private readonly versions: QuoteVersionsService,
     private readonly mail: MailService,
+    private readonly templates: PrintTemplatesService,
   ) {}
 
   /** What the compose window starts with: the contact (or account) email, a subject and a message to edit. */
@@ -69,7 +74,7 @@ export class DocumentEmailService {
     const row = await this.records.get(module, id);
     this.assertSendable(module, row);
     const ctx = await this.context(row);
-    const attachment = module === 'QUOTE' ? await this.versions.current(id) : await this.invoicePdf(row);
+    const attachment = module === 'QUOTE' ? await this.versions.current(id, body.templateId) : await this.templates.pdf('INVOICE', row, body.templateId);
     const html = emailHtml(body.message, {
       title: `${module === 'QUOTE' ? 'Quotation' : 'Invoice'} ${row.number ? String(row.number) : ''}`.trim(),
       rows: [
@@ -125,20 +130,15 @@ export class DocumentEmailService {
     if (module === 'INVOICE' && row.status === 'Cancelled') throw AppError.conflict('INVOICE_CANCELLED', 'This invoice is cancelled');
   }
 
-  /** The issued invoice as a tax invoice PDF (printed from the record, which no longer changes once issued). */
-  private async invoicePdf(row: Row): Promise<{ pdf: Buffer; filename: string }> {
-    const snapshot = await this.db.tx((tx) => documentSnapshot(tx, row, 1));
-    return { pdf: await renderInvoicePdf(snapshot, { proforma: row.invoiceType === 'Proforma' }), filename: `${String(row.number ?? 'invoice').replace(/[^\w.-]+/g, '-')}.pdf` };
-  }
-
-  async invoicePdfFile(id: string) {
+  /** The issued invoice's PDF, with the template picked (else the default one). */
+  async invoicePdfFile(id: string, templateId?: string | null) {
     const row = await this.records.get('INVOICE', id);
     if (row.status === 'Draft') {
       throw row.invoiceType === 'Proforma'
         ? AppError.conflict('PROFORMA_NOT_SENT', 'Finalise the proforma first: a draft has no proforma number yet')
         : AppError.conflict('INVOICE_NOT_ISSUED', 'Issue the invoice first: a draft has no invoice number yet');
     }
-    return this.invoicePdf(row);
+    return this.templates.pdf('INVOICE', row, templateId);
   }
 
   private async context(row: Row) {
@@ -171,7 +171,7 @@ ${paras}
 
 @Controller('quotes/:id')
 export class QuoteEmailController {
-  constructor(private readonly email: DocumentEmailService) {}
+  constructor(private readonly email: DocumentEmailService, private readonly versions: QuoteVersionsService) {}
 
   @Get('email-draft')
   @RequirePermission('QUOTE', 'view')
@@ -185,6 +185,28 @@ export class QuoteEmailController {
   @Get('emails')
   @RequirePermission('QUOTE', 'view')
   list(@Param('id', ParseUUIDPipe) id: string) { return this.email.list('QUOTE', id); }
+
+  /** The quote's PDF with a template: the latest version when nothing changed, else a new version saved now. */
+  @Get('pdf')
+  @RequirePermission('QUOTE', 'view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async pdf(@Param('id', ParseUUIDPipe) id: string, @Query('templateId', new ZodPipe(zTemplateId)) templateId?: string) {
+    const { pdf, filename } = await this.versions.current(id, templateId);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: `attachment; filename="${filename}"` });
+  }
+}
+
+@Controller('sales-orders/:id')
+export class SalesOrderPdfController {
+  constructor(private readonly records: RecordsService, private readonly templates: PrintTemplatesService) {}
+
+  @Get('pdf')
+  @RequirePermission('SALES_ORDER', 'view')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async pdf(@Param('id', ParseUUIDPipe) id: string, @Query('templateId', new ZodPipe(zTemplateId)) templateId?: string) {
+    const { pdf, filename } = await this.templates.pdf('SALES_ORDER', await this.records.get('SALES_ORDER', id), templateId);
+    return new StreamableFile(pdf, { type: 'application/pdf', disposition: `attachment; filename="${filename}"` });
+  }
 }
 
 @Controller('invoices/:id')
@@ -208,8 +230,8 @@ export class InvoiceEmailController {
   @Get('pdf')
   @RequirePermission('INVOICE', 'view')
   @Header('X-Content-Type-Options', 'nosniff')
-  async pdf(@Param('id', ParseUUIDPipe) id: string) {
-    const { pdf, filename } = await this.email.invoicePdfFile(id);
+  async pdf(@Param('id', ParseUUIDPipe) id: string, @Query('templateId', new ZodPipe(zTemplateId)) templateId?: string) {
+    const { pdf, filename } = await this.email.invoicePdfFile(id, templateId);
     return new StreamableFile(pdf, { type: 'application/pdf', disposition: `attachment; filename="${filename}"` });
   }
 }
