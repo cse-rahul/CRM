@@ -66,6 +66,8 @@ export class MailService {
     }
     this.transport ??= nodemailer.createTransport({
       host: c.SMTP_HOST, port: c.SMTP_PORT, secure: c.SMTP_SECURE,
+      // Fail in seconds, not nodemailer's two minutes, when the port is blocked or the server is silent.
+      connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000,
       ...(c.SMTP_USER ? { auth: { user: c.SMTP_USER, pass: c.SMTP_PASSWORD } } : {}),
     });
     const { fromName, ...rest } = mail;
