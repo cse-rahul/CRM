@@ -912,6 +912,9 @@ model Deal {
   closingDate  DateTime?     @db.Date
   probability  Int?
   dealType     String?
+  /// What the deal sells (Hardware, Software, AMC, Services), carried to its quotes.
+  category     String?
+  licencePublisher String?
   leadSource   String?
   nextStep     String?
   description  String?
@@ -969,6 +972,8 @@ model Product {
   unitPrice         Decimal    @db.Decimal(14, 2)
   taxRate           Decimal    @default(18) @db.Decimal(5, 2)
   vendorName        String?
+  /// Software only: who publishes the licence. Microsoft licences need a tenant and Microsoft's subscription id.
+  licencePublisher  String?
   preferredVendorId String?    @db.Uuid
   preferredVendor   Vendor?    @relation("PreferredVendor", fields: [preferredVendorId], references: [id])
   purchasePrice     Decimal?   @db.Decimal(14, 2)
@@ -1053,6 +1058,8 @@ model Quote {
   quoteDate         DateTime      @db.Date
   validUntil        DateTime?     @db.Date
   category          String?
+  /// Software only: whose licences (Microsoft, Adobe, ...); a Microsoft tenant applies only to Microsoft.
+  licencePublisher  String?
   subscriptionStart DateTime?     @db.Date
   subscriptionEnd   DateTime?     @db.Date
   customerGstin     String?
@@ -1172,6 +1179,8 @@ model SalesOrder {
   orderDate         DateTime      @db.Date
   expectedDelivery  DateTime?     @db.Date
   category          String?
+  /// Software only: whose licences (Microsoft, Adobe, ...); a Microsoft tenant applies only to Microsoft.
+  licencePublisher  String?
   subscriptionStart DateTime?     @db.Date
   subscriptionEnd   DateTime?     @db.Date
   customerPoNumber  String?
@@ -1312,6 +1321,8 @@ model Invoice {
   invoiceDate       DateTime      @db.Date
   dueDate           DateTime?     @db.Date
   category          String?
+  /// Software only: whose licences (Microsoft, Adobe, ...); a Microsoft tenant applies only to Microsoft.
+  licencePublisher  String?
   subscriptionStart DateTime?     @db.Date
   subscriptionEnd   DateTime?     @db.Date
   issuedAt          DateTime?

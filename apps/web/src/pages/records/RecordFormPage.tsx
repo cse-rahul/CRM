@@ -347,6 +347,13 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
   const customShown = meta.customFields.filter((c) => rules.isVisible(`customFields.${c.apiName}`));
   const isRequired = (name: string, base: boolean) => base || rules.required.has(name);
   const set = (name: string, v: unknown) => setValues((s) => ({ ...s, [name]: v }));
+  /** A Software document takes the publisher of its first licence line's product, until one is chosen. */
+  const fillPublisher = (l: { product?: { licencePublisher?: string | null } | null }[]) => {
+    const publisher = l.find((x) => x.product?.licencePublisher)?.product?.licencePublisher;
+    if (publisher && meta.fields.some((f) => f.name === 'licencePublisher')) {
+      setValues((s) => (s.category === 'Software' && !s.licencePublisher ? { ...s, licencePublisher: publisher } : s));
+    }
+  };
   const hasBothAddresses = fields.some((f) => f.name === 'billingAddress') && fields.some((f) => f.name === 'shippingAddress');
   const copyBillingToShipping = () => setValues((s) => ({
     ...s,
@@ -529,7 +536,7 @@ function RecordForm({ meta, record, source, draft = null }: { meta: ModuleMeta; 
                 <Card>
                   <CardHeader title="Line items" />
                   <div className="px-5 py-4">
-                    <LineItemsEditor lines={lines} onChange={(l) => { setLines(l); clearErrors(['lines']); }} tax={taxInputs} error={linesError}
+                    <LineItemsEditor lines={lines} onChange={(l) => { setLines(l); clearErrors(['lines']); fillPublisher(l); }} tax={taxInputs} error={linesError}
                       fromOrder={meta.module === 'INVOICE' && !!values.salesOrderId} coverage={meta.module === 'INVOICE'}
                       period={RECURRING.has(String(values.category ?? '')) ? { start: (values.subscriptionStart as string | null) ?? null, end: (values.subscriptionEnd as string | null) ?? null } : null} />
                   </div>

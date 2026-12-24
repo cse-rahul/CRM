@@ -9,12 +9,17 @@ const PRODUCT_TYPE: Record<string, string> = { SERVICE: 'Service', GOODS: 'Goods
 const TAX_MODE: Record<string, string> = { INTRA: 'Intra-state (CGST + SGST)', INTER: 'Inter-state (IGST)', ZERO_RATED: 'Zero-rated (LUT)' };
 
 /** Display text of a lookup target: { id, name } or { id, number, subject } or { id, code, legalName }. */
-/** Whether a field applies, given the record's current values (e.g. stock fields only for hardware). */
-export function isFieldVisible(field: Pick<FieldMeta, 'visibleWhen' | 'defaultValue'>, values: Record<string, unknown>, all?: Pick<FieldMeta, 'name' | 'defaultValue'>[]): boolean {
+/**
+ * Whether a field applies, given the record's current values (e.g. stock fields only for hardware). A field shown
+ * by another applies only while that one does: the Microsoft tenant follows the publisher, which follows Software.
+ */
+export function isFieldVisible(field: Pick<FieldMeta, 'visibleWhen' | 'defaultValue'>, values: Record<string, unknown>, all?: Pick<FieldMeta, 'name' | 'defaultValue' | 'visibleWhen'>[], depth = 0): boolean {
   const w = field.visibleWhen;
   if (!w) return true;
-  const v = values[w.field] ?? all?.find((f) => f.name === w.field)?.defaultValue;
-  return v != null && w.in.includes(String(v));
+  const parent = all?.find((f) => f.name === w.field);
+  const v = values[w.field] ?? parent?.defaultValue;
+  if (v == null || !w.in.includes(String(v))) return false;
+  return !parent?.visibleWhen || depth > 5 || isFieldVisible(parent, values, all, depth + 1);
 }
 
 export function lookupText(target: unknown): string {

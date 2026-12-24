@@ -68,6 +68,7 @@ export class InventoryService implements OnModuleInit {
     const recurring = RECURRING_CATEGORIES.includes(category);
     data.productType = category === 'Hardware' ? 'GOODS' : 'SERVICE';
     data.billingType = recurring ? 'Recurring' : 'One-time';
+    if (category !== 'Software' && v('licencePublisher')) data.licencePublisher = null;
     if (typeof input.unit === 'string' && NUMERIC_UNIT.test(input.unit)) throw invalid('unit', 'Use a unit name such as Nos, Users or Licences, not a number');
 
     if (category !== 'Hardware') {

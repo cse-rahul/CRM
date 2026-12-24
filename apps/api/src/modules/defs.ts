@@ -32,6 +32,14 @@ export const PRODUCT_TYPES = ['SERVICE', 'GOODS'] as const;
 /** What a product is; decides GST supply type, billing and stock. */
 export const PRODUCT_CATEGORIES = ['Hardware', 'Software', 'AMC', 'Services'] as const;
 export const RECURRING_CATEGORIES: readonly string[] = ['Software', 'AMC'];
+/** Whose licences a Software product, deal or document is (the organisation can add its own). Only Microsoft's need a tenant. */
+export const LICENCE_PUBLISHERS = ['Microsoft', 'Adobe', 'Autodesk', 'Other'] as const;
+const licencePublisher = (section: string, extra: Partial<FieldDef> = {}): FieldDef => ({
+  name: 'licencePublisher', label: 'Licence publisher', type: 'picklist', options: LICENCE_PUBLISHERS,
+  editableOptions: { set: 'licencePublisher', keep: ['Microsoft'] }, section,
+  visibleWhen: { field: 'category', in: ['Software'] },
+  hint: 'Microsoft licences need the customer\'s Microsoft tenant and, once provisioned, Microsoft\'s subscription id.', ...extra,
+});
 export const QUOTE_STATUSES = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Expired'] as const;
 export const ORDER_STATUSES = ['Draft', 'Confirmed', 'Delivered', 'Cancelled'] as const;
 /** Tax invoices: Draft, Issued, Paid, Cancelled. Proformas: Draft, Sent (numbered), Converted (to a tax invoice), Cancelled. */
@@ -232,6 +240,9 @@ const DEAL: ModuleDef = {
     { name: 'name', label: 'Deal name', type: 'text', maxLength: 200, required: true, section: 'Deal information', list: true },
     { name: 'accountId', label: 'Account', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'account' }, section: 'Deal information', list: true },
     { name: 'contactId', label: 'Contact', type: 'lookup', lookup: { module: 'CONTACT', relation: 'contact' }, section: 'Deal information' },
+    { name: 'category', label: 'Category', type: 'picklist', options: PRODUCT_CATEGORIES, section: 'Deal information', list: true,
+      hint: 'What the deal sells; its quotes start with this category.' },
+    licencePublisher('Deal information'),
     ...endCustomer('Deal information'),
     { name: 'amount', label: 'Amount', type: 'currency', section: 'Deal information', list: true },
     { name: 'closingDate', label: 'Closing date', type: 'date', section: 'Deal information', list: true },
@@ -269,6 +280,7 @@ const PRODUCT: ModuleDef = {
     { name: 'productType', label: 'GST supply', type: 'picklist', options: PRODUCT_TYPES, readOnly: true, section: 'Product information',
       hint: 'Goods for hardware, service for the rest. Goods follow the shipping state for place of supply.' },
     { name: 'vendorName', label: 'Manufacturer / brand', type: 'text', maxLength: 100, section: 'Product information' },
+    licencePublisher('Product information', { list: true, hint: 'Microsoft licences ask for the customer\'s tenant and Microsoft\'s subscription id; other publishers for a licence key or contract id.' }),
     { name: 'preferredVendorId', label: 'Preferred vendor', type: 'lookup', lookup: { module: 'VENDOR', relation: 'preferredVendor' }, section: 'Product information',
       hint: 'Used when a purchase order is raised from a sales order.' },
     { name: 'isActive', label: 'Active', type: 'boolean', section: 'Product information', defaultValue: true },
@@ -312,6 +324,7 @@ const PRODUCT: ModuleDef = {
 const docCategory = (section: string): FieldDef[] => [
   { name: 'category', label: 'Category', type: 'picklist', options: PRODUCT_CATEGORIES, section, list: true, defaultValue: 'Hardware',
     hint: 'Software is for licences and subscriptions. Software and AMC ask for the subscription dates.' },
+  licencePublisher(section),
   { name: 'subscriptionStart', label: 'Subscription start', type: 'date', section,
     visibleWhen: { field: 'category', in: RECURRING_CATEGORIES }, hint: 'Every licence and AMC line starts here. Defaults to the document date.' },
   { name: 'subscriptionEnd', label: 'Subscription end', type: 'date', section,
@@ -324,6 +337,7 @@ function endCustomer(section: string): FieldDef[] {
   { name: 'endCustomerId', label: 'End customer', type: 'lookup', lookup: { module: 'ACCOUNT', relation: 'endCustomer' }, section,
     hint: 'When billed to a partner, parent or sister company: the company the goods or licences are for.' },
   { name: 'cloudTenantId', label: 'Microsoft tenant', type: 'lookup', lookup: { module: 'CLOUD_TENANT', relation: 'cloudTenant' }, section,
+    visibleWhen: { field: 'licencePublisher', in: ['Microsoft'] },
     hint: "The tenant (domain) Microsoft licences are sold on: one of the end customer's tenants, else the account's." },
   ];
 }

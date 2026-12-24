@@ -20,9 +20,9 @@ export interface SubscriptionChange {
   prorationDays: number | null; cycleDays: number | null; amount: string; dealId: string | null; invoiceId: string | null; appliedAt: string | null; createdAt: string;
 }
 export interface Subscription {
-  id: string; name: string; product: { id: string; name: string } | null; billingCycle: BillingCycle; unitPrice: string; discountPercent: string;
+  id: string; name: string; product: { id: string; name: string; licencePublisher?: string | null } | null; billingCycle: BillingCycle; unitPrice: string; discountPercent: string;
   seats: number; pendingSeats: number; startDate: string; endDate: string; status: 'ACTIVE' | 'EXPIRED' | 'CANCELLED'; changes: SubscriptionChange[];
-  accountId?: string; version?: number; oemSubscriptionId?: string | null;
+  accountId?: string; version?: number; oemSubscriptionId?: string | null; microsoft?: boolean;
   cloudTenant?: { id: string; primaryDomain: string; name: string | null; directoryId: string | null } | null;
 }
 interface DealSubscriptions { won: boolean; kind: string; canUpsell: boolean; subscriptions: Subscription[] }
@@ -96,7 +96,7 @@ export function useDealSubscriptionFeatures(row: RecordRow, enabled: boolean): {
   return { buttons, panels, banner };
 }
 
-/** Microsoft's subscription id and the tenant, typed in once Microsoft has provisioned the licences. */
+/** Microsoft's subscription id and the tenant, typed in once Microsoft has provisioned the licences; another publisher's licence key or contract id. */
 function OemDialog({ sub, endCustomerId, onClose }: { sub: Subscription | null; endCustomerId: string | null; onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -104,16 +104,25 @@ function OemDialog({ sub, endCustomerId, onClose }: { sub: Subscription | null; 
   const [tenant, setTenant] = useState<string | null>(null);
   useEffect(() => { if (sub) { setOemId(sub.oemSubscriptionId ?? ''); setTenant(sub.cloudTenant?.id ?? null); } }, [sub]);
   const save = useMutation({
-    mutationFn: () => api<Subscription>(`/subscriptions/${sub!.id}/oem`, { method: 'PATCH', body: { oemSubscriptionId: oemId.trim() || null, cloudTenantId: tenant, version: sub!.version } }),
+    mutationFn: () => api<Subscription>(`/subscriptions/${sub!.id}/oem`, { method: 'PATCH', body: { oemSubscriptionId: oemId.trim() || null, ...(sub!.microsoft ? { cloudTenantId: tenant } : {}), version: sub!.version } }),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['feature'] }); toast('Subscription saved'); onClose(); },
   });
   return (
-    <Dialog open={!!sub} onClose={onClose} title="Microsoft subscription"
+    <Dialog open={!!sub} onClose={onClose} title={sub?.microsoft ? 'Microsoft subscription' : 'Licence details'}
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button loading={save.isPending} onClick={() => save.mutate()}>Save</Button></>}>
       <div className="space-y-4 px-5 py-4">
-        <p className="text-sm text-slate-600">{sub?.name}. Copy the subscription id from Partner Center (or the customer&apos;s Microsoft 365 admin centre) once the licences are provisioned.</p>
-        <Field label="Microsoft subscription id">{(p) => <Input {...p} className="font-mono text-xs" value={oemId} onChange={(e) => setOemId(e.target.value)} placeholder="3f2c9a8e-1b4d-4c5e-9f6a-7b8c9d0e1f2a" />}</Field>
-        <Field label="Tenant">{(p) => <CloudTenantSelect control={p} value={tenant} onChange={setTenant} accountId={sub?.accountId ?? null} endCustomerId={endCustomerId} />}</Field>
+        {sub?.microsoft ? (
+          <>
+            <p className="text-sm text-slate-600">{sub.name}. Copy the subscription id from Partner Center (or the customer&apos;s Microsoft 365 admin centre) once the licences are provisioned.</p>
+            <Field label="Microsoft subscription id">{(p) => <Input {...p} className="font-mono text-xs" value={oemId} onChange={(e) => setOemId(e.target.value)} placeholder="3f2c9a8e-1b4d-4c5e-9f6a-7b8c9d0e1f2a" />}</Field>
+            <Field label="Tenant">{(p) => <CloudTenantSelect control={p} value={tenant} onChange={setTenant} accountId={sub.accountId} endCustomerId={endCustomerId} />}</Field>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-slate-600">{sub?.name}{sub?.product?.licencePublisher ? ` (${sub.product.licencePublisher})` : ''}. The licence key or contract id the publisher issued.</p>
+            <Field label="Licence key / contract id">{(p) => <Input {...p} className="font-mono text-xs" value={oemId} onChange={(e) => setOemId(e.target.value)} />}</Field>
+          </>
+        )}
         <ErrorAlert error={save.error} />
       </div>
     </Dialog>
@@ -146,9 +155,9 @@ function SubscriptionsPanel({ items, canRenew, canEdit, endCustomerId }: { items
                   {' · '}{formatCalendarDate(s.startDate)} to {formatCalendarDate(s.endDate)}
                 </p>
                 <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-slate-500">
-                  <span>Tenant {s.cloudTenant ? <strong className="font-medium text-slate-700">{s.cloudTenant.primaryDomain}</strong> : '—'}</span>
-                  <span>Subscription id {s.oemSubscriptionId ? <span className="font-mono text-slate-700">{s.oemSubscriptionId}</span> : '—'}</span>
-                  {canEdit && <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setOem(s)}>{s.oemSubscriptionId ? 'Edit' : 'Add Microsoft subscription id'}</button>}
+                  {s.microsoft && <span>Tenant {s.cloudTenant ? <strong className="font-medium text-slate-700">{s.cloudTenant.primaryDomain}</strong> : '—'}</span>}
+                  <span>{s.microsoft ? 'Subscription id' : 'Licence key / contract id'} {s.oemSubscriptionId ? <span className="font-mono text-slate-700">{s.oemSubscriptionId}</span> : '—'}</span>
+                  {canEdit && <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setOem(s)}>{s.oemSubscriptionId ? 'Edit' : s.microsoft ? 'Add Microsoft subscription id' : 'Add licence key / contract id'}</button>}
                 </p>
               </div>
               <div className="flex items-center gap-3">

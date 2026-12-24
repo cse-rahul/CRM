@@ -239,7 +239,7 @@ export interface LineSnapshot {
 export interface DocLine {
   id?: string;
   productId?: string | null;
-  product?: ({ id: string; name: string; category?: string; billingType?: string; warrantyMonths?: number | null } & PriceBook) | null;
+  product?: ({ id: string; name: string; category?: string; billingType?: string; warrantyMonths?: number | null; licencePublisher?: string | null } & PriceBook) | null;
   description: string;
   /** Recurring lines: Monthly, Quarterly, Half-yearly or Annual. */
   billingTerm?: Term | null;

@@ -61,7 +61,7 @@ const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === '
 
 /** Standard fields the layout arranges: outside the app's own sections. */
 const editableFields = (def: ModuleDef): FieldDef[] => def.fields.filter((f) => !FIXED_SECTIONS.has(f.section));
-const DOCUMENT_SYSTEM = ['status', 'contactId', 'dealId', 'customerGstin', 'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'billTo', 'shipTo', 'subscriptionStart', 'subscriptionEnd'];
+const DOCUMENT_SYSTEM = ['status', 'contactId', 'dealId', 'customerGstin', 'billingStateCode', 'shippingStateCode', 'billingAddress', 'shippingAddress', 'billTo', 'shipTo', 'subscriptionStart', 'subscriptionEnd', 'licencePublisher'];
 /**
  * Standard fields the app's own logic reads, beyond each module's mandatory, computed and lookup fields: lead
  * conversion, GST (GSTIN, state, addresses), pipelines and forecasts, pricing, stock and serials, document status.
@@ -72,8 +72,8 @@ export const SYSTEM_FIELDS: Partial<Record<ModuleName, readonly string[]>> = {
   LEAD: ['firstName', 'company', 'email', 'phone', 'leadStatus', 'leadSource'],
   ACCOUNT: ['customerKind', 'gstin', 'billingStateCode', 'billingAddress', 'shippingAddress'],
   CONTACT: ['firstName', 'email', 'phone'],
-  DEAL: ['amount', 'closingDate', 'probability', 'dealType'],
-  PRODUCT: ['code', 'isActive', 'unitPrice', 'billingFrequency', 'termMonths', 'unit', 'hsnSac', 'taxRate', 'purchasePrice', 'trackInventory', 'trackSerial'],
+  DEAL: ['amount', 'closingDate', 'probability', 'dealType', 'category', 'licencePublisher'],
+  PRODUCT: ['code', 'isActive', 'unitPrice', 'billingFrequency', 'termMonths', 'unit', 'hsnSac', 'taxRate', 'purchasePrice', 'trackInventory', 'trackSerial', 'licencePublisher'],
   QUOTE: [...DOCUMENT_SYSTEM, 'validUntil'],
   SALES_ORDER: [...DOCUMENT_SYSTEM],
   INVOICE: [...DOCUMENT_SYSTEM, 'dueDate'],

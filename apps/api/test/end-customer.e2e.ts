@@ -111,3 +111,51 @@ describe('bill to and ship to the end customer', () => {
     expect(so.shippingAddress).toMatchObject({ line1: 'Plot 9 Whitefield' });
   });
 });
+
+describe('licence publisher', () => {
+  let tenant: string;
+  beforeAll(async () => {
+    tenant = (await post(admin, `/accounts/${endCo}/cloud-tenants`, { primaryDomain: 'fabrikam.onmicrosoft.com' }).expect(201)).body.id;
+  });
+
+  it('keeps a publisher on software products only', async () => {
+    const p = (await post(admin, '/products', { name: 'Acrobat Pro', category: 'Software', licencePublisher: 'Adobe', priceAnnual: '900' }).expect(201)).body;
+    expect(p.licencePublisher).toBe('Adobe');
+    const hw = (await post(admin, '/products', { name: 'Laptop', category: 'Hardware', licencePublisher: 'Microsoft', unitPrice: '50000' }).expect(201)).body;
+    expect(hw.licencePublisher).toBeNull();
+  });
+
+  it('asks for a Microsoft tenant only on Microsoft licences, and carries category and publisher from the deal', async () => {
+    const deal = (await post(admin, '/deals', { name: 'Fabrikam M365', accountId: endCo, category: 'Software', licencePublisher: 'Microsoft', cloudTenantId: tenant }).expect(201)).body;
+    expect(deal).toMatchObject({ category: 'Software', licencePublisher: 'Microsoft', cloudTenantId: tenant });
+    expect((await get(admin, `/deals/${deal.id}/quote-draft`).expect(200)).body).toMatchObject({ category: 'Software', licencePublisher: 'Microsoft', cloudTenantId: tenant });
+
+    // Another publisher, or no longer software: the tenant (and then the publisher) goes.
+    const adobe = (await post(admin, '/deals', { name: 'Adobe', accountId: endCo, category: 'Software', licencePublisher: 'Adobe', cloudTenantId: tenant }).expect(201)).body;
+    expect(adobe.cloudTenantId).toBeNull();
+    const hw = (await w.http().patch(api(`/deals/${deal.id}`)).set(bearer(admin)).set('If-Match', `"${deal.version}"`).send({ category: 'Hardware' }).expect(200)).body;
+    expect(hw).toMatchObject({ category: 'Hardware', licencePublisher: null, cloudTenantId: null });
+
+    // A tenant without a publisher still means Microsoft software (as before publishers).
+    const legacy = (await post(admin, '/quotes', { subject: 'Old style', entityId, accountId: endCo, cloudTenantId: tenant, quoteDate: '2026-12-20' }).expect(201)).body;
+    expect(legacy).toMatchObject({ category: 'Software', licencePublisher: 'Microsoft', cloudTenantId: tenant });
+  });
+
+  it('names a non-Microsoft subscription id a licence key, without a tenant', async () => {
+    const stage = (await get(admin, '/pipelines').expect(200)).body[0].stages.find((s: { kind: string }) => s.kind === 'WON').id;
+    const acrobat = (await post(admin, '/products', { name: 'Acrobat Std', category: 'Software', licencePublisher: 'Adobe', priceAnnual: '600', hsnSac: '997331', taxRate: '18' }).expect(201)).body.id;
+    const deal = (await post(admin, '/deals', { name: 'Acrobat', accountId: endCo, category: 'Software', licencePublisher: 'Adobe', stageId: stage }).expect(201)).body;
+    const quote = (await post(admin, '/quotes', {
+      subject: 'Acrobat', entityId, accountId: endCo, dealId: deal.id, category: 'Software', licencePublisher: 'Adobe', quoteDate: '2026-12-20',
+      lines: [{ productId: acrobat, description: 'Acrobat', quantity: '5', unitPrice: '7200.00', taxRate: '18', billingTerm: 'Annual', serviceStart: '2026-12-20' }],
+    }).expect(201)).body;
+    const inv = (await post(admin, `/quotes/${quote.id}/convert`, { to: 'INVOICE' }).expect(201)).body;
+    expect(inv.licencePublisher).toBe('Adobe');
+    await post(admin, `/invoices/${inv.id}/issue`, {}).expect(200);
+    const sub = (await get(admin, `/deals/${deal.id}/subscriptions`).expect(200)).body.subscriptions[0];
+    expect(sub).toMatchObject({ microsoft: false, product: { licencePublisher: 'Adobe' } });
+    expect((await patchRaw(admin, `/subscriptions/${sub.id}/oem`, { cloudTenantId: tenant, version: sub.version }).expect(400)).body.details[0].path).toBe('cloudTenantId');
+    const set = (await patchRaw(admin, `/subscriptions/${sub.id}/oem`, { oemSubscriptionId: 'VLA 1234-5678/AB.9', version: sub.version }).expect(200)).body;
+    expect(set.oemSubscriptionId).toBe('VLA 1234-5678/AB.9');
+  });
+});

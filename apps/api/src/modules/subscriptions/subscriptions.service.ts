@@ -19,9 +19,18 @@ import {
 } from './pricing';
 
 const CLOUD_TENANT_SELECT = { id: true, primaryDomain: true, name: true, directoryId: true } as const;
+const PRODUCT_SELECT = { id: true, name: true, licencePublisher: true } as const;
 /** Microsoft generates the subscription id: letters, digits and dashes (a GUID for CSP). */
+const MICROSOFT_ID = /^[A-Za-z0-9-]*$/;
+/**
+ * Microsoft licences run on a tenant and carry Microsoft's subscription id; other publishers' a licence key or contract id.
+ * A subscription without a publisher counts as Microsoft's when it already has a tenant (as every one did before publishers).
+ */
+export const isMicrosoftSub = (s: { product?: { licencePublisher?: string | null } | null; cloudTenantId?: string | null }) =>
+  s.product?.licencePublisher ? s.product.licencePublisher === 'Microsoft' : !!s.cloudTenantId;
+/** Microsoft's subscription id, or another publisher's licence key or contract id. */
 export const OemBody = z.object({
-  oemSubscriptionId: z.string().trim().max(100).regex(/^[A-Za-z0-9-]*$/, 'Use letters, digits and dashes').nullable().optional(),
+  oemSubscriptionId: z.string().trim().max(100).regex(/^[A-Za-z0-9][A-Za-z0-9 ._:/#-]*$|^$/, 'Use letters, digits, spaces and - . _ : / #').nullable().optional(),
   cloudTenantId: z.string().uuid().nullable().optional(),
   version: z.number().int().min(1),
 }).strict();
@@ -83,9 +92,16 @@ export class SubscriptionsService implements OnModuleInit {
   /** Microsoft's subscription id and the tenant a subscription runs on, typed in once Microsoft has provisioned it. */
   async setOem(id: string, body: z.infer<typeof OemBody>) {
     await this.access.assertCan('INVOICE', 'edit');
-    const sub = await this.db.tx((tx) => tx.subscription.findUnique({ where: { id } }));
+    const sub = await this.db.tx((tx) => tx.subscription.findUnique({ where: { id }, include: { product: { select: PRODUCT_SELECT } } }));
     if (!sub || !(await this.records.isVisible('ACCOUNT', sub.accountId))) throw AppError.notFound('Subscription not found');
     const oem = body.oemSubscriptionId === undefined ? sub.oemSubscriptionId : body.oemSubscriptionId?.trim() || null;
+    const microsoft = isMicrosoftSub(sub);
+    if (microsoft && oem && !MICROSOFT_ID.test(oem)) {
+      throw AppError.badRequest('VALIDATION_FAILED', 'Use letters, digits and dashes', [{ path: 'oemSubscriptionId', message: "Microsoft's subscription id has letters, digits and dashes" }]);
+    }
+    if (!microsoft && body.cloudTenantId) {
+      throw AppError.badRequest('VALIDATION_FAILED', 'Only Microsoft licences run on a tenant', [{ path: 'cloudTenantId', message: 'Only Microsoft licences run on a tenant' }]);
+    }
     return this.db.tx(async (tx) => {
       if (body.cloudTenantId) {
         const t = await tx.cloudTenant.findUnique({ where: { id: body.cloudTenantId }, select: { accountId: true } });
@@ -93,7 +109,7 @@ export class SubscriptionsService implements OnModuleInit {
       }
       if (oem) {
         const other = await tx.subscription.findFirst({ where: { oemSubscriptionId: oem, id: { not: id } }, select: { name: true } });
-        if (other) throw AppError.conflict('DUPLICATE', `Subscription id ${oem} is already on "${other.name}"`, { fields: ['oemSubscriptionId'] });
+        if (other) throw AppError.conflict('DUPLICATE', `${microsoft ? 'Subscription id' : 'Licence key / contract id'} ${oem} is already on "${other.name}"`, { fields: ['oemSubscriptionId'] });
       }
       const { count } = await tx.subscription.updateMany({
         where: { id, version: body.version },
@@ -101,7 +117,7 @@ export class SubscriptionsService implements OnModuleInit {
       });
       if (!count) throw AppError.conflict('STALE_VERSION', 'Someone else changed this subscription. Reload and try again');
       const s = await tx.subscription.findUniqueOrThrow({
-        where: { id }, include: { product: { select: { id: true, name: true } }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
+        where: { id }, include: { product: { select: PRODUCT_SELECT }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
       });
       return this.present(s, s.changes);
     });
@@ -121,7 +137,7 @@ export class SubscriptionsService implements OnModuleInit {
       const meta = await tx.deal.findUnique({ where: { id: dealId }, select: { subscriptionId: true } });
       const subs = await tx.subscription.findMany({
         where: { OR: [{ dealId }, ...(meta?.subscriptionId ? [{ id: meta.subscriptionId }] : [])] },
-        include: { product: { select: { id: true, name: true } }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
+        include: { product: { select: PRODUCT_SELECT }, cloudTenant: { select: CLOUD_TENANT_SELECT }, changes: { orderBy: { createdAt: 'desc' } } },
         orderBy: { createdAt: 'asc' },
       });
       const won = stage?.kind === 'WON';
@@ -130,13 +146,13 @@ export class SubscriptionsService implements OnModuleInit {
     });
   }
 
-  private present(s: Subscription & { product?: { id: string; name: string } | null; cloudTenant?: { id: string; primaryDomain: string; name: string | null; directoryId: string | null } | null }, changes: SubscriptionChange[]) {
+  private present(s: Subscription & { product?: { id: string; name: string; licencePublisher: string | null } | null; cloudTenant?: { id: string; primaryDomain: string; name: string | null; directoryId: string | null } | null }, changes: SubscriptionChange[]) {
     const pending = changes.filter((c) => !c.appliedAt && !c.voidedAt).reduce((n, c) => n + c.seatsDelta, 0);
     return {
       id: s.id, name: s.name, product: s.product ?? null, accountId: s.accountId, dealId: s.dealId, billingCycle: s.billingCycle,
       unitPrice: s.unitPrice.toFixed(2), discountPercent: s.discountPercent.toFixed(2), taxRate: s.taxRate.toFixed(2),
       seats: s.seats, pendingSeats: pending, startDate: ymd(s.startDate), endDate: ymd(s.endDate), status: effectiveStatus(s),
-      oemSubscriptionId: s.oemSubscriptionId, cloudTenant: s.cloudTenant ?? null, version: s.version,
+      oemSubscriptionId: s.oemSubscriptionId, cloudTenant: s.cloudTenant ?? null, microsoft: isMicrosoftSub(s), version: s.version,
       changes: changes.map((c) => ({
         id: c.id, type: c.type, seatsDelta: c.seatsDelta, seatsAfter: c.seatsAfter, effectiveDate: ymd(c.effectiveDate),
         endDateAfter: c.endDateAfter ? ymd(c.endDateAfter) : null, prorationDays: c.prorationDays, cycleDays: c.cycleDays,

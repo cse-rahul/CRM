@@ -31,6 +31,24 @@ const TenantPatch = TenantInput.partial().strict();
 const fieldError = (path: string, message: string) => AppError.badRequest('VALIDATION_FAILED', message, [{ path, message }]);
 
 /**
+ * A licence publisher belongs to Software, and a Microsoft tenant to Microsoft licences: a deal or document that
+ * stops being one loses the other. A tenant given without a publisher means Microsoft (as it did before publishers).
+ */
+export function alignLicenceFields(data: Record<string, unknown>, merged: (k: string) => unknown, isCreate: boolean): void {
+  const touched = (k: string) => k in data;
+  if (touched('cloudTenantId') && data.cloudTenantId && !merged('licencePublisher')) {
+    data.licencePublisher = 'Microsoft';
+    if (!merged('category')) data.category = 'Software';
+  }
+  if ((isCreate || touched('category') || touched('licencePublisher')) && merged('licencePublisher') && merged('category') !== 'Software') {
+    data.licencePublisher = null;
+  }
+  if ((isCreate || ['category', 'licencePublisher', 'cloudTenantId'].some(touched)) && merged('cloudTenantId') && merged('licencePublisher') !== 'Microsoft') {
+    data.cloudTenantId = null;
+  }
+}
+
+/**
  * A deal or document's end customer and cloud tenant agree with its account: the end customer is another company,
  * and the tenant is one of the end customer's (else the account's).
  */

@@ -1,4 +1,4 @@
-import { formatValue, lookupText, recordTitle, statusTone } from './fields';
+import { formatValue, isFieldVisible, lookupText, recordTitle, statusTone } from './fields';
 import type { FieldMeta } from './types';
 
 const field = (over: Partial<FieldMeta>): FieldMeta => ({
@@ -47,5 +47,21 @@ describe('web addresses', () => {
     expect(webHref('https://acme.in')).toBe('https://acme.in');
     expect(webHref('javascript:alert(1)')).toBeNull();
     expect(webHref('not a site')).toBeNull();
+  });
+});
+
+describe('isFieldVisible', () => {
+  const all = [
+    { name: 'category', defaultValue: 'Hardware' },
+    { name: 'licencePublisher', visibleWhen: { field: 'category', in: ['Software'] } },
+    { name: 'cloudTenantId', visibleWhen: { field: 'licencePublisher', in: ['Microsoft'] } },
+  ];
+  const tenant = all[2]!;
+  it('shows the Microsoft tenant only for Microsoft software', () => {
+    expect(isFieldVisible(tenant, { category: 'Software', licencePublisher: 'Microsoft' }, all)).toBe(true);
+    expect(isFieldVisible(tenant, { category: 'Software', licencePublisher: 'Adobe' }, all)).toBe(false);
+    // The publisher is still set but hidden once the document is hardware: the tenant goes with it.
+    expect(isFieldVisible(tenant, { category: 'Hardware', licencePublisher: 'Microsoft' }, all)).toBe(false);
+    expect(isFieldVisible(tenant, { licencePublisher: 'Microsoft' }, all)).toBe(false);
   });
 });

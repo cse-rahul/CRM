@@ -101,6 +101,7 @@ export function LineItemsEditor({
                       const product: LineProduct | null = id && o ? {
                         id, name: o.text, category: p?.category as string | undefined, billingType: p?.billingType as string | undefined,
                         warrantyMonths: (p?.warrantyMonths as number | null | undefined) ?? null,
+                        licencePublisher: (p?.licencePublisher as string | null | undefined) ?? null,
                         ...Object.fromEntries(TERMS.map((t) => [PRICE_FIELD[t], money2(p?.[PRICE_FIELD[t]])])),
                       } : null;
                       const recurring = product?.billingType === 'Recurring';
