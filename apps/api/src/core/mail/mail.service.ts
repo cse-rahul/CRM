@@ -87,7 +87,7 @@ function brevoParty(s: string): { name?: string; email: string } {
 }
 
 /** Brevo's transactional email API (https://api.brevo.com/v3/smtp/email); throws with Brevo's message when refused. */
-async function sendViaBrevo(apiKey: string, mail: Mail, mailFrom: string): Promise<void> {
+export async function sendViaBrevo(apiKey: string, mail: Mail, mailFrom: string): Promise<void> {
   const from = brevoParty(mailFrom);
   const sender = mail.fromName ? { email: from.email, name: withName(mailFrom, mail.fromName).name } : from;
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
