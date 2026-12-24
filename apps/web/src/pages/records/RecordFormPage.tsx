@@ -9,12 +9,12 @@ import { LinkPicker, ParticipantsEditor, type Participant } from '@/components/r
 import { emptyLine, LineItemsEditor } from '@/components/records/LineItemsEditor';
 import { RuleFieldsDialog } from '@/components/records/RuleFieldsDialog';
 import { evaluateRules } from '@/lib/rules';
-import { Button, Card, CardHeader, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
+import { Button, Card, CardHeader, EmptyState, ErrorAlert, Field, PageSkeleton } from '@/components/ui';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { useToast } from '@/components/Toast';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { isFieldVisible, recordTitle } from '@/lib/fields';
+import { buttonOn, isFieldVisible, recordTitle } from '@/lib/fields';
 import { isWebAddress, WEB_ADDRESS_MESSAGE } from '@/lib/web';
 import { useModuleByPath, useModuleMeta, useMyEntities } from '@/lib/meta';
 import type { Address, DocLine, FieldMeta, ModuleMeta, RecordRow } from '@/lib/types';
@@ -188,6 +188,21 @@ export function RecordFormPage() {
   if (record.error instanceof ApiError && record.error.status === 404) return <NotFoundPage />;
   if (source.error instanceof ApiError && source.error.status === 404) return <NotFoundPage />;
   // A draft that cannot be had (no access to the deal) only means the form starts empty.
+  // Settings → Buttons: with New (or Clone) turned off, a record starts only from another one (a deal, a related list).
+  if (meta.data && !id) {
+    const fromParent = [...search.keys()].some((k) => meta.data!.fields.some((f) => f.name === k && f.type === 'lookup'));
+    const blocked = cloneId ? !buttonOn(meta.data, 'clone') : !fromParent && !buttonOn(meta.data, 'new');
+    if (blocked) {
+      return (
+        <div className="p-6">
+          <EmptyState title={`${cloneId ? 'Cloning' : 'Creating'} ${meta.data.plural.toLowerCase()} directly is turned off`}>
+            {meta.data.module === 'QUOTE' ? 'Start the quote from its deal.' : meta.data.module === 'INVOICE' ? 'Make the proforma invoice from its quote or sales order.' : 'Start it from the record it belongs to.'}
+            {' '}Your administrator can turn this back on in Settings → Buttons.
+          </EmptyState>
+        </div>
+      );
+    }
+  }
   if (!meta.data || (id && !record.data) || (cloneId && !source.data) || (draftDealId && draft.isPending)) {
     const err = meta.error ?? record.error ?? source.error;
     return err ? <div className="p-6"><ErrorAlert error={err} /></div> : <PageSkeleton />;

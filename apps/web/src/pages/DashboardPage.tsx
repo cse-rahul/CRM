@@ -67,13 +67,13 @@ function ChartCard({ title, description, icon, data, labelHeader, valueHeader, c
 }
 
 function Onboarding({ d, force }: { d: Dashboard; force: boolean }) {
-  const { hasSystem, can } = useAuth();
+  const { hasSystem, canNew } = useAuth();
   const [hidden, setHidden] = useState(() => localStorage.getItem('crm.onboarding') === 'hidden');
   const steps = [
     { done: d.setup.issuingEntities > 0, label: 'Add your company and GSTIN', hint: 'Numbers and taxes on quotes and invoices come from it.', to: '/settings/entities', show: hasSystem('settings.manage') },
-    { done: d.setup.products > 0, label: 'Add your products and services', hint: 'With HSN/SAC, GST rate and price.', to: '/products/new', show: can('PRODUCT', 'create') },
-    { done: d.setup.accounts > 0, label: 'Add your first customer', hint: 'Or convert a lead when it qualifies.', to: '/accounts/new', show: can('ACCOUNT', 'create') },
-    { done: (d.deals?.openCount ?? 0) + (d.deals?.wonThisMonth.count ?? 0) > 0, label: 'Track a deal in the pipeline', hint: 'Drag it across stages as it moves.', to: '/deals/new', show: can('DEAL', 'create') },
+    { done: d.setup.products > 0, label: 'Add your products and services', hint: 'With HSN/SAC, GST rate and price.', to: '/products/new', show: canNew('PRODUCT') },
+    { done: d.setup.accounts > 0, label: 'Add your first customer', hint: 'Or convert a lead when it qualifies.', to: '/accounts/new', show: canNew('ACCOUNT') },
+    { done: (d.deals?.openCount ?? 0) + (d.deals?.wonThisMonth.count ?? 0) > 0, label: 'Track a deal in the pipeline', hint: 'Drag it across stages as it moves.', to: '/deals/new', show: canNew('DEAL') },
     { done: d.setup.users > 1, label: 'Invite your team', hint: 'Give each person a role and a profile.', to: '/settings/users', show: hasSystem('users.manage') },
   ].filter((s) => s.show);
   const done = steps.filter((s) => s.done).length;
@@ -111,7 +111,7 @@ function Onboarding({ d, force }: { d: Dashboard; force: boolean }) {
 }
 
 export function DashboardPage() {
-  const { user, can } = useAuth();
+  const { user, can, canNew } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const q = useQuery({ queryKey: ['dashboard'], queryFn: ({ signal }) => api<Dashboard>('/dashboard', { signal }) });
@@ -142,7 +142,7 @@ export function DashboardPage() {
     { module: 'CALL', label: 'Call', to: '/calls/new', icon: Phone },
     { module: 'QUOTE', label: 'Quote', to: '/quotes/new', icon: FileText },
     { module: 'INVOICE', label: 'Proforma invoice', to: '/invoices/new', icon: Receipt },
-  ].filter((x) => can(x.module, 'create'));
+  ].filter((x) => canNew(x.module));
 
   return (
     <div className="mx-auto max-w-[1400px] p-4 sm:p-6">

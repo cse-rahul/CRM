@@ -12,7 +12,7 @@ import { Badge, Button, EmptyState, ErrorAlert, PageSkeleton, Segmented, Select,
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { recordTitle, renderCustom, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { buttonOn, recordTitle, renderCustom, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta } from '@/lib/meta';
 import type { FilterCondition, ListPage, ModuleMeta, RecordRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -119,7 +119,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
             <h1 className="text-lg font-semibold tracking-tight text-slate-900">{meta.plural}</h1>
             <p className="text-xs text-slate-500">{list.data?.total !== undefined ? `${total} record${total === 1 ? '' : 's'} in this view` : ' '}</p>
           </div>
-          {meta.can.create && (
+          {meta.can.create && buttonOn(meta, 'new') && (
             <Button className="ml-auto" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button>
           )}
         </div>
@@ -169,7 +169,7 @@ function ListView({ meta }: { meta: ModuleMeta }) {
             <ErrorAlert error={list.error} className="m-3" />
             <div className="min-h-0 flex-1 overflow-auto">
               {list.isPending ? <div className="p-8 text-center"><Spinner /></div> : !rows.length ? (
-                <EmptyState icon={Icon ? <Icon className="size-6" /> : undefined} action={!conditions.length && meta.can.create ? <Button size="sm" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button> : undefined} title={conditions.length ? `No ${meta.plural.toLowerCase()} match` : `No ${meta.plural.toLowerCase()} yet`}>
+                <EmptyState icon={Icon ? <Icon className="size-6" /> : undefined} action={!conditions.length && meta.can.create && buttonOn(meta, 'new') ? <Button size="sm" onClick={() => navigate(`/${meta.path}/new`)}><Plus className="size-4" /> New {meta.label.toLowerCase()}</Button> : undefined} title={conditions.length ? `No ${meta.plural.toLowerCase()} match` : `No ${meta.plural.toLowerCase()} yet`}>
                   {conditions.length ? 'Change or clear the filters.' : meta.can.create ? `Create your first ${meta.label.toLowerCase()}.` : null}
                 </EmptyState>
               ) : (

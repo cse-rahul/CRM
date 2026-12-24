@@ -23,6 +23,7 @@ import { ImportPage } from '@/pages/records/ImportPage';
 import { RecordIdsPage } from '@/pages/settings/RecordIdsPage';
 import { EntitiesPage } from '@/pages/settings/EntitiesPage';
 import { FieldRulesPage } from '@/pages/settings/FieldRulesPage';
+import { ButtonsPage } from '@/pages/settings/ButtonsPage';
 import { ConversionMappingPage } from '@/pages/settings/ConversionMappingPage';
 import { LayoutsPage } from '@/pages/settings/LayoutsPage';
 import { ModulesPage } from '@/pages/settings/ModulesPage';
@@ -83,6 +84,7 @@ export function AppRoutes() {
           <Route path="modules/:module" element={<RequireSystem permission="settings.manage"><LayoutsPage /></RequireSystem>} />
           <Route path="custom-fields" element={<Navigate to="/settings/modules" replace />} />
           <Route path="field-rules" element={<RequireSystem permission="settings.manage"><FieldRulesPage /></RequireSystem>} />
+          <Route path="buttons" element={<RequireSystem permission="settings.manage"><ButtonsPage /></RequireSystem>} />
           <Route path="record-ids" element={<RequireSystem permission="settings.manage"><RecordIdsPage /></RequireSystem>} />
           <Route path="conversion-mapping" element={<RequireSystem permission="settings.manage"><ConversionMappingPage /></RequireSystem>} />
           <Route path="layouts" element={<Navigate to="/settings/modules" replace />} />

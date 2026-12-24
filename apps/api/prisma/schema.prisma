@@ -43,6 +43,7 @@ model Tenant {
   settings           OrgSettings?
   logo               TenantLogo?
   fieldRules         FieldRule[]
+  buttonRules        ButtonRule[]
   picklistSets       PicklistSet[]
   moduleLayouts      ModuleLayout[]
   listColumnDefaults ListColumnsDefault[]
@@ -522,6 +523,23 @@ model UserListColumns {
 }
 
 /// Layout rule: when a field of a record matches, other fields become mandatory, shown or hidden.
+/// A button turned off in one module: for everyone, or for people with the listed profiles. No rule: the button shows
+/// to everyone whose permissions allow it.
+model ButtonRule {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  module     String
+  /// new, edit, clone, delete, import, export, email, pdf, or one of the module's actions (convertToInvoice, ...).
+  button     String
+  /// Off for everyone, else for the profiles below.
+  everyone   Boolean  @default(false)
+  profileIds String[] @default([]) @db.Uuid
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, module, button])
+}
+
 model FieldRule {
   id             String   @id @default(uuid()) @db.Uuid
   tenantId       String   @db.Uuid

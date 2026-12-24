@@ -285,10 +285,13 @@ export class AuthService {
         include: { role: { select: { id: true, name: true, path: true } }, profile: { select: { id: true, name: true } } },
       });
       // What the UI may offer. The server still checks every request; this only hides what it would refuse.
-      const [mods, fields] = await Promise.all([
+      const [mods, fields, buttonRules] = await Promise.all([
         tx.profileModulePermission.findMany({ where: { profileId: p.profileId } }),
         tx.profileFieldPermission.findMany({ where: { profileId: p.profileId } }),
+        tx.buttonRule.findMany({ select: { module: true, button: true, everyone: true, profileIds: true } }),
       ]);
+      // Buttons the organisation turned off for this person (Settings → Buttons), as MODULE:button.
+      const buttonsOff = buttonRules.filter((r) => r.everyone || r.profileIds.includes(p.profileId)).map((r) => `${r.module}:${r.button}`);
       const modules = Object.fromEntries(mods.map((m) => [m.module, {
         view: m.canView, create: m.canCreate, edit: m.canEdit, delete: m.canDelete, import: m.canImport, export: m.canExport,
       }]));
@@ -299,7 +302,7 @@ export class AuthService {
         tenant: await tx.tenant.findUniqueOrThrow({ where: { id: p.tenantId }, select: { id: true, slug: true, name: true, plan: true, trialEndsAt: true, seats: true, subscriptionEndsAt: true, logoUpdatedAt: true } })
           .then(({ logoUpdatedAt, ...t }) => ({ ...t, logoUrl: logoUrl({ id: t.id, logoUpdatedAt }), subscriptionExpired: subscriptionExpired(t) })),
         role: u.role, profile: u.profile, systemPermissions: p.systemPermissions, actorType: p.actorType,
-        modules, fieldAccess,
+        modules, fieldAccess, buttonsOff,
       };
     });
   }

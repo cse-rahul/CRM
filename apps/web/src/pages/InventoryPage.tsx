@@ -154,7 +154,7 @@ function LedgerTab({ productId }: { productId?: string }) {
 }
 
 export function InventoryPage() {
-  const { can } = useAuth();
+  const { can, canNew } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab | null) ?? (params.get('product') ? 'ledger' : 'stock');
   const low = params.get('low') === '1';
@@ -172,8 +172,8 @@ export function InventoryPage() {
       <PageHeader title="Stock" icon={<Boxes />} description="Stock on hand across warehouses, and every movement."
         actions={(
           <>
-            {can('PURCHASE_ORDER', 'create') && <Link to="/purchase-orders/new" className={buttonVariants({ variant: 'outline' })}><ShoppingCart className="size-4" /> New purchase order</Link>}
-            {can('PRODUCT', 'create') && <Link to="/products/new" className={buttonVariants()}><Plus className="size-4" /> New product</Link>}
+            {canNew('PURCHASE_ORDER') && <Link to="/purchase-orders/new" className={buttonVariants({ variant: 'outline' })}><ShoppingCart className="size-4" /> New purchase order</Link>}
+            {canNew('PRODUCT') && <Link to="/products/new" className={buttonVariants()}><Plus className="size-4" /> New product</Link>}
           </>
         )} />
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

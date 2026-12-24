@@ -18,6 +18,10 @@ interface AuthState {
   /** UI hints only; the server enforces every permission. */
   can: (module: string, action: ModuleAction) => boolean;
   hasSystem: (permission: string) => boolean;
+  /** Whether a button shows: Settings → Buttons can turn one off for everyone or some profiles (new, edit, convertToInvoice, ...). */
+  shows: (module: string, button: string) => boolean;
+  /** Permission to create and the New button on: for New links outside the module's own pages. */
+  canNew: (module: string) => boolean;
   fieldAccess: (module: string, field: string) => FieldAccess;
 }
 
@@ -93,6 +97,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
     can: (module, action) => !!user?.modules[module]?.[action],
     hasSystem: (permission) => !!user?.systemPermissions.includes(permission),
+    shows: (module, button) => !user?.buttonsOff?.includes(`${module}:${button}`),
+    canNew: (module) => !!user?.modules[module]?.create && !user?.buttonsOff?.includes(`${module}:new`),
     fieldAccess: (module, field) => user?.fieldAccess[module]?.[field] ?? 'WRITE',
   }), [status, user, login, acceptToken, loadMe, logout]);
 

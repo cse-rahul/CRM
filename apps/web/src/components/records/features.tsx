@@ -620,7 +620,7 @@ export function useRecordFeatures(meta: ModuleMeta, row: RecordRow): {
 } {
   const { can } = useAuth();
   const [dialog, setDialog] = useState<null | 'licences' | 'receive' | 'deliver' | 'adjust' | 'po'>(null);
-  const actionSet = useMemo(() => new Set(meta.features.actions ?? []), [meta.features.actions]);
+  const actionSet = useMemo(() => new Set((meta.features.actions ?? []).filter((a) => meta.buttons?.[a] !== false)), [meta.features.actions, meta.buttons]);
   const m = meta.module;
   const lines = (row.lines as DocLineRow[] | undefined) ?? [];
 

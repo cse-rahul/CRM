@@ -227,7 +227,7 @@ function SidebarBody({ collapsed, onToggle }: { collapsed: boolean; onToggle?: (
 }
 
 export function AppShell() {
-  const { user, logout, can, hasSystem } = useAuth();
+  const { user, logout, canNew, hasSystem } = useAuth();
   const modules = useModules();
   const navigate = useNavigate();
   const location = useLocation();
@@ -254,7 +254,7 @@ export function AppShell() {
 
   // Quick create: everyday records only, grouped. Serial numbers are left out: they enter stock on a goods receipt.
   const creatableGroups = QUICK_CREATE
-    .map((g) => ({ label: g.label, items: g.modules.map((id) => (modules.data ?? []).find((m) => m.module === id)).filter((m): m is NonNullable<typeof m> => !!m && can(m.module, 'create')) }))
+    .map((g) => ({ label: g.label, items: g.modules.map((id) => (modules.data ?? []).find((m) => m.module === id)).filter((m): m is NonNullable<typeof m> => !!m && canNew(m.module)) }))
     .filter((g) => g.items.length);
   const creatable = creatableGroups.flatMap((g) => g.items);
 

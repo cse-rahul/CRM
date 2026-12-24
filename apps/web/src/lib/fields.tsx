@@ -8,6 +8,9 @@ const CUSTOMER_KIND: Record<string, string> = { REGULAR: 'Regular', SEZ: 'SEZ', 
 const PRODUCT_TYPE: Record<string, string> = { SERVICE: 'Service', GOODS: 'Goods' };
 const TAX_MODE: Record<string, string> = { INTRA: 'Intra-state (CGST + SGST)', INTER: 'Inter-state (IGST)', ZERO_RATED: 'Zero-rated (LUT)' };
 
+/** Whether a module's button shows: Settings → Buttons can turn it off for everyone or some profiles. */
+export const buttonOn = (meta: Pick<ModuleMeta, 'buttons'>, button: string) => meta.buttons?.[button] !== false;
+
 /** Display text of a lookup target: { id, name } or { id, number, subject } or { id, code, legalName }. */
 /**
  * Whether a field applies, given the record's current values (e.g. stock fields only for hardware). A field shown

@@ -1,4 +1,4 @@
-import { BadgeCheck, Building, Building2, GitBranch, GitMerge, Hash, KeyRound, ListChecks, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
+import { BadgeCheck, Building, Building2, GitBranch, GitMerge, Hash, KeyRound, ListChecks, MousePointerClick, SlidersHorizontal, Users, Warehouse } from 'lucide-react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
@@ -17,6 +17,7 @@ export const SETTINGS_NAV = [
     items: [
       { to: '/settings/modules', label: 'Modules and fields', icon: SlidersHorizontal, permission: 'settings.manage' },
       { to: '/settings/field-rules', label: 'Field rules', icon: ListChecks, permission: 'settings.manage' },
+      { to: '/settings/buttons', label: 'Buttons', icon: MousePointerClick, permission: 'settings.manage' },
       { to: '/settings/record-ids', label: 'Record IDs', icon: Hash, permission: 'settings.manage' },
       { to: '/settings/conversion-mapping', label: 'Conversion mapping', icon: GitMerge, permission: 'settings.manage' },
       { to: '/settings/pipelines', label: 'Pipelines and stages', icon: GitBranch, permission: 'settings.manage' },

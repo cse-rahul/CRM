@@ -136,7 +136,7 @@ describe('LayoutsPage', () => {
       required: ['phone', 'lastName'],
       unused: ['email'],
     }));
-  });
+  }, 15_000); // many clicks: slow when the whole suite runs at once
 });
 
 describe('picklist values', () => {

@@ -16,6 +16,8 @@ export interface Me {
   actorType: 'USER' | 'API_KEY';
   modules: Record<string, Record<ModuleAction, boolean>>;
   fieldAccess: Record<string, Record<string, FieldAccess>>;
+  /** Buttons turned off for this person in Settings → Buttons, as MODULE:button. */
+  buttonsOff?: string[];
 }
 
 export interface Page<T> {
@@ -174,6 +176,8 @@ export interface ModuleMeta extends ModuleSummary {
   /** activities: the field on tasks and meetings that points at this module (the record's Activities tab). */
   features: { lines?: boolean; kanban?: string; actions?: string[]; activities?: string };
   can: Record<ModuleAction, boolean>;
+  /** Each button of the module: false when Settings → Buttons turned it off for this person. */
+  buttons?: Record<string, boolean>;
   fieldRules?: FieldRule[];
 }
 

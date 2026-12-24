@@ -21,6 +21,7 @@ import { NumberingService } from './core/numbering/numbering.service';
 import { MetaController, recordController } from './core/records/records.controller';
 import { RecordsService } from './core/records/records.service';
 import { FieldRulesController, FieldRulesService } from './core/rules/field-rules';
+import { ButtonRulesController, ButtonRulesService } from './core/rules/button-rules';
 import { LayoutsController, LayoutsService } from './core/layouts/layouts';
 import { ListColumnsController, ListColumnsService } from './core/layouts/list-columns';
 import { ConversionMappingController, ConversionMappingService } from './core/conversion/conversion-mapping';
@@ -61,8 +62,8 @@ import { IssuingEntitiesService } from './modules/issuing-entities/issuing-entit
 /** Cross-cutting services every module depends on. */
 @Global()
 @Module({
-  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService, ImportRetention],
-  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
+  providers: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, ButtonRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService, ImportRetention],
+  exports: [DatabaseService, AccessService, AuditService, AuthService, NumberingService, CustomFieldsService, SearchService, FieldRulesService, ButtonRulesService, LayoutsService, ListColumnsService, ConversionMappingService, RecordsService, AccessAdminService, RecordIdsService, TransferColumnsService, ExportService, ImportsService],
 })
 export class CoreModule {}
 
@@ -70,7 +71,7 @@ export class CoreModule {}
   imports: [CoreModule],
   controllers: [
     HealthController, AuthController, AccountController, ApiKeysController, AuditController, SearchController,
-    CustomFieldsAdminController, CustomFieldsController, FieldRulesController, LayoutsController, ListColumnsController, ConversionMappingController, AccessAdminController,
+    CustomFieldsAdminController, CustomFieldsController, FieldRulesController, ButtonRulesController, LayoutsController, ListColumnsController, ConversionMappingController, AccessAdminController,
     RecordIdsController, ExportController, ImportsController,
     IssuingEntitiesController, DocumentSeriesController, MetaController,
     // Specific routes (convert, issue) before the generic /:id ones.

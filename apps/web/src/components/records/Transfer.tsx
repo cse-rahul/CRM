@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/components/Toast';
 import { Button, Dialog, Menu, MenuItem, Notice } from '@/components/ui';
 import { ApiError, downloadFile } from '@/lib/api';
+import { buttonOn } from '@/lib/fields';
 import type { FilterCondition, ModuleMeta } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -29,8 +30,9 @@ export function TransferMenu({ meta, conditions, sort, columns, total }: {
 }) {
   const navigate = useNavigate();
   const [exporting, setExporting] = useState(false);
-  const canImport = meta.can.import && !meta.features.lines;
-  if (!canImport && !meta.can.export) return null;
+  const canImport = meta.can.import && !meta.features.lines && buttonOn(meta, 'import');
+  const canExport = meta.can.export && buttonOn(meta, 'export');
+  if (!canImport && !canExport) return null;
   return (
     <>
       <Menu button={(toggle, open) => (
@@ -41,7 +43,7 @@ export function TransferMenu({ meta, conditions, sort, columns, total }: {
         {(close) => (
           <>
             {canImport && <MenuItem icon={<FileUp />} onClick={() => { close(); navigate(`/${meta.path}/import`); }} hint="Excel, CSV">Import {meta.plural.toLowerCase()}</MenuItem>}
-            {meta.can.export && <MenuItem icon={<FileDown />} onClick={() => { close(); setExporting(true); }} hint="Excel, CSV">Export {meta.plural.toLowerCase()}</MenuItem>}
+            {canExport && <MenuItem icon={<FileDown />} onClick={() => { close(); setExporting(true); }} hint="Excel, CSV">Export {meta.plural.toLowerCase()}</MenuItem>}
           </>
         )}
       </Menu>

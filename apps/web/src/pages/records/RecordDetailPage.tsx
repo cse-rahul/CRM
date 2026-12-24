@@ -18,7 +18,7 @@ import {
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { api, ApiError, downloadFile } from '@/lib/api';
 import { formatCalendarDate, formatDateTime, inr, timeAgo, unitName } from '@/lib/format';
-import { isFieldVisible, renderCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
+import { buttonOn, isFieldVisible, renderCustom, lookupText, recordTitle, renderValue, STATUS_FIELDS, statusTone } from '@/lib/fields';
 import { useModuleByPath, useModuleMeta, usePipelines } from '@/lib/meta';
 import { evaluateRules } from '@/lib/rules';
 import type { CustomField, DocLine, FieldMeta, ModuleMeta, Page, RecordRow, TimelineItem } from '@/lib/types';
@@ -320,6 +320,7 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
   const title = recordTitle(meta, row);
   const Icon = MODULE_ICONS[meta.module];
   const actions = new Set(meta.features.actions ?? []);
+  const on = (button: string) => buttonOn(meta, button);
   const converted = meta.module === 'LEAD' && !!row.convertedAt;
   const issued = meta.module === 'INVOICE' && row.status !== 'Draft';
   // Quotes, and invoices once issued, go to the customer by email with their PDF.
@@ -558,40 +559,40 @@ function Detail({ meta, row }: { meta: ModuleMeta; row: RecordRow }) {
               {meta.module === 'TASK' && meta.can.edit && statusValue !== 'Completed' && (
                 <Button onClick={() => pickStatus('Completed')} loading={patcher.pending && !editingField}><CircleCheckBig className="size-4" /> Mark complete</Button>
               )}
-              {actions.has('convert') && !converted && meta.can.edit && (
+              {actions.has('convert') && on('convert') && !converted && meta.can.edit && (
                 <Button onClick={() => setConverting(true)}><Repeat className="size-4" /> Convert</Button>
               )}
-              {actions.has('convertToSalesOrder') && (
+              {actions.has('convertToSalesOrder') && on('convertToSalesOrder') && (
                 <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'SALES_ORDER'} onClick={() => convertDoc.mutate('SALES_ORDER')}>
                   <FileOutput className="size-4" /> Convert to sales order
                 </Button>
               )}
-              {actions.has('convertToInvoice') && (
+              {actions.has('convertToInvoice') && on('convertToInvoice') && (
                 <Button variant="outline" loading={convertDoc.isPending && convertDoc.variables === 'INVOICE'} onClick={() => convertDoc.mutate('INVOICE')}>
                   <FileOutput className="size-4" /> Proforma invoice
                 </Button>
               )}
-              {actions.has('issue') && !issued && meta.can.edit && (
+              {actions.has('issue') && on('issue') && !issued && meta.can.edit && (
                 <Button onClick={() => { issue.reset(); setIssuing(true); }}><Send className="size-4" /> {proforma ? 'Finalise proforma' : 'Issue proforma invoice'}</Button>
               )}
               {proforma && statusValue === 'Sent' && meta.can.edit && (
                 <Button loading={toTaxInvoice.isPending} onClick={() => toTaxInvoice.mutate()}><FileOutput className="size-4" /> Convert to tax invoice</Button>
               )}
-              {canEmail && <Button variant="outline" onClick={() => setEmailing(true)}><Mail className="size-4" /> Send email</Button>}
-              {meta.module === 'INVOICE' && issued && (
+              {canEmail && on('email') && <Button variant="outline" onClick={() => setEmailing(true)}><Mail className="size-4" /> Send email</Button>}
+              {meta.module === 'INVOICE' && issued && on('pdf') && (
                 <Button variant="outline" loading={downloading} onClick={() => void downloadPdf()}><FileDown className="size-4" /> PDF</Button>
               )}
-              {meta.can.edit && !converted && (
+              {meta.can.edit && on('edit') && !converted && (
                 <Button variant="outline" onClick={() => navigate(`/${meta.path}/${row.id}/edit`)}><Pencil className="size-4" /> Edit</Button>
               )}
-              {(meta.can.create || (meta.can.delete && !issued)) && (
+              {((meta.can.create && on('clone')) || (meta.can.delete && on('delete') && !issued)) && (
                 <Menu button={(t) => <Button variant="outline" size="icon" onClick={t} aria-label="More actions"><MoreHorizontal className="size-4" /></Button>}>
                   {(close) => (
                     <>
-                      {meta.can.create && (
+                      {meta.can.create && on('clone') && (
                         <MenuItem icon={<Copy />} onClick={() => { close(); navigate(`/${meta.path}/new?clone=${row.id}`); }}>Clone</MenuItem>
                       )}
-                      {meta.can.delete && !issued && (
+                      {meta.can.delete && on('delete') && !issued && (
                         <MenuItem danger icon={<Trash2 />} onClick={() => { close(); remove.reset(); setConfirmDelete(true); }}>Delete</MenuItem>
                       )}
                     </>
